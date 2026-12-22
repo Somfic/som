@@ -79,7 +79,7 @@ typedef struct { uint32_t site, depth; uint64_t start, length; } som_profile_eve
 /// many. With what it counted, if it did:
 /// the calls and loops it ran, and what each counter counts.
 typedef struct { char* name; const char* each; const char* stage; uint64_t passes, total, threads, ran, all_threads; uint64_t* tallies; char** tallied; uint32_t tally_count; } som_profile_pass;
-#define SOM_PROFILE_MAX_TALLIES 64
+#define SOM_PROFILE_MAX_TALLIES 80
 static som_profile_pass som_profile_passes[SOM_PROFILE_MAX_GPU];
 static uint32_t som_profile_pass_count;
 

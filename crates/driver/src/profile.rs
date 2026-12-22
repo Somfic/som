@@ -78,6 +78,22 @@ pub struct Pass {
     pub stage: String,
     /// What its shader counted it ran, in them all: calls and loops.
     pub tallies: Vec<Tally>,
+    /// Its `if`s that go by a uniform, with much in one of their ways.
+    pub uniform_ifs: Vec<UniformIf>,
+}
+
+/// An `if` of a shader that goes by a uniform, so an `@variant` could be before it: how many
+/// times it went the way with much in it, and the other, and what's in the first.
+#[derive(Debug)]
+pub struct UniformIf {
+    pub uniform: String,
+    pub function: String,
+    pub place: String,
+    pub much: u64,
+    pub little: u64,
+    pub lookups: u64,
+    pub loops: u64,
+    pub lines: u64,
 }
 
 /// How many times a shader ran a function, or went round a loop.
@@ -90,6 +106,36 @@ pub struct Tally {
     /// Where it is: `main.som:12`.
     pub place: String,
     pub count: u64,
+}
+
+impl Pass {
+    /// One way of an `if` that goes by a uniform, `count` times: `what` is the uniform, the lookups, loops and lines in the
+    /// way with much in it, and the function it's in.
+    fn count_way(&mut self, much: bool, what: &[&str], place: &str, count: u64) -> Option<()> {
+        let [uniform, lookups, loops, lines, function @ ..] = what else {
+            return None;
+        };
+        let known = (self.uniform_ifs.iter()).position(|one| one.place == place && one.uniform == *uniform);
+        let at = known.unwrap_or(self.uniform_ifs.len());
+        if known.is_none() {
+            self.uniform_ifs.push(UniformIf {
+                uniform: uniform.to_string(),
+                function: function.join(" "),
+                place: place.to_string(),
+                much: 0,
+                little: 0,
+                lookups: lookups.parse().ok()?,
+                loops: loops.parse().ok()?,
+                lines: lines.parse().ok()?,
+            });
+        }
+        let one = &mut self.uniform_ifs[at];
+        match much {
+            true => one.much += count,
+            false => one.little += count,
+        }
+        Some(())
+    }
 }
 
 impl Profile {
@@ -131,6 +177,7 @@ impl Profile {
                     stage: fields.get(7)?.to_string(),
                     name: fields.get(8)?.to_string(),
                     tallies: Vec::new(),
+                    uniform_ifs: Vec::new(),
                 }),
                 "transfer" => profile.transfers.push(Transfer {
                     back: n(1)? == 1,
@@ -145,7 +192,12 @@ impl Profile {
                     let [kind, function @ .., place] = &words[..] else {
                         return None;
                     };
-                    profile.passes.last_mut()?.tallies.push(Tally {
+                    let pass = profile.passes.last_mut()?;
+                    if matches!(*kind, "much" | "little") {
+                        pass.count_way(*kind == "much", function, place, n(1)?)?;
+                        continue;
+                    }
+                    pass.tallies.push(Tally {
                         looped: *kind == "loop",
                         function: function.join(" "),
                         place: place.to_string(),

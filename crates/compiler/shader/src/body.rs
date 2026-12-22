@@ -55,8 +55,8 @@ fn local_names(body: &som_mir::Body) -> Vec<String> {
 }
 
 pub(crate) struct Body<'a> {
-    func: FuncId,
-    body: &'a som_mir::Body,
+    pub(crate) func: FuncId,
+    pub(crate) body: &'a som_mir::Body,
     names: Vec<String>,
     /// Each reference, as the place it refers to written out: a parameter's is its name.
     aliases: HashMap<Local, String>,
@@ -270,11 +270,14 @@ impl Body<'_> {
                     let TerminatorKind::Branch { condition, .. } = &block.terminator.kind else {
                         unreachable!("an `if` is on a branch")
                     };
+                    let (goes_by, on) = (condition, self.span.clone());
                     let condition = self.operand(t, condition)?;
                     // Only an `else`: the condition turned around, `if (!c)`.
                     let (mut then_lines, mut otherwise_lines) = (Vec::new(), Vec::new());
                     self.nodes(t, then, ret, &mut then_lines, depth + 1)?;
                     self.nodes(t, otherwise, ret, &mut otherwise_lines, depth + 1)?;
+                    self.span = on;
+                    self.count_ways(t, goes_by, &mut then_lines, &mut otherwise_lines);
                     match (then_lines.is_empty(), otherwise_lines.is_empty()) {
                         (true, true) => {}
                         (true, false) => {

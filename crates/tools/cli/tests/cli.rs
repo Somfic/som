@@ -653,3 +653,52 @@ fn c_code_a_package_is_built_with_is_used_by_its_name_with_the_header_it_says() 
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+#[test]
+fn a_profiled_shader_counts_the_ways_of_an_if_by_a_uniform_with_much_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = r#"use som::gpu
+
+@Copy
+struct Asked { rough: bool, tiny: bool, split: bool }
+
+fn bumps(x: f32) -> f32 {
+    let mut sum = x
+    for k in 0..200 { sum += (x * k as f32).sin() }
+    sum
+}
+
+fn of(i: usize, asked: &Asked) -> f32 {
+    let mut x = i as f32
+    if !asked.rough { x += 1.0 } else { x += bumps(x) }
+    if asked.tiny { x += 3.0 }
+    @variant if asked.split { x += bumps(x) }
+    if x > 4.0 { x += bumps(x) }
+    x
+}
+
+fn main() {
+    let asked = Asked { rough: false, tiny: false, split: false }
+    let _wgsl = gpu::compute((i: usize) => of(i, &asked))
+}
+"#;
+    std::fs::write(dir.path().join("main.som"), program).unwrap();
+    let wgsl = |args: &[&str]| {
+        let mut all = vec!["build", "main.som", "--emit", "wgsl=-"];
+        all.extend(args);
+        let out = som(dir.path(), &all);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        stdout(&out)
+    };
+    let profiled = wgsl(&["--profile"]);
+    let ways: Vec<&str> = (profiled.lines())
+        .filter(|l| l.starts_with("// count: much") || l.starts_with("// count: little"))
+        .collect();
+    assert_eq!(ways.len(), 2, "{ways:?}");
+    // The way without comes first, as the `if` is on the opposite.
+    assert!(ways[0].starts_with("// count: little asked.rough 0 1 "), "{ways:?}");
+    assert!(ways[1].starts_with("// count: much asked.rough 0 1 "), "{ways:?}");
+    assert!(ways[0].ends_with(" of main.som:14"), "{ways:?}");
+    assert!(!profiled.contains("//?"), "{profiled}");
+    assert!(!wgsl(&[]).contains("asked.rough 0 1"));
+}

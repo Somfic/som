@@ -25,6 +25,7 @@ mod error;
 mod names;
 mod structure;
 mod types;
+mod uniform_ifs;
 mod uniformity;
 mod validate;
 mod variant;
@@ -33,9 +34,10 @@ mod vertex;
 pub use compute::WORKGROUP;
 pub use error::ShaderError;
 
-/// With `--profile`, how many calls and loops each shader counts at most: the host reads back
-/// this many counters for each, from `@group(1) @binding(0)`.
-pub const TALLIES_COUNTED: usize = 64;
+/// With `--profile`, how many counters each shader has at most, read back by the host from
+/// `@group(1) @binding(0)`: of calls and loops, and of the ways of `if`s (see [`uniform_ifs`]).
+pub const TALLIES_COUNTED: usize = CALLS_COUNTED + 2 * uniform_ifs::MOST;
+const CALLS_COUNTED: usize = 64;
 
 /// Adds one to a counter: `som_tally(3u)`.
 pub(crate) const TALLY: &str = "som_tally";
@@ -137,7 +139,6 @@ pub fn wgsl_with(
         return Err(Vec::new());
     }
     let mut errors = std::mem::take(&mut translator.errors);
-    // The same problem reached from two places, said once.    let mut errors = t.errors;
     // The same problem reached from two places, said once.
     let mut seen = Vec::new();
     errors.retain(|e| {
@@ -318,6 +319,7 @@ fn translate<'a>(
         errors: Vec::new(),
         counting: mir.profiled(&mir.func(entry).name) && mir.stages.get(&entry) != Some(&Stage::Vertex),
         tallies: Vec::new(),
+        uniform_ifs: Vec::new(),
         variants: Vec::new(),
     };
     let source = translator.run();
@@ -448,6 +450,8 @@ pub(crate) struct Translator<'a> {
     /// What each counter counts, by its number: `fn radiance main.som:150`, `loop radiance
     /// main.som:160`.
     tallies: Vec<String>,
+    /// With `--profile`, its `if`s that go by a uniform.
+    uniform_ifs: Vec<uniform_ifs::UniformIf>,
 }
 
 impl Translator<'_> {
@@ -489,23 +493,10 @@ impl Translator<'_> {
             self.function(func, bound);
         }
         self.recursion();
+        self.count_uniform_ifs();
 
-        // What each counter counts first, where the profiler reads it; then structs: a uniform
-        // can be one.
+        // What each counter counts first, where the profiler reads it: before any code.
         let mut out = String::new();
-        // A directive, before everything declared.
-        if self.ray_queries {
-            out.push_str("enable wgpu_ray_query;\n");
-        }
-        // `textureSample` judges which mipmap level from the pixels beside, so WGSL insists
-        // every pixel of a triangle gets to it, and fails a shader it can't see that of. A
-        // shader says it does by calling `sample_smooth`, and its being right is left to it, as
-        // in GLSL, not made to fail one that is.
-        let derivatives = self.functions.iter().any(|(_, f)| f.contains("textureSample("))
-            || main.main.contains("textureSample(");
-        if derivatives {
-            out.push_str("diagnostic(off, derivative_uniformity);\n");
-        }
         let (said, tallies) = match self.counting {
             true => self.tallies(),
             false => Default::default(),
@@ -528,6 +519,19 @@ impl Translator<'_> {
             out.push_str(&format!("// stage: {stage}\n"));
         }
         out.push_str(&said);
+        // A directive, before everything declared.
+        if self.ray_queries {
+            out.push_str("enable wgpu_ray_query;\n");
+        }
+        // `textureSample` judges which mipmap level from the pixels beside, so WGSL insists
+        // every pixel of a triangle gets to it, and fails a shader it can't see that of. A
+        // shader says it does by calling `sample_smooth`, and its being right is left to it, as
+        // in GLSL, not made to fail one that is.
+        let derivatives = self.functions.iter().any(|(_, f)| f.contains("textureSample("))
+            || main.main.contains("textureSample(");
+        if derivatives {
+            out.push_str("diagnostic(off, derivative_uniformity);\n");
+        }
         for s in &self.structs {
             out.push_str(s);
             out.push('\n');
@@ -567,7 +571,7 @@ impl Translator<'_> {
         }
         let k = match self.tallies.iter().position(|l| *l == label) {
             Some(k) => k,
-            None if self.tallies.len() < TALLIES_COUNTED => {
+            None if self.tallies.len() < CALLS_COUNTED => {
                 self.tallies.push(label);
                 self.tallies.len() - 1
             }
