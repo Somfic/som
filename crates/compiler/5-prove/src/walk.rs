@@ -952,8 +952,11 @@ impl Prover<'_> {
             Expr::Range { start, end, .. } => {
                 start.iter().chain(end).for_each(|&e| self.expr(e));
             }
-            Expr::Cast { value: inner, .. }
-            | Expr::TryCast { value: inner, .. }
+            Expr::Cast { value, .. } => {
+                self.expr(*value);
+                self.note_cast(id, *value);
+            }
+            Expr::TryCast { value: inner, .. }
             | Expr::ArrayRepeat { value: inner, .. }
             | Expr::Not(inner)
             | Expr::Each(inner)

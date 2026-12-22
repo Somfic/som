@@ -36,6 +36,14 @@ pub enum Found {
         ty: String,
         bits: u32,
     },
+    /// `x as u8` where `x` is always more than a `u8` holds, or less: only the low bits are kept.
+    LossyCast {
+        span: Span,
+        from: String,
+        to: String,
+        /// The least and most `x` is.
+        range: (i128, i128),
+    },
     /// `for i in n..0` of an `n` never below 0: the loop never runs.
     EmptyRange {
         span: Span,
@@ -114,6 +122,7 @@ impl Found {
         match self {
             Found::AlwaysStops { span, .. }
             | Found::ShiftedOut { span, .. }
+            | Found::LossyCast { span, .. }
             | Found::EmptyRange { span, .. }
             | Found::NeverHolds { span, .. }
             | Found::AlwaysHolds { span, .. }
@@ -206,6 +215,33 @@ impl Prover<'_> {
             .is_some_and(|(least, _)| least >= int.bits() as i128);
         if let Some(out) = self.telling(out) {
             note(&mut self.shifted_out, expr, out);
+        }
+    }
+
+    /// `value as T`, `expr`, of integers: whether `value` is always more than `T` holds, or
+    /// less, so that only its low bits are kept. Not below 0 into an unsigned type: `-1 as u32`
+    /// is how all ones are written.
+    pub(crate) fn note_cast(&mut self, expr: Id<Expr>, value: Id<Expr>) {
+        if !self.noting() || !self.reads_variable(value) {
+            return;
+        }
+        let (Some(to), Some(_)) = (self.int_ty(expr), self.int_ty(value)) else {
+            return;
+        };
+        if self.typed.operator_trait(expr).is_some() {
+            return;
+        }
+        let range = self.range_of(value);
+        let lost = range.is_some_and(|(least, most)| {
+            let above = i128::try_from(to.max()).is_ok_and(|max| least > max);
+            above || (to.is_signed() && most < to.min())
+        });
+        if let Some(lost) = self.telling(lost) {
+            note(&mut self.lossy_casts, expr, lost);
+            if let Some((least, most)) = range {
+                let hull = self.cast_ranges.entry(expr).or_insert((least, most));
+                *hull = (hull.0.min(least), hull.1.max(most));
+            }
         }
     }
 
@@ -751,6 +787,21 @@ impl Prover<'_> {
                 op: op.symbol().to_string(),
                 ty: int.name().to_string(),
                 bits: int.bits(),
+            });
+        }
+        for (&expr, _) in self.lossy_casts.iter().filter(|&(_, &so)| so) {
+            let (Expr::Cast { value, .. }, Some(to), Some(range)) = (
+                &self.ast.exprs[expr],
+                self.int_ty(expr),
+                self.cast_ranges.get(&expr).copied(),
+            ) else {
+                continue;
+            };
+            found.push(Found::LossyCast {
+                span: self.ast.exprs.span(expr).clone(),
+                from: text(self, *value),
+                to: to.name().to_string(),
+                range,
             });
         }
         for (&stmt, _) in self.empty_ranges.iter().filter(|&(_, &so)| so) {

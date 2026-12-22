@@ -549,3 +549,24 @@ fn a_question_mark_of_a_function_that_never_fails_has_nothing_to_pass_on() {
                   fn main() -> i32 = both(1) else 0\n";
     assert_eq!(found(source), ["hint NeedlessTry 7:?"]);
 }
+
+#[test]
+fn a_cast_of_something_always_too_big_loses_its_high_bits() {
+    // Not `x as u8` of an `x` that can be small, nor a negative into an unsigned type
+    // (`-1 as u32` is all ones), nor a number written out.
+    let found = found(
+        "fn narrow(x: u32, y: i32, z: u32) -> i32 {\n\
+             let mut t = 0\n\
+             if x >= 300 { t += (x as u8) as i32 }\n\
+             if y < 0 { t += y as u32 as i32 }\n\
+             if y < -200 { t += (y as i8) as i32 }\n\
+             if z >= 100 { t += (z as u8) as i32 }\n\
+             t\n\
+         }\n\
+         fn main() -> i32 = narrow(1, 2, 3)\n",
+    );
+    assert_eq!(
+        found,
+        ["warning LossyCast 3:x as u8", "warning LossyCast 5:y as i8"]
+    );
+}
