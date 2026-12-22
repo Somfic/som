@@ -1,0 +1,11 @@
+// expect: error MaybeOutOfBounds
+
+fn main() {
+    let mut items = [1; 10]
+    let mut at: usize = 0
+    for item in items {
+        items[at] = item
+        at += 1
+        if item == 1 { at += 1 }
+    }
+}

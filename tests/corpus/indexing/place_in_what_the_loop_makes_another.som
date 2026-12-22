@@ -1,0 +1,13 @@
+// expect: error MaybeOutOfBounds
+
+fn sum(long: &[i32], short: &[i32]) -> i32 {
+    let mut values = long
+    let mut total = 0
+    for _value, i in values {
+        total += values[i]
+        values = short
+    }
+    total
+}
+
+fn main() -> i32 = sum(&[1, 2, 3], &[1])
