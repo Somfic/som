@@ -39,7 +39,7 @@ impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
 @contract make(i) => i < N
 pub fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] {
     let mut made: [T; N] = mem::zeroed()
-    let mut into = &mut made as *T
+    let into = &mut made as *T
     for i in 0..N {
         into.put(i, make(i))
     }
