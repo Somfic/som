@@ -52,6 +52,8 @@ pub(super) fn probe(
     static PROBES: AtomicUsize = AtomicUsize::new(0);
     let n = PROBES.fetch_add(1, Ordering::Relaxed);
     let file = std::env::temp_dir().join(format!("som-probe-{}-{n}-{stem}.c", std::process::id()));
+    // The probe is in another directory, which a relative path would be looked for from.
+    let header = std::path::absolute(header).unwrap_or_else(|_| header.to_path_buf());
     let mut text = format!("#include \"{}\"\n", header.display());
     for name in macros {
         text.push_str(&format!("__auto_type {PROBE}{name} = {name};\n"));

@@ -737,8 +737,11 @@ mod tests {
         std::fs::write(dir.join("main.som"), text).unwrap();
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
+        let file = dir.join("main.som").to_string_lossy().into_owned();
+        // In the program: std has variables of these names too.
         let local = |wanted: &str| {
             (a.ast.stmts.iter())
+                .filter(|&(id, _)| a.ast.stmts.span(id).source.identifier() == file)
                 .find_map(|(id, stmt)| match stmt {
                     Stmt::Let { name, .. } if &*name.name == wanted => a.names.local(id),
                     _ => None,
@@ -749,7 +752,6 @@ mod tests {
             .map(|(s, _)| a.names.strukt(s))
             .find(|&d| a.names.def(d).module == a.ast.root_module())
             .unwrap();
-        let file = dir.join("main.som").to_string_lossy().into_owned();
         let viewer = viewer_at(&a, &file, text.len() - 3);
         let labels = |name: &str| {
             let mut items = Vec::new();
