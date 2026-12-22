@@ -320,6 +320,8 @@ struct Prover<'a> {
     stop_ranges: HashMap<Id<Expr>, Option<(i128, i128)>>,
     /// Each shift gone through → whether it moved every bit out, every time it was.
     shifted_out: HashMap<Id<Expr>, bool>,
+    lossy_casts: HashMap<Id<Expr>, bool>,
+    cast_ranges: HashMap<Id<Expr>, (i128, i128)>,
     /// Each `for` over a range → whether the range was empty, every time it was gone through.
     empty_ranges: HashMap<Id<Stmt>, bool>,
     /// Each `x else y` whose `else` never runs → the function that never fails, of a `T!`.
@@ -395,6 +397,8 @@ impl<'a> Prover<'a> {
             stops: HashMap::new(),
             stop_ranges: HashMap::new(),
             shifted_out: HashMap::new(),
+            lossy_casts: HashMap::new(),
+            cast_ranges: HashMap::new(),
             empty_ranges: HashMap::new(),
             needless_elses: HashMap::new(),
             gets: HashMap::new(),

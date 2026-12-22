@@ -490,6 +490,30 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 ))
                 .with_hint(gives)
         }
+        Found::LossyCast {
+            span,
+            from,
+            to,
+            range: (least, most),
+        } => {
+            let is = match least == most {
+                true => msg!["it's always ", code(least.to_string())],
+                false => msg![
+                    "it's always from ",
+                    code(least.to_string()),
+                    " to ",
+                    code(most.to_string())
+                ],
+            };
+            Diagnostic::warning(msg!["this cast to ", code(to.clone()), " always loses bits"])
+                .with_label(Label::primary(span.clone(), is))
+                .with_hint(msg![
+                    code(from.clone()),
+                    " is never a value a ",
+                    code(to.clone()),
+                    " holds: only its low bits are kept"
+                ])
+        }
         Found::EmptyRange { span, start, end } => Diagnostic::warning("this range is always empty")
             .with_label(Label::primary(
                 span.clone(),
