@@ -1,0 +1,8 @@
+// expect: error NotParallel
+
+/// A type parameter has to say it: `on<T: Parallel>`.
+fn both<T: Parallel>(_x: T) {}
+
+fn on<T>(all: List<T>) { both(all) }
+
+fn main() { on([1]) }

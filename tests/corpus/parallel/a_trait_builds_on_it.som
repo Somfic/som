@@ -1,0 +1,12 @@
+// expect: error NotParallel
+
+/// `trait Work: Parallel`: what implements it has to be.
+use som::mem
+
+trait Work: Parallel {}
+
+struct Shared { n: Rc<i32> }
+
+impl Work for Shared {}
+
+fn main() {}

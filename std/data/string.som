@@ -205,6 +205,10 @@ impl string {
     }
 }
 
+/// Its bytes change only while no other `string` shares them, and in a program with threads its
+/// owners are counted atomically.
+impl Parallel for string {}
+
 impl Share for string {
     fn share(&self) -> Self {
         .count.retain()

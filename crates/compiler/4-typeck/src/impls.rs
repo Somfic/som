@@ -85,6 +85,8 @@ pub struct Impls {
     /// Each distinct type made like a number, `bool` or `char`, and that type: it has what
     /// that type has built in, `Add` to `Integer`, as its operators are its own.
     pub distinct_primitives: HashMap<DefId, Ty>,
+    /// Each distinct type's parameters, and the type it's made like in terms of them.
+    pub made_like: HashMap<DefId, (Vec<DefId>, TypeId)>,
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
@@ -92,6 +94,8 @@ pub struct Impls {
 pub struct Fields {
     pub params: Vec<DefId>,
     pub types: Vec<TypeId>,
+    /// What each of `types` is called.
+    pub names: Vec<String>,
     /// Where each of `types` is seen from.
     pub seen: Vec<Seen>,
     pub is_enum: bool,
@@ -256,6 +260,9 @@ fn find_impl_within(
     // `ty` has `b`, given `args` (none for any): one of the language's built in, or found the
     // same way.
     let has_given = |b: DefId, ty: TypeId, args: &[TypeId]| {
+        if impls.lang.get(&b) == Some(&LangTrait::Parallel) {
+            return crate::parallel::is_parallel(impls, table, ty, resolve);
+        }
         impls.lang.get(&b).is_some_and(|&lang| {
             let ty = table.get(resolve(ty));
             builtin_operator(impls.builtin_view(ty), lang)
@@ -468,6 +475,9 @@ fn field_has(
     depth: usize,
 ) -> bool {
     let lang = impls.lang.get(&trait_).copied();
+    if lang == Some(LangTrait::Parallel) {
+        return crate::parallel::is_parallel(impls, table, ty, resolve);
+    }
     match table.get(resolve(ty)) {
         // A function's address is all there is of a function: it is copied, as the type checker's `is_copy` has it, and what holds one can be `@Copy`.
         Ty::Fn { .. } | Ty::FnItem(..) if lang == Some(LangTrait::Copy) => true,
@@ -650,7 +660,8 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
         | LangTrait::Collect
         | LangTrait::Enum
         | LangTrait::Downcast
-        | LangTrait::Cast => false,
+        | LangTrait::Cast
+        | LangTrait::Parallel => false,
         LangTrait::Integer => matches!(ty, Ty::Int(_)),
     }
 }

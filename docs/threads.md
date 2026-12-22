@@ -1,7 +1,7 @@
 # Threads
 
-*Status (2026-12-22): a design; only how owners are counted is built. It's what `par` and `task` would be, for a program that
-has to use every core and keep drawing while it does.*
+*Status (2026-12-22): a design; how owners are counted and `Parallel` are built. It's what `par` and `task` would be,
+for a program that has to use every core and keep drawing while it does.*
 
 ## What it's for
 
@@ -40,9 +40,12 @@ drop(job)                  // or don't: never started if it hadn't, else it fini
 **A closure can't write what it captures.** That is so of every closure today, so two cores in one
 `par` loop can only race through a type that changes behind a `&`. Those are the ones to refuse:
 
-- **`Parallel`, a trait the compiler gives**: numbers, and structs, enums, arrays and tuples of what is
-  `Parallel`. Not a `*T`, nor what holds one, unless it says so itself (`impl<T: Parallel> Parallel for
-  List<T>`). Not `Rc`, and not `any Shape`, which may hold anything.
+- **`Parallel`, a trait the compiler gives**: numbers, and structs, enums, arrays, tuples and references of
+  what is `Parallel`, and a closure if all it captures is. Not a `*T`, nor what holds one, unless it says
+  so itself: in `std`, `Alloc<T>` where `T` is (so `List`, `Map`, `Set` and `Queue` are), `string` and
+  `Error`. Not `Rc`, and not `any Shape`, which may hold anything. A type parameter has to say it. The
+  error names the field that's the cause: `ground.kids` holds `Rc<i32>`. It's `4-typeck/src/parallel.rs`,
+  asked last, of types nothing can decide any further.
 - **`par`** asks it of what the closure captures and of the items. The loop ends before the call does,
   so lending needs no new rule.
 - **`task::run`** asks it of what's given and what's made, and that neither holds a reference: the
@@ -99,10 +102,9 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 ## In what order
 
 1. Counting owners atomically, in a program with threads: built.
-2. `Parallel`, with corpus cases for what's refused: an `Rc`, a pointer, a reference in a job, a failure
-   that isn't.
+2. `Parallel`, and `fail` asking it of its value: built, its cases in `tests/corpus/parallel`.
 3. The runtime, `par::for_each`, `par::map` and `Arc`.
-4. `task`.
+4. `task`, with a corpus case for a reference in a job.
 
 It's done when:
 

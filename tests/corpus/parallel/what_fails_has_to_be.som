@@ -1,0 +1,18 @@
+// expect: error NotParallel
+
+/// A `T!` can go to another thread, and what it failed with goes along.
+use som::mem
+
+struct Bad { why: Rc<i32> }
+
+impl Display for Bad {
+    prop display_len = 3
+    fn display(self: &Self, _to: *u8) {}
+}
+
+fn check(n: i32) -> i32!{
+    if n > 0 { fail Bad { why: Rc::new(1) } }
+    n
+}
+
+fn main() { let _ = check(0) else 1 }

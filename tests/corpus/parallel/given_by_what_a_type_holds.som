@@ -1,0 +1,37 @@
+// expect: exit 0
+
+/// A type is `Parallel` by what's in it, without a word: numbers, text, lists, maps, enums, tuples,
+/// references, functions and what a closure captures.
+struct Node { name: string, next: List<Node> }
+struct Two<T> { a: T, b: Map<string, T> }
+enum Kind { Number(i32), Text(string), Nothing }
+type Names = distinct List<string>
+
+fn both<T: Parallel>(_x: T) {}
+fn passes<T: Parallel>(x: T) { both(Two { a: x, b: Map::empty() }) }
+
+fn may_fail(n: i32) -> string!{
+    if n > 0 { fail "no {n}" }
+    "yes"
+}
+
+fn main() {
+    both(1)
+    both("a")
+    both([1, 2, 3])
+    both((1.5, true, 'c'))
+    both(Node { name: "x", next: [] })
+    both(Two { a: 1, b: Map::empty() })
+    both(Kind::Text("x"))
+    let names: List<string> = ["a"]
+    both(names as Names)
+    let maybe: i32? = 3
+    both(maybe)
+    let text = "abc"
+    both(&text)
+    both(() => text.len)
+    both([1, 2].iter().map(x => *x + 1))
+    both(may_fail)
+    both(may_fail(1))
+    passes("x")
+}

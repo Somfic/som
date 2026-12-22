@@ -135,8 +135,6 @@ impl LoadError {
                         m::code("Map"),
                         ", ",
                         m::code("string"),
-                        ", ",
-                        m::code("Rc"),
                         ", traits such as ",
                         m::code("Hash"),
                         ", ",

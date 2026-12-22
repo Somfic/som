@@ -3,6 +3,7 @@ use som_base::{Diagnostic, Fix, Label, msg};
 use som_lang::LangTrait;
 
 use super::TypeError;
+use crate::parallel::Why;
 
 pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
     match error {
@@ -91,6 +92,37 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error(msg![ty.clone(), " doesn't implement ", code(trait_)]).with_label(
                 Label::primary(span.clone(), msg![code(trait_), " is needed here"]),
             )
+        }
+        TypeError::NotParallel { ty, found, span } => {
+            let held = code(found.held.clone());
+            let what = match (found.path.is_empty(), found.within) {
+                (true, false) => msg![held],
+                (true, true) => msg!["it holds ", held, ", which"],
+                (false, false) => msg![code(found.path.clone()), " is ", held, ", which"],
+                (false, true) => msg![code(found.path.clone()), " holds ", held, ", which"],
+            };
+            let why = match found.why {
+                Why::Rc => " counts its copies for one thread only",
+                Why::RawPointer => {
+                    " has a raw pointer in it, and doesn't say other threads may use what that points to"
+                }
+                Why::Any => " may hold a value only one thread may use",
+                Why::Unbounded => " may be a type only one thread may use",
+                Why::Unknown => " isn't known to be for more than one thread",
+            };
+            let d = Diagnostic::error(msg![ty.clone(), " can't be used by more than one thread"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![code(LangTrait::Parallel.name()), " is needed here"],
+                ))
+                .with_hint(msg![what, why]);
+            match found.why {
+                Why::Unbounded => d.with_hint(msg![
+                    "ask it of the type parameter: ",
+                    code(format!("{}: {}", found.held, LangTrait::Parallel.name()))
+                ]),
+                _ => d,
+            }
         }
         // `[true].product()`: `bool` has no `Multiply` or `One`. Said as what's missing, with
         // the trait it's needed for as the reason.

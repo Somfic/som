@@ -74,6 +74,11 @@ impl Checker<'_> {
         let error = self.error_type();
         if self.u.shallow(given) != error {
             self.deferred.displayed.push((value, given));
+            // A `T!` may go to another thread, and what it failed with goes along.
+            if let Some(parallel) = self.names.lang(som_lang::LangTrait::Parallel) {
+                let span = self.span(value);
+                self.deferred.obligations.push((given, parallel, Vec::new(), span, None));
+            }
         }
         self.deferred.impossibles.push(ty);
         ty

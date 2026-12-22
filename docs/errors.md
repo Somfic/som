@@ -39,7 +39,8 @@ exits with 1.
   failure. (`T!?` isn't useful, and `?`, `else` and patterns take one layer off at a time,
   outermost first.)
 - **`fail value`** gives up: the function fails with `value`, of any type that's
-  `Display`. It's an expression that never gives a value, like `return`. `fail` only fits in
+  `Display` and `Parallel` ([threads.md](threads.md)): no `Rc` or raw pointer in it, as a `T!`
+  can go to another thread. It's an expression that never gives a value, like `return`. `fail` only fits in
   a function giving a `T!`.
 - **`value?`** gives what a `T!` holds, or the function fails with the same failure.
 - **`value else fallback`** gives what it holds, or `fallback` (which can also leave:
