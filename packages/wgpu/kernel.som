@@ -247,26 +247,29 @@ impl Gpu {
         self.run_each(&mut untimed, count, kernel)
     }
 
-    /// The kernel whose source is `wgsl`, as far as it's been loaded.
-    fn kernel_state(&self, wgsl: string) -> KernelState = self.kernel_state_at(wgsl.c_str as *)
+    /// How many kernels have been loaded, each version of one counted.
+    mod fn kernels_loaded(&self) -> usize = self.kernels.len
 
-    /// What was kept of the kernel whose source is at `source`.
-    fn kernel_state_at(&self, source: *) -> KernelState {
-        for cached in self.kernels.as_slice() if cached.source == source {
-            return cached.state
+    /// Where the kernel whose source is `wgsl` is kept, in the version of it for what `packing` holds: loaded the first time. One that `fills` a buffer, or gives nothing.
+    fn kernel_at(&mut self, wgsl: string, packing: &Packing, fills: bool) -> usize {
+        let source = wgsl.c_str as *
+        let mut made = 0
+        for cached, i in self.kernels.as_slice() if cached.source == source {
+            if cached.picking.count == 0 || cached.version.is(&cached.picking.version(packing)) { return i }
+            made += 1
         }
-        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
-    }
-
-    fn keep_kernel(&mut self, wgsl: string, state: KernelState) = self.keep_kernel_at(wgsl.c_str as *, state)
-
-    /// Keeps `state` for the kernel whose source is at `source`.
-    fn keep_kernel_at(&mut self, source: *, state: KernelState) {
-        for cached in self.kernels.as_slice_mut() if cached.source == source {
-            cached.state = state
-            return
+        let picking = Picking::of(Share::share(&wgsl))
+        let mut version = picking.version(packing)
+        if made >= MOST_VERSIONS {
+            version = Version::general_one()
+            for cached, i in self.kernels.as_slice() if cached.source == source && cached.version.is(&version) {
+                return i
+            }
+            said_too_many(Share::share(&wgsl))
         }
-        self.kernels.push(Cached { source, state })
+        let state = load_kernel(self, wgsl, packing, fills, &version, &picking)
+        self.kernels.push(Cached { source, version, picking, state })
+        self.kernels.len - 1
     }
 }
 
@@ -280,24 +283,37 @@ fn groups_of(len: usize) -> (u32, u32) {
 
 /// What a kernel keeps once it's loaded, apart from its source.
 mod struct KernelState {
-    loaded: bool
     pipeline: WGPUComputePipelineImpl
     bindings: Bindings
 }
 
 impl Copy for KernelState {}
 
-/// Loads the kernel whose WGSL is `wgsl`: one that `fills` a buffer, or one that gives nothing.
-fn load_kernel(gpu: &mut Gpu, wgsl: string, packing: &Packing, fills: bool) -> KernelState {
+/// Loads `version` of the kernel whose WGSL is `wgsl`, which `picking` picks: one that `fills` a buffer, or one that gives nothing.
+fn load_kernel(
+    gpu: &mut Gpu
+    wgsl: string
+    packing: &Packing
+    fills: bool
+    version: &Version
+    picking: &Picking
+) -> KernelState {
     let module = shader_module(gpu, wgsl)
+    let constants = version.constants(picking, picking)
     let bindings = bindings(gpu, packing, fills)
     let d = WGPUComputePipelineDescriptor {
         label: label(wgsl.c_str)
         layout: bindings.pipeline_layout
-        compute: WGPUComputeState { module, entry_point: view("cs_main"), ..WGPUComputeState::INIT }
+        compute: WGPUComputeState {
+            module
+            entry_point: view("cs_main")
+            constant_count: constants.len
+            constants: constants.as_ptr() as *
+            ..WGPUComputeState::INIT
+        }
         ..WGPUComputePipelineDescriptor::INIT
     }
-    KernelState { loaded: true, pipeline: wgpu_device_create_compute_pipeline(gpu.device, &d), bindings }
+    KernelState { pipeline: wgpu_device_create_compute_pipeline(gpu.device, &d), bindings }
 }
 
 impl Gpu {
@@ -332,12 +348,12 @@ impl Gpu {
     /// buffer `id` (0 for none): loaded the first time, and kept with the bind group it was
     /// last given. Timed, in a pass of its own, if `timer` is made.
     fn dispatch(&mut self, timer: &mut Timer, wgsl: string, packing: &Packing, id: u32, len: usize) {
-        let mut state = self.kernel_state(wgsl)
-        if !state.loaded {
-            state = load_kernel(self, wgsl, packing, id != 0)
-        }
+        let at = self.kernel_at(wgsl, packing, id != 0)
+        let kept = self.kernels.as_slice().get_ref(at) else return
+        let mut state = kept.state
         let group = state.bindings.group(self, packing, id)
-        self.keep_kernel(wgsl, state)
+        let mut kept = self.kernels.as_slice_mut().get_mut(at) else return
+        kept.state = state
         let offset = self.uniforms(&packing.words as *, state.bindings.size as usize)
         let (across, down) = groups_of(len)
         if !timer.made {

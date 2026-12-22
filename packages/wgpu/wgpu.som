@@ -364,6 +364,9 @@ fn describe(adapter: WGPUAdapterImpl) -> Described {
 /// same text of the program, in the same place, each time.
 mod struct Cached<S> {
     mod source: *
+    /// Which of its versions it is (`@variant`), and what picks one.
+    mod version: Version
+    mod picking: Picking
     mod state: S
 }
 

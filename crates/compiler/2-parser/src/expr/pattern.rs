@@ -13,7 +13,12 @@ impl Parser<'_> {
     pub(crate) fn parse_match(&mut self) -> Option<Id<Expr>> {
         let start = self.current_span();
         self.expect(TokenKind::Match, "a match")?;
+        let variant = std::mem::take(&mut self.variant);
         let scrutinee = self.parse_condition()?;
+        let scrutinee = match variant {
+            true => self.picks_variant(scrutinee),
+            false => scrutinee,
+        };
         self.expect(TokenKind::OpenBrace, "the match arms")?;
         let mut arms = Vec::new();
         // `@for (i, v) in Kind { v => i, }`: written out once `Kind` is known, before the arm

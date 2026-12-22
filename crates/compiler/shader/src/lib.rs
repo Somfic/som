@@ -27,6 +27,7 @@ mod structure;
 mod types;
 mod uniformity;
 mod validate;
+mod variant;
 mod vertex;
 
 pub use compute::WORKGROUP;
@@ -131,11 +132,11 @@ pub fn wgsl_with(
         t = translate(mir, entry, work_out, private);
         parsed = validate::parse(&t.source);
     }
-    let Translated { translator, source } = t;
+    let Translated { mut translator, source } = t;
     if translator.unknown {
         return Err(Vec::new());
     }
-    let mut errors = translator.errors;
+    let mut errors = std::mem::take(&mut translator.errors);
     // The same problem reached from two places, said once.    let mut errors = t.errors;
     // The same problem reached from two places, said once.
     let mut seen = Vec::new();
@@ -148,7 +149,13 @@ pub fn wgsl_with(
     if !errors.is_empty() {
         return Err(errors);
     }
-    if let Err(invalid) = parsed.and_then(|module| validate::validate(&module, &source)) {
+    let checked = parsed.and_then(|module| {
+        validate::validate(&module, &source)?;
+        Ok(translator.variants_line(&module))
+    });
+    let variants = match checked {
+        Ok(line) => line,
+        Err(invalid) => {
         let func = &mir.funcs[entry];
         let bug = "this is a bug in som's shader compiler, not the program. naga says: ";
         let hint = match invalid.line {
@@ -178,8 +185,9 @@ pub fn wgsl_with(
             hint: Some(hint),
             calls: Vec::new(),
         }]);
-    }
-    Ok(format!("{}\n{source}", label(&mir.funcs[kernel_of(mir, entry)])))
+        }
+    };
+    Ok(format!("{}\n{variants}{source}", label(&mir.funcs[kernel_of(mir, entry)])))
 }
 
 /// The line a shader's WGSL starts with: where its entry is written, `// main.som:144`, and
@@ -310,6 +318,7 @@ fn translate<'a>(
         errors: Vec::new(),
         counting: mir.profiled(&mir.func(entry).name) && mir.stages.get(&entry) != Some(&Stage::Vertex),
         tallies: Vec::new(),
+        variants: Vec::new(),
     };
     let source = translator.run();
     Translated { translator, source }
@@ -358,6 +367,8 @@ pub(crate) struct Translator<'a> {
     work_out: &'a mut dyn FnMut(FuncId) -> Option<ConstKind>,
     /// What `work_out` gave, by initializer.
     worked_out: HashMap<FuncId, Option<ConstKind>>,
+    /// The uniforms that pick which version of it is run (`@variant`), in order.
+    variants: Vec<variant::Variant>,
     /// A constant couldn't be worked out: the shader can't be made.
     unknown: bool,
     /// Declarations of the `@const`s used, each once.
@@ -529,6 +540,7 @@ impl Translator<'_> {
             out.push('\n');
         }
         out.push_str(&main.globals);
+        out.push_str(&self.wgsl_variants());
         out.push_str(&tallies);
         for shared in &self.workgroup {
             out.push_str(shared);

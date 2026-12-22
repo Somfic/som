@@ -11,6 +11,14 @@ use som::mem
 /// Windows and the web have no `fork`: there each test runs in this process, and one that
 /// fails stops the rest.
 fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
+    @if !(WINDOWS || WEB) {
+        let only = c::getenv(ONLY)
+        if only != mem::null() {
+            return false if name != string::from_c(only as cstr)
+            c::unsetenv(ONLY)
+            return true
+        }
+    }
     // A test left out is counted in the high half of `failed`, as `SKIPPED` each.
     if !wanted(&name) {
         *failed = *failed + SKIPPED
@@ -40,7 +48,10 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
     // What's printed so far would otherwise be printed by the child too.
     c::fflush(null())
     let child = c::fork()
-    return true if child == 0
+    if child == 0 {
+        start_afresh(&name)
+        return true
+    }
     if child < 0 {
         c::printf("could not start the test\n")
         return finished(failed, name, at, 1)
@@ -61,6 +72,22 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
         c::printf("%s\n", line.c_str)
     }
     return finished(failed, name, at, status)
+}
+
+/// The one test a process started for it runs, by name.
+@const ONLY: cstr = "SOM_TEST_ONLY"
+
+/// The program to start for that: set by `som test` on a Mac, for one that uses libraries.
+@const PROGRAM: cstr = "SOM_TEST_PROGRAM"
+
+/// In the child: starts the program again for the test `name` alone, where `som test` says to. What's only forked can't be answered by a Mac's own services, Metal's compiler one of them.
+fn start_afresh(name: &string) {
+    let program = c::getenv(PROGRAM)
+    if program == mem::null() { return }
+    c::setenv(ONLY, name.c_str, 1)
+    let given = [program as *, mem::null()]
+    // It only comes back if it couldn't.
+    c::execv(program as cstr, &given as *)
 }
 
 /// `SIGABRT`, which `abort` stops a process with.

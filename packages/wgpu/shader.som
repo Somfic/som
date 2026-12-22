@@ -35,16 +35,37 @@ impl Gpu {
         for cached in self.shaders.as_slice() if cached.source == source {
             return cached.state
         }
-        ShaderState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
+        ShaderState {
+            loaded: false
+            pipeline: zeroed()
+            bindings: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
+        }
+    }
+
+    /// `version` of the shader `wgsl`, if it's been made.
+    fn shader_version(&self, wgsl: string, version: &Version) -> ShaderState? {
+        let source = wgsl.c_str as *
+        for cached in self.shaders.as_slice() if cached.source == source && cached.version.is(version) {
+            return cached.state
+        }
+        none
+    }
+
+    /// How many versions of the shader `wgsl` have been made.
+    fn shader_versions(&self, wgsl: string) -> usize {
+        let source = wgsl.c_str as *
+        self.shaders.as_slice().count(cached => cached.source == source)
     }
 
     fn keep_shader(&mut self, wgsl: string, state: ShaderState) {
         let source = wgsl.c_str as *
-        for cached in self.shaders.as_slice_mut() if cached.source == source {
+        for cached in self.shaders.as_slice_mut() if cached.source == source && cached.version.is(&state.version) {
             cached.state = state
             return
         }
-        self.shaders.push(Cached { source, state })
+        self.shaders.push(Cached { source, version: state.version, picking: state.picking, state })
     }
 }
 
@@ -171,6 +192,9 @@ pub struct Shader<U> {
     shader: gpu::Compiled<U>
     pipeline: WGPURenderPipelineImpl
     bindings: Bindings
+    /// What picks a version of it (`@variant`), and the one `pipeline` is: the `Gpu` keeps the others.
+    picking: Picking
+    version: Version
     /// Where each draw's start and end are written on the GPU, if the GPU can say: see
     /// `ms`. Only a shader of your own is timed, one `gpu.fullscreen` keeps can't be asked.
     timer: Timer
@@ -186,6 +210,8 @@ impl<A: Alpha, U: fn(gpu::Fragment) -> Color<A>> Shader<U> {
             shader: gpu::Compiled { wgsl: "" }
             pipeline: zeroed()
             bindings: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
             timer: Timer::off()
             can_time: true
         }
@@ -197,6 +223,8 @@ mod struct ShaderState {
     loaded: bool
     pipeline: WGPURenderPipelineImpl
     bindings: Bindings
+    picking: Picking
+    version: Version
 }
 
 impl Copy for ShaderState {}
@@ -209,6 +237,8 @@ impl<U> Shader<U> {
             shader: gpu::Compiled { wgsl }
             pipeline: state.pipeline
             bindings: state.bindings
+            picking: state.picking
+            version: state.version
             timer: Timer::off()
             can_time: false
         }
@@ -218,6 +248,8 @@ impl<U> Shader<U> {
         loaded: self.loaded
         pipeline: self.pipeline
         bindings: self.bindings
+        picking: self.picking
+        version: self.version
     }
 
     /// Fragment shader `entry`, a function, drawn with a `U` of uniforms.
@@ -227,6 +259,8 @@ impl<U> Shader<U> {
             shader: gpu::Compiled::fragment(entry)
             pipeline: zeroed()
             bindings: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
             timer: Timer::off()
             can_time: true
         }
@@ -251,15 +285,7 @@ impl<U> Shader<U> {
         if !gpu.drawing || right <= left || bottom <= top {
             return
         }
-        let mut packing = Packing::new()
-        let into = &mut packing as *
-        self.shader.each(&uniforms, (i, name, value) => pack(into, value))
-        if !self.loaded {
-            if self.shader.wgsl.len == 0 {
-                self.shader.wgsl = gpu.shader_source(&uniforms)
-            }
-            self.load(gpu, self.shader.wgsl, &packing)
-        }
+        let packing = self.ready(gpu, &uniforms)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let encoder = gpu.encoder()
@@ -296,14 +322,60 @@ impl<U> Shader<U> {
     /// it's said for any draw.
     pub fn ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu)
 
+    /// Makes the versions of it that `all` would be drawn with (`@variant`), so that none is made in the middle of things, which can take half a second.
+    pub fn build(&mut self, gpu: &mut Gpu, all: &[U]) {
+        for uniforms in all { self.ready(gpu, uniforms) }
+    }
+
+    /// Has it ready to be drawn with `uniforms`, and gives them as the GPU has them.
+    fn ready(&mut self, gpu: &mut Gpu, uniforms: &U) -> Packing {
+        let mut packing = Packing::new()
+        let into = &mut packing as *
+        self.shader.each(uniforms, (i, name, value) => pack(into, value))
+        if !self.loaded {
+            if self.shader.wgsl.len == 0 {
+                self.shader.wgsl = gpu.shader_source(uniforms)
+            }
+            self.picking = Picking::of(Share::share(&self.shader.wgsl))
+            self.version = self.picking.version(&packing)
+            self.load(gpu, self.shader.wgsl, &packing)
+        } else if self.picking.count > 0 {
+            self.pick(gpu, &packing)
+        }
+        packing
+    }
+
+    /// Has it drawn with the version of it for the uniforms in `packing`, made the first time.
+    fn pick(&mut self, gpu: &mut Gpu, packing: &Packing) {
+        let mut wanted = self.picking.version(packing)
+        if self.version.is(&wanted) { return }
+        gpu.keep_shader(self.shader.wgsl, self.state())
+        let mut had = gpu.shader_version(self.shader.wgsl, &wanted)
+        if had == none && gpu.shader_versions(self.shader.wgsl) >= MOST_VERSIONS {
+            wanted = Version::general_one()
+            had = gpu.shader_version(self.shader.wgsl, &wanted)
+            if had == none { said_too_many(Share::share(&self.shader.wgsl)) }
+        }
+        self.version = wanted
+        let state = had else {
+            self.load(gpu, self.shader.wgsl, packing)
+            return
+        }
+        self.pipeline = state.pipeline
+        self.bindings = state.bindings
+    }
+
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
         let module = shader_module(gpu, wgsl)
+        let constants = self.version.constants(&self.picking, &self.picking)
         self.bindings = bindings(gpu, packing, false)
         let blend = OVER
         let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT }
         let fragment = WGPUFragmentState {
             module
             entry_point: view("fs_main")
+            constant_count: constants.len
+            constants: constants.as_ptr() as *
             target_count: 1
             targets: &target as *
             ..WGPUFragmentState::INIT
@@ -318,7 +390,7 @@ impl<U> Shader<U> {
         }
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d)
         self.loaded = true
-        if self.can_time {
+        if self.can_time && !self.timer.made {
             self.timer = Timer::on(gpu)
         }
     }

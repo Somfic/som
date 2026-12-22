@@ -1,0 +1,7 @@
+// expect: error Parse
+
+/// `@variant` goes before an `if` or a `match`.
+fn main() -> i32 {
+    @variant while true { return 0 }
+    1
+}

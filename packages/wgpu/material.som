@@ -251,6 +251,10 @@ pub struct Items {
 
 fn items_of<T>() -> Items = Items { outputs: outputs_of<T>(), bytes: size_of<T>() }
 
+/// A version of a material (`@variant`), and its pipeline.
+@Copy
+struct MadeVersion { version: Version, pipeline: WGPURenderPipelineImpl }
+
 /// A vertex shader and the fragment shader drawn with it, which takes what the vertex
 /// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
 /// `Destination` of what it draws, `K`. How it's drawn (`blend`, `depth_test`, `bias`) is given
@@ -262,7 +266,14 @@ pub struct Material<A, U, K> {
     vertex_rays: string
     fragment_rays: string
     loaded: bool
+    /// The one of its `versions` it's drawn with now.
     pipeline: WGPURenderPipelineImpl
+    /// What picks a version of it (`@variant`), the one drawn with now, and those made so far.
+    picking: Picking
+    version: Version
+    versions: List<MadeVersion>
+    /// Those to make along with its first draw (`build`).
+    planned: List<Version>
     bindings: Bindings
     /// Whether it's drawn to an image, an `Image<T>`, not the screen: what each field of a `T`
     /// is, how many bytes the image's items are, and the WGSL that packs the textures drawn to
@@ -307,6 +318,10 @@ impl<A, P> Material<A, (), P> {
             fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
+            versions: List::empty()
+            planned: List::empty()
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
@@ -352,6 +367,10 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             fragment_rays: ""
             loaded: false
             pipeline: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
+            versions: List::empty()
+            planned: List::empty()
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
@@ -389,6 +408,10 @@ impl<A, U, P> Material<A, U, P> {
             fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
+            versions: List::empty()
+            planned: List::empty()
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
@@ -448,6 +471,10 @@ impl<A, U> Material<A, U, DepthOnly> {
             fragment_rays: ""
             loaded: false
             pipeline: zeroed()
+            picking: Picking::none_at_all()
+            version: Version::general_one()
+            versions: List::empty()
+            planned: List::empty()
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
@@ -592,6 +619,7 @@ impl<A, U, K> Material<A, U, K> {
         } else if !self.layered || !self.target_depth || self.layer_format != format || self.samples != target.samples {
             @fail("a material is drawn to one kind of target")
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let stamp = gpu.frames + 1
@@ -696,6 +724,7 @@ impl<A, U, K> Material<A, U, K> {
         } else if !self.layered || self.layer_format != format {
             @fail("a material is drawn to one kind of target")
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let stamp = gpu.frames + 1
@@ -758,6 +787,7 @@ impl<A, U, K> Material<A, U, K> {
         } else if self.reversed != map.reversed {
             @fail("a material is drawn to depth maps that keep their depths one way")
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let slot = map.id as usize + layer as usize
@@ -828,6 +858,7 @@ impl<A, U, K> Material<A, U, K> {
         if !self.loaded {
             self.load(gpu, &packing, &uniforms)
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let key: u64 = 4 << 32
@@ -901,6 +932,7 @@ impl<A, U, K> Material<A, U, K> {
         if !self.loaded {
             self.load(gpu, &packing, &uniforms)
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let target = gpu.rendered_for(image.id, image.width, image.height, &self.outputs, self.resolve)
@@ -967,6 +999,7 @@ impl<A, U, K> Material<A, U, K> {
         if !self.loaded {
             self.load(gpu, &packing, &uniforms)
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let target = gpu.rendered_for(image.id, image.width, image.height, &self.outputs, self.resolve)
@@ -1120,6 +1153,7 @@ impl<A, U, K> Material<A, U, K> {
         } else if self.reversed != reversed {
             @fail("a material is drawn to depth maps that keep their depths one way")
         }
+        self.pick(gpu, &packing)
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let stamp = gpu.frames + 1
@@ -1200,7 +1234,22 @@ impl<A, U, K> Material<A, U, K> {
         gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
-    fn load(&mut self, gpu: &mut Gpu, packing: &Packing, uniforms: &U) {
+    /// Makes the versions of it that `all` would be drawn with (`@variant`), so that none is made in the middle of things, which can take half a second: at once, or along with its first draw, as until then what it's drawn into isn't known.
+    pub fn build(&mut self, gpu: &mut Gpu, all: &[U]) {
+        for uniforms in all {
+            let mut packing = Packing::new()
+            let into = &mut packing as *
+            gpu::each_uniform(uniforms, (i, name, value) => pack(into, value))
+            self.read_shaders(gpu, uniforms)
+            let version = self.picking.version(&packing)
+            if self.loaded { self.turn_to(gpu, version) } else { self.planned.push(version) }
+        }
+    }
+
+    /// How many versions of it have been made.
+    mod fn versions_made(&self) -> usize = self.versions.len
+
+    fn read_shaders(&mut self, gpu: &Gpu, uniforms: &U) {
         // Shaders written as closures: the pair it's first drawn with, each compiled taking
         // both's captures.
         if self.vertex.len == 0 {
@@ -1213,9 +1262,51 @@ impl<A, U, K> Material<A, U, K> {
             self.vertex = self.vertex_rays
             self.fragment = self.fragment_rays
         }
+        self.picking = Picking::of(Share::share(&self.vertex)).with(&Picking::of(Share::share(&self.fragment)))
+    }
+
+    fn load(&mut self, gpu: &mut Gpu, packing: &Packing, uniforms: &U) {
+        self.read_shaders(gpu, uniforms)
+        self.bindings = bindings(gpu, packing, false)
+        self.loaded = true
+        self.make(gpu, self.picking.version(packing))
+        for version in &self.planned.copied() { self.turn_to(gpu, version) }
+        self.planned.clear()
+    }
+
+    /// Has it drawn with the version of it for the uniforms in `packing`, made the first time.
+    fn pick(&mut self, gpu: &mut Gpu, packing: &Packing) {
+        if self.picking.count == 0 { return }
+        self.turn_to(gpu, self.picking.version(packing))
+    }
+
+    fn turn_to(&mut self, gpu: &mut Gpu, wanted: Version) {
+        if self.version.is(&wanted) || self.has(&wanted) { return }
+        if self.versions.len < MOST_VERSIONS { return self.make(gpu, wanted) }
+        let general = Version::general_one()
+        if self.has(&general) { return }
+        said_too_many(Share::share(if self.depth_only { &self.vertex } else { &self.fragment }))
+        self.make(gpu, general)
+    }
+
+    /// Whether `version` has been made: it's then drawn with.
+    fn has(&mut self, version: &Version) -> bool {
+        for made in &self.versions {
+            if made.version.is(version) {
+                self.version = *version
+                self.pipeline = made.pipeline
+                return true
+            }
+        }
+        false
+    }
+
+    /// Makes the pipeline of `version`, and has it drawn with.
+    fn make(&mut self, gpu: &mut Gpu, version: Version) {
         let vertex_module = shader_module(gpu, self.vertex)
         let fragment_module = if self.depth_only { zeroed() } else { shader_module(gpu, self.fragment) }
-        self.bindings = bindings(gpu, packing, false)
+        let vertex_constants = version.constants(&Picking::of(Share::share(&self.vertex)), &self.picking)
+        let fragment_constants = version.constants(&Picking::of(Share::share(&self.fragment)), &self.picking)
 
         let fields = attributes<A>()
         let layout = WGPUVertexBufferLayout {
@@ -1259,6 +1350,8 @@ impl<A, U, K> Material<A, U, K> {
         let fragment = WGPUFragmentState {
             module: fragment_module
             entry_point: view("fs_main")
+            constant_count: fragment_constants.len
+            constants: fragment_constants.as_ptr() as *
             target_count: targets.len
             targets: targets.as_ptr() as *
             ..WGPUFragmentState::INIT
@@ -1287,6 +1380,8 @@ impl<A, U, K> Material<A, U, K> {
             vertex: WGPUVertexState {
                 module: vertex_module
                 entry_point: view("vs_main")
+                constant_count: vertex_constants.len
+                constants: vertex_constants.as_ptr() as *
                 buffer_count: 1
                 buffers: &layout as *
                 ..WGPUVertexState::INIT
@@ -1301,6 +1396,7 @@ impl<A, U, K> Material<A, U, K> {
             ..WGPURenderPipelineDescriptor::INIT
         }
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d)
-        self.loaded = true
+        self.version = version
+        self.versions.push(MadeVersion { version, pipeline: self.pipeline })
     }
 }
