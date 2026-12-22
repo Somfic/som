@@ -47,7 +47,7 @@ impl Prover<'_> {
     }
 
     /// Whether `lhs op rhs` of type `int` stays within it.
-    fn fits(&mut self, int: IntTy, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) -> bool {
+    pub(crate) fn fits(&mut self, int: IntTy, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) -> bool {
         let (min, max) = everywhere(int);
         // How far each side can go: `x * 4 + 3` of an `x` below 16.
         if let (Some(a), Some(b)) = (self.range_of(lhs), self.range_of(rhs))

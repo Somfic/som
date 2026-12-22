@@ -336,6 +336,9 @@ struct Prover<'a> {
     arms_never: HashMap<(Id<Expr>, usize), bool>,
     /// Each loop nothing in leaves, from what's known where it's entered.
     endless: HashMap<Id<Stmt>, bool>,
+    /// Each `+%`, `-|` and the like → whether the plain operator would have fit, every time it
+    /// was gone through.
+    wraps_kept: HashMap<Id<Expr>, bool>,
     /// What's found of `@require`s and `@contract`s.
     found: Vec<findings::Found>,
 }
@@ -397,6 +400,7 @@ impl<'a> Prover<'a> {
             clamps_kept: HashMap::new(),
             arms_never: HashMap::new(),
             endless: HashMap::new(),
+            wraps_kept: HashMap::new(),
             found: Vec::new(),
         }
     }

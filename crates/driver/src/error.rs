@@ -586,6 +586,22 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 ))
                 .with_fix(fix.clone())
         }
+        Found::NeedlessWrap {
+            span,
+            op,
+            plain,
+            saturates,
+            fix,
+        } => Diagnostic::hint(msg![code(op.clone()), " is needless here"])
+            .with_label(Label::primary(
+                span.clone(),
+                match saturates {
+                    true => "it never goes past an end of its type, so there is nothing to keep it at",
+                    false => "it never goes past an end of its type, so there is nothing to wrap",
+                },
+            ))
+            .with_hint(msg![code(plain.clone()), " stops the program if that ever changes"])
+            .with_fix(fix.clone()),
         Found::NeverEnds { span, condition } => {
             let why = match condition {
                 Some(c) => msg![

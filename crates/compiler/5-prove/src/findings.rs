@@ -85,6 +85,15 @@ pub enum Found {
         /// The `while`'s condition.
         condition: Option<String>,
     },
+    /// `a +% b` or `a -| b` where the plain `a + b` never goes past an end of its type: the
+    /// same, with the stop for a mistake. The span is the operator.
+    NeedlessWrap {
+        span: Span,
+        op: String,
+        plain: String,
+        saturates: bool,
+        fix: Fix,
+    },
 }
 
 /// What a `@require` or `@contract` is of.
@@ -111,7 +120,8 @@ impl Found {
             | Found::NeedlessBound { span, .. }
             | Found::NeedlessClamp { span, .. }
             | Found::NeverTaken { span, .. }
-            | Found::NeverEnds { span, .. } => span,
+            | Found::NeverEnds { span, .. }
+            | Found::NeedlessWrap { span, .. } => span,
         }
     }
 }
@@ -267,6 +277,24 @@ impl Prover<'_> {
             .and_then(|inside| self.telling(inside))
         {
             note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// `lhs op rhs`, `expr`, of a wrapping or saturating `+`, `-` or `*`: whether the plain
+    /// operator fits, so that going past an end of the type isn't something this does.
+    pub(crate) fn note_wrapping(&mut self, expr: Id<Expr>, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) {
+        if !matches!(op.overflow(), Some(Overflow::Wrap | Overflow::Saturate))
+            || self.typed.operator_trait(expr).is_some()
+            || !self.noting()
+        {
+            return;
+        }
+        let Some(int) = self.int_ty(expr) else {
+            return;
+        };
+        let fits = self.fits(int, op.plain(), lhs, rhs);
+        if let Some(fits) = self.telling(fits) {
+            note(&mut self.wraps_kept, expr, fits);
         }
     }
 
@@ -833,6 +861,31 @@ impl Prover<'_> {
                     span.clone(),
                     "",
                 ),
+                span,
+            });
+        }
+        for (&id, _) in self.wraps_kept.iter().filter(|&(_, &so)| so) {
+            let Expr::Binary { op, lhs, rhs } = self.ast.exprs[id] else {
+                continue;
+            };
+            // The operator is written between the two sides.
+            let (left, right) = (self.ast.exprs.span(lhs), self.ast.exprs.span(rhs));
+            let from = left.start_offset + left.length;
+            let to = right.start_offset.max(from);
+            let between = &left.source.content()[from..to];
+            let Some(at) = between.find(op.symbol()) else {
+                continue;
+            };
+            let span = Span::from_range(
+                from + at..from + at + op.symbol().len(),
+                left.source.clone(),
+            );
+            let plain = op.plain().symbol();
+            found.push(Found::NeedlessWrap {
+                op: op.symbol().to_string(),
+                plain: plain.to_string(),
+                fix: Fix::replace(msg!["write ", code(plain.to_string())], span.clone(), plain),
+                saturates: op.overflow() == Some(Overflow::Saturate),
                 span,
             });
         }

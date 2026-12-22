@@ -496,3 +496,38 @@ fn a_loop_nothing_in_leaves_or_changes_never_ends() {
         ["warning NeverEnds 4:while i < 10", "warning NeverEnds 11:loop"]
     );
 }
+
+#[test]
+fn a_wrapping_or_saturating_operator_that_never_goes_past_an_end_is_plain() {
+    let source = "fn next(i: u8) -> u8 {\n\
+                      if i < 200 return i +% 1\n\
+                      0\n\
+                  }\n\
+                  fn less(i: u8) -> u8 {\n\
+                      if i > 0 return i -| 1\n\
+                      0\n\
+                  }\n\
+                  fn grow(n: u8) -> u8 {\n\
+                      let mut x = n\n\
+                      if x < 100 {\n\
+                          x +%= 1\n\
+                      }\n\
+                      x\n\
+                  }\n\
+                  fn hash(h: u32, c: u32) -> u32 = h *% 31 +% c\n\
+                  fn count(i: u8) -> u8 = i +| 1\n\
+                  fn main() -> i32 = (next(1) + less(2) + grow(3) + hash(1, 2) as u8 + count(4)) as i32\n";
+    assert_eq!(
+        found(source),
+        [
+            "hint NeedlessWrap 2:+%",
+            "hint NeedlessWrap 6:-|",
+            "hint NeedlessWrap 12:+%"
+        ]
+    );
+    let fixed = fixed(source);
+    assert!(fixed.contains("return i + 1\n"), "{fixed}");
+    assert!(fixed.contains("return i - 1\n"), "{fixed}");
+    assert!(fixed.contains("x += 1\n"), "{fixed}");
+    assert!(fixed.contains("h *% 31 +% c") && fixed.contains("i +| 1"), "{fixed}");
+}
