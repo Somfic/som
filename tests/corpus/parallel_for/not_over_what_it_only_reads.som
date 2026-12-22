@@ -1,0 +1,6 @@
+// expect: error Parse
+
+fn main() {
+    let xs = [1, 2, 3]
+    @parallel for x in &xs { let _twice = *x * 2 }
+}

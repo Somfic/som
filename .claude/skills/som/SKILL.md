@@ -56,10 +56,13 @@ Each point has its section in `docs/tour.md`.
   only C libraries.
 - `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`
   across threads.
-- `use som::par`: `par::for_each(&mut list, (i, item) => { *item = … })` and `par::map(count, i => …)`
-  run on every core and are done when they return. What's captured, given and made has to be
-  `Parallel` (no `Rc`, `any` or raw pointer; a type parameter says `T: Parallel`). Not for loops under
-  about 30 µs; a last argument is the fewest items a core takes at once.
+- `@parallel for x in &mut xs { *x = … }` (or `for x, i in`) runs on every core and is done when it ends; no
+  `use` needed. `use som::parallel`: `parallel::map(count, i => …)` makes a list in order. Such a loop can't
+  change anything but `x`, nor `break`, `return` or `fail`. What it reads and makes has to be `Parallel` (no `Rc`,
+  `any` or raw pointer; a type parameter says `T: Parallel`). Under about 30 µs of work it stays on one core by itself.
+- `use som::task`: `let mut job = task::run(given, function)` works beside the program. `job.poll()` gives
+  what it made once, `none` until then; `job.wait()` waits; dropping it says it isn't wanted. `given` is moved
+  in and has to be `Parallel` and `Owned` (no reference in it): share with an `Arc`.
 - C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
 
 ## Checking

@@ -233,7 +233,7 @@ impl Parser<'_> {
 }
 
 /// A parameter of an anonymous function: never `out`, and only changed through a reference.
-fn closure_param(name: som_ast::Ident, ty: Option<Id<som_ast::TypeExpr>>) -> som_ast::Param {
+pub(crate) fn closure_param(name: som_ast::Ident, ty: Option<Id<som_ast::TypeExpr>>) -> som_ast::Param {
     som_ast::Param {
         name,
         ty,

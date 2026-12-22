@@ -5,7 +5,7 @@ use som_mir::*;
 
 /// The functions that count the owners of what's shared: in a program with one thread, and in
 /// one with more, which counts atomically only while a loop is running on them
-/// (`som_threads_busy`, in `threads.c`): in `example/cc`, all text, that takes 17% longer than one
+/// (`som_threads_busy`, in `threads.c`): in `example/cc`, all text, that takes 18% longer than one
 /// thread's, and always counting so 89%. A literal's count, all ones, is left alone: it's never freed, and may be
 /// read-only. Whoever counts one more already owns what's counted, so nothing is ordered by
 /// it; the last to let go sees all that every other thread did with it.
@@ -25,7 +25,7 @@ const COUNTING: [(&str, &str, &str); 3] = [
 static inline void som_retain(uintptr_t* count) {
     uintptr_t owners = __atomic_load_n(count, __ATOMIC_RELAXED);
     if (owners == UINTPTR_MAX) return;
-    if (__atomic_load_n(&som_threads_busy, __ATOMIC_RELAXED)) __atomic_fetch_add(count, 1, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&som_threads_busy, __ATOMIC_ACQUIRE)) __atomic_fetch_add(count, 1, __ATOMIC_RELAXED);
     else *count = owners + 1;
 }
 ",
@@ -40,7 +40,7 @@ static inline void som_retain(uintptr_t* count) {
 static inline _Bool som_release(uintptr_t* count) {
     uintptr_t owners = __atomic_load_n(count, __ATOMIC_RELAXED);
     if (owners == UINTPTR_MAX) return 0;
-    if (__atomic_load_n(&som_threads_busy, __ATOMIC_RELAXED)) return __atomic_fetch_sub(count, 1, __ATOMIC_ACQ_REL) == 1;
+    if (__atomic_load_n(&som_threads_busy, __ATOMIC_ACQUIRE)) return __atomic_fetch_sub(count, 1, __ATOMIC_ACQ_REL) == 1;
     return (*count = owners - 1) == 0;
 }
 ",

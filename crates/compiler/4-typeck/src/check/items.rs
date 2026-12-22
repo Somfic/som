@@ -864,7 +864,7 @@ impl Checker<'_> {
                 (expr, sig)
             })
             .collect();
-        self.check_parallel();
+        self.check_contents();
         // For an instance, only the expressions it checked have types to check.
         let only = self.instance.map(|_| typed_ids.as_slice());
         self.check_literals_fit(&exprs, only);

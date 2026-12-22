@@ -2,14 +2,14 @@
 
 /// Every core shares the same text, makes text of its own of it, and drops both: its owners are
 /// counted right, so it's freed once, after the last.
-use som::par
+use som::parallel
 
 struct Name { first: string, all: List<string> }
 
 fn main() {
     let shared = "shared {1 + 1}"
-    for _ in 0..50 {
-        let names = par::map(500, i => {
+    for _ in 0..20 {
+        let names = parallel::map(5000, i => {
             let mine = Share::share(&shared)
             Name { first: mine, all: [mine, "{mine} {i}", "literal"] }
         })

@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// Each value given to a job and made by one is dropped once, whether the job was waited for, or
+/// dropped before it started, while it ran or after.
+use som::mem
+use som::task
+
+struct Held { live: Arc<i32> }
+
+struct Made { live: Arc<i32>, sum: usize }
+
+fn work(held: Held) -> Made {
+    let mut sum: usize = 0
+    for i in 0..2000 { sum ^= i + (sum >> 3) }
+    Made { live: held.live, sum }
+}
+
+fn main() {
+    let live = Arc::new(0)
+    for round in 0..40 {
+        let mut jobs: List<Job<Made>> = []
+        for _ in 0..50 { jobs.push(task::run(Held { live }, work)) }
+        if round % 3 == 0 {
+            for job in jobs { assert(job.wait().sum > 0) }
+        } else if round % 3 == 1 {
+            for job in jobs.iter_mut() { let _made = job.poll() }
+        }
+    }
+    // Those still running let go of theirs as they end.
+    while live.count > 1 {}
+}

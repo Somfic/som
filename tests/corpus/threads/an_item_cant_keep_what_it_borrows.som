@@ -2,14 +2,14 @@
 
 /// Nor can an item changed in place keep a reference to what the closure captured.
 use som::io
-use som::par
+use som::parallel
 
 fn main() {
     let first = "first"
     let mut kept: List<&string> = [&first]
     {
         let names: List<string> = ["a{1}", "b{2}"]
-        par::for_each(&mut kept, (_, item) => { *item = names.get(0) else &first })
+        parallel::for_each(&mut kept, (_, item) => { *item = names.get(0) else &first })
     }
     for name in kept.iter() { io::println("{name}") }
 }

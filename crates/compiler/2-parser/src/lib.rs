@@ -9,6 +9,7 @@ mod expr;
 mod foreign;
 mod grammar;
 mod item;
+mod parallel;
 mod parens;
 mod report;
 mod stmt;

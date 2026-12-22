@@ -89,7 +89,7 @@ struct Program {
     /// The helpers and the blocks of `string` literals, by name.
     helpers: BTreeMap<String, String>,
     main: String,
-    /// What `som::par` runs on, if it's used: in the unit `main` is in.
+    /// What `som::parallel` runs on, if it's used: in the unit `main` is in.
     threads: &'static str,
 }
 

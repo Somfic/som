@@ -43,6 +43,7 @@ impl Parser<'_> {
             TokenKind::Builtin if self.at_reflected_for() => self.parse_reflected_stmt(),
             _ if self.at_builtin(Builtin::For) => self.parse_settled_for(),
             _ if self.at_builtin(Builtin::If) => self.parse_settled_if(),
+            _ if self.at_builtin(Builtin::Parallel) => self.parse_parallel_for(),
             TokenKind::Break => self.parse_break(),
             TokenKind::Continue => self.parse_continue(),
             TokenKind::Return => self.parse_return(),
@@ -576,7 +577,7 @@ impl Parser<'_> {
         Some(id)
     }
 
-    fn parse_for_body(
+    pub(crate) fn parse_for_body(
         &mut self,
         start: Span,
         mutable: bool,

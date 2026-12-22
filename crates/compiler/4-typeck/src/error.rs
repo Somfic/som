@@ -288,6 +288,8 @@ pub enum TypeError {
         span: Span,
         /// Moved out, rather than changed.
         moved: bool,
+        /// In the body of a `@parallel for`, rather than a closure that was written.
+        parallel: bool,
     },
     BehindSharedReference {
         span: Span,
@@ -489,7 +491,13 @@ pub enum TypeError {
     /// A `Tile` with an `Rc` in it, given to another thread.
     NotParallel {
         ty: Message,
-        found: crate::parallel::NotParallel,
+        found: crate::contents::Unfit,
+        span: Span,
+    },
+    /// A `&Ground` given to a job, which may outlive what it's a reference to.
+    NotOwned {
+        ty: Message,
+        found: crate::contents::Unfit,
         span: Span,
     },
     /// `[vec2i(1, 1)].sum()` with no `Default` for vectors: what it gives has to be a
@@ -957,6 +965,7 @@ impl TypeError {
             | TypeError::ImplSignatureMismatch { .. }
             | TypeError::DoesNotImplement { .. }
             | TypeError::NotParallel { .. }
+            | TypeError::NotOwned { .. }
             | TypeError::NothingImplements { .. }
             | TypeError::NotCalledSo { .. }
             | TypeError::MissingSuperImpl { .. }

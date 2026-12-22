@@ -6,11 +6,34 @@ use super::TypeError;
 
 pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
     match error {
-        TypeError::CaptureChanged { name, span, moved } => {
+        TypeError::CaptureChanged {
+            name,
+            span,
+            moved,
+            parallel,
+        } => {
             let (what, label) = match moved {
                 true => ("moved", "moved here"),
                 false => ("changed", "changed here"),
             };
+            if *parallel {
+                return Diagnostic::error(msg![
+                    var(name),
+                    format!(" can't be {what} by more than one core at a time")
+                ])
+                .with_label(Label::primary(span.clone(), label))
+                .with_hint(msg![
+                    "a ",
+                    code("@parallel for"),
+                    " only changes the value it's at, and reads what's around it"
+                ])
+                .with_hint(msg![
+                    "to add values up, make them with ",
+                    code("parallel::map"),
+                    ", then add them up in a plain ",
+                    code("for")
+                ]);
+            }
             Diagnostic::error(msg![
                 var(name),
                 format!(" can't be {what} inside a closure")

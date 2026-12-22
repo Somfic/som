@@ -54,6 +54,7 @@ impl Checker<'_> {
                         name: self.names.def(def).name.to_string(),
                         span: self.span(id),
                         moved: true,
+                        parallel: self.captured_by_loop(def),
                     });
                 }
             }

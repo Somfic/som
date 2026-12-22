@@ -1,5 +1,6 @@
-//! `Parallel`: what more than one thread may use. The compiler says it of a type by what's in
-//! it. A type holding a raw pointer says it itself, with an `impl`.
+//! The traits a type has by what's in it, which the compiler says. `Parallel`: what more than one
+//! thread may use; a type holding a raw pointer says it itself, with an `impl`. `Owned`: what holds
+//! no reference, so may outlive the function it's made in.
 
 use som_lang::LangTrait;
 use som_resolve::DefId;
@@ -9,7 +10,7 @@ use std::collections::HashSet;
 use crate::impls::{Impls, field_has_trait, match_type, resolve_assoc, substitute};
 use crate::ty::{Ty, TypeId, TypeTable};
 
-/// What keeps a type from being `Parallel`.
+/// What keeps a type from having the trait.
 pub(crate) struct Obstacle {
     /// The fields to it, the outermost first, each with the type it's a field of: none if it's
     /// the type itself.
@@ -29,13 +30,17 @@ pub enum Why {
     Any,
     /// A type parameter not required to be.
     Unbounded,
+    /// It's a reference, which isn't `Owned`.
+    Reference,
+    /// A closure, which lends what it captures.
+    Lent,
     /// What's in it isn't known here.
     Unknown,
 }
 
 /// An [`Obstacle`] as it's reported.
 #[derive(Clone, Debug, PartialEq)]
-pub struct NotParallel {
+pub struct Unfit {
     /// `ground.kids`: empty if it's the type itself, or in one that isn't the program's.
     pub path: String,
     /// It's somewhere inside what's at `path`, as an `Rc` in a `List` is.
@@ -53,7 +58,7 @@ pub(crate) struct Captured {
 
 pub(crate) struct Search<'a> {
     impls: &'a Impls,
-    parallel: DefId,
+    trait_: DefId,
     captured: &'a dyn Fn(DefId) -> Option<Captured>,
     /// Copied only if a type has to be made that isn't in it yet.
     pub table: Cow<'a, TypeTable>,
@@ -70,13 +75,13 @@ impl<'a> Search<'a> {
     pub fn new(
         impls: &'a Impls,
         table: &'a TypeTable,
-        parallel: DefId,
+        trait_: DefId,
         captured: &'a dyn Fn(DefId) -> Option<Captured>,
         resolve: &'a dyn Fn(TypeId) -> TypeId,
     ) -> Self {
         Search {
             impls,
-            parallel,
+            trait_,
             captured,
             table: Cow::Borrowed(table),
             resolve,
@@ -115,13 +120,14 @@ impl<'a> Search<'a> {
             | Ty::Fn { .. }
             | Ty::FnItem(..)
             | Ty::Error => None,
+            Ty::Ref { .. } | Ty::Slice(_) if self.owned() => stop(Why::Reference),
             Ty::Ref { to, .. } | Ty::Slice(to) | Ty::Optional(to) => {
                 self.obstacle_within(to, depth + 1)
             }
             Ty::Array { element, .. } => self.obstacle_within(element, depth + 1),
             Ty::Param(def) => {
                 let bounds = self.impls.param_bounds.get(&def);
-                match bounds.is_some_and(|b| b.contains(&self.parallel)) {
+                match bounds.is_some_and(|b| b.contains(&self.trait_)) {
                     true => None,
                     false => stop(Why::Unbounded),
                 }
@@ -147,7 +153,9 @@ impl<'a> Search<'a> {
                 };
                 for (&field, name) in fields.types.iter().zip(&fields.names) {
                     let field = self.given(field, &fields.params, &args);
-                    if matches!(self.table.get(field), Ty::Ptr(_) | Ty::Pointer | Ty::CStr) {
+                    let pointer =
+                        matches!(self.table.get(field), Ty::Ptr(_) | Ty::Pointer | Ty::CStr);
+                    if pointer && !self.owned() {
                         return stop(Why::RawPointer);
                     }
                     if let Some(mut found) = self.obstacle_within(field, depth + 1) {
@@ -161,6 +169,13 @@ impl<'a> Search<'a> {
                 let Some(captured) = (self.captured)(def) else {
                     return stop(Why::Unknown);
                 };
+                if self.owned() {
+                    let (name, value) = captured.values.into_iter().next()?;
+                    let mut found = stop(Why::Lent)?;
+                    found.ty = self.given(value, &captured.params, &args);
+                    found.path.insert(0, (def, name));
+                    return Some(found);
+                }
                 captured.values.into_iter().find_map(|(name, value)| {
                     let value = self.given(value, &captured.params, &args);
                     let mut found = self.obstacle_within(value, depth + 1)?;
@@ -175,10 +190,17 @@ impl<'a> Search<'a> {
                     false => self.obstacle_within(found, depth + 1),
                 }
             }
+            // What it points to is the type's own to look after: `List<&i32>` holds references.
+            Ty::Ptr(to) if self.owned() => self.obstacle_within(to, depth + 1),
+            Ty::Pointer | Ty::CStr if self.owned() => None,
             Ty::Ptr(_) | Ty::Pointer | Ty::CStr => stop(Why::RawPointer),
             Ty::Any(..) => stop(Why::Any),
             Ty::Add(..) | Ty::Mul(..) | Ty::Call(..) | Ty::Var(_) => stop(Why::Unknown),
         }
+    }
+
+    fn owned(&self) -> bool {
+        self.impls.lang.get(&self.trait_) == Some(&LangTrait::Owned)
     }
 
     fn given(&mut self, ty: TypeId, params: &[DefId], args: &[TypeId]) -> TypeId {
@@ -190,7 +212,7 @@ impl<'a> Search<'a> {
         substitute(self.table.to_mut(), ty, &given)
     }
 
-    /// If an `impl` written for it says `ty` is `Parallel`, the types that have to be for it:
+    /// If an `impl` written for it says `ty` has the trait, the types that have to be for it:
     /// `T` of `impl<T: Parallel> Parallel for Alloc<T>`. A blanket one says nothing: it would
     /// speak for types nobody looked at.
     fn said_of(&self, ty: TypeId) -> Option<Vec<TypeId>> {
@@ -199,7 +221,7 @@ impl<'a> Search<'a> {
             _ => ty,
         };
         let written = (self.impls.iter())
-            .filter(|info| info.trait_ == Some(self.parallel) && info.blanket.is_none());
+            .filter(|info| info.trait_ == Some(self.trait_) && info.blanket.is_none());
         written.into_iter().find_map(|info| {
             let mut bound = vec![None; info.params.len()];
             if !match_type(
@@ -216,7 +238,7 @@ impl<'a> Search<'a> {
             for (traits, given) in info.bounds.iter().zip(bound) {
                 let Some(given) = given else { continue };
                 for (trait_, _) in traits {
-                    if *trait_ == self.parallel {
+                    if *trait_ == self.trait_ {
                         asked.push(given);
                     } else if !field_has_trait(self.impls, &self.table, *trait_, given) {
                         return None;
@@ -228,17 +250,15 @@ impl<'a> Search<'a> {
     }
 }
 
-/// Whether `ty` is `Parallel`, for a bound of an `impl`.
-pub(crate) fn is_parallel(
+/// Whether `ty` has `trait_`, one of those it has by what's in it, for a bound of an `impl`.
+pub(crate) fn has_by_contents(
     impls: &Impls,
     table: &TypeTable,
+    trait_: DefId,
     ty: TypeId,
     resolve: &dyn Fn(TypeId) -> TypeId,
 ) -> bool {
-    let parallel = impls.lang.iter().find(|&(_, &l)| l == LangTrait::Parallel);
-    parallel.is_some_and(|(&def, _)| {
-        Search::new(impls, table, def, &|_| None, resolve)
-            .obstacle(resolve(ty))
-            .is_none()
-    })
+    Search::new(impls, table, trait_, &|_| None, resolve)
+        .obstacle(resolve(ty))
+        .is_none()
 }

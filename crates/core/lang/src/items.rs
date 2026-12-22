@@ -56,10 +56,18 @@ named_enum! {
         /// What more than one thread may use. A type is it by what it's made of; one with a raw
         /// pointer in it says so itself.
         Parallel = "Parallel",
+        /// What holds no reference, so may outlive the function it's made in. A type is it by what
+        /// it's made of.
+        Owned = "Owned",
     }
 }
 
 impl LangTrait {
+    /// Whether a type has it by what's in it, without an `impl`.
+    pub fn is_by_contents(self) -> bool {
+        matches!(self, LangTrait::Parallel | LangTrait::Owned)
+    }
+
     /// The method the language calls on the trait's behalf.
     pub fn method(self) -> Option<&'static str> {
         Some(match self {
@@ -87,7 +95,8 @@ impl LangTrait {
             | LangTrait::Collect
             | LangTrait::Enum
             | LangTrait::Integer
-            | LangTrait::Parallel => {
+            | LangTrait::Parallel
+            | LangTrait::Owned => {
                 return None;
             }
         })

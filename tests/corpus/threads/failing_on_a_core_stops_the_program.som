@@ -3,11 +3,11 @@
 // expect: exit 1
 
 /// `@fail` stops the program from any core, as it does anywhere: here a test's own process.
-use som::par
+use som::parallel
 
 @test
 fn fails_on_some_core() {
-    let _all = par::map(1000, i => {
+    let _all = parallel::map(1000, i => {
         if i == 700 @fail "at 700"
         i
     })

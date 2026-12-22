@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// A job makes a `T!` as it makes anything else.
+use som::task
+
+fn half(n: i32) -> i32!{
+    if n % 2 != 0 { fail "{n} is odd" }
+    n / 2
+}
+
+fn main() {
+    assert_eq(task::run(8, half).wait() else -1, 4)
+    assert_eq(task::run(7, half).wait() else -1, -1)
+}

@@ -1,0 +1,18 @@
+// expect: exit 3
+
+/// The program ends with jobs waiting, which are forgotten, and running, which are waited for.
+use som::mem
+use som::task
+
+fn long(n: usize) -> usize {
+    let mut sum = n
+    for i in 0..3_000_000 { sum ^= i + (sum >> 3) }
+    sum
+}
+
+fn main() -> i32 {
+    let jobs = Arc::new(0)
+    for n in 0..200 { drop(task::run(n, long)) }
+    let _kept = task::run(jobs, _jobs => long(1))
+    3
+}

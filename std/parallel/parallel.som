@@ -1,9 +1,11 @@
-//! Loops over every core, which give control back once they're done. What a loop works on, and what
-//! its closure captures, has to be `Parallel`. `SOM_THREADS=1` in the environment runs them all on one thread.
+//! Loops over every core, which give control back once they're done. Each finds out as it runs whether
+//! it's worth waking other cores for, so one of little work costs about what a `for` does. What a loop
+//! works on, and what its closure captures, has to be `Parallel`. `SOM_THREADS=1` in the environment
+//! runs them all on one thread.
 use som::mem
 
 extern {
-    fn som_threads_run(len: usize, smallest: usize, work: fn(*, usize, usize), with: *)
+    fn som_threads_run(len: usize, work: fn(*, usize, usize), with: *)
 }
 
 struct Changed<T, F> { items: *T, each: F }
@@ -17,25 +19,20 @@ fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
     }
 }
 
-/// Calls `each` with every one of `items` and where it is, on every core: each is changed in place.
-///
-/// `smallest` is the fewest worth giving a core at once: enough for some microseconds of work, so
-/// thousands where each takes a few nanoseconds. Waking the cores takes a while too, so a loop is
-/// quicker on them from about 30 microseconds in all; one of `smallest` or fewer stays on this one.
+/// Calls `each` with every one of `items` and where it is: each is changed in place.
 @contract each(i, _item) => i < items.len
-pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut [T], each: F, smallest: usize = 1) {
+pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut [T], each: F) {
     if items.len == 0 return
     let mut work = Changed { items: &mut items[0] as *T, each }
-    som_threads_run(items.len, smallest, change<T, F>, &mut work as *)
+    som_threads_run(items.len, change<T, F>, &mut work as *)
 }
 
 /// As for a slice.
 @contract each(i, _item) => i < items.len
-pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(
-    items: &mut List<T>
-    each: F
-    smallest: usize = 1
-) = for_each(items.as_slice_mut(), each, smallest)
+pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut List<T>, each: F) = for_each(
+    items.as_slice_mut()
+    each
+)
 
 struct Made<T, F> { into: *T, make: F }
 
@@ -48,15 +45,13 @@ fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
     }
 }
 
-/// What `make` gives for `0`, `1`, … up to `count`, made on every core and in that order.
-///
-/// `smallest` is as [`for_each`]'s.
+/// What `make` gives for `0`, `1`, … up to `count`, in that order, whichever core made each.
 @effect .len = count
 @contract make(i) => i < count
-pub fn map<T: Parallel, F: fn(usize) -> T + Parallel>(count: usize, make: F, smallest: usize = 1) -> List<T> {
+pub fn map<T: Parallel, F: fn(usize) -> T + Parallel>(count: usize, make: F) -> List<T> {
     let mut into = mem::null<T>()
     into.resize(count)
     let mut work = Made { into, make }
-    som_threads_run(count, smallest, fill<T, F>, &mut work as *)
+    som_threads_run(count, fill<T, F>, &mut work as *)
     List::owning(into, count)
 }

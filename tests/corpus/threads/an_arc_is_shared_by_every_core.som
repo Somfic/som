@@ -2,7 +2,7 @@
 
 /// An `Arc` is read by every core, copied by them, and drops what it shares once: with its last copy.
 use som::mem
-use som::par
+use som::parallel
 
 struct Ground { heights: List<i32>, drops: *i32 }
 
@@ -18,12 +18,12 @@ fn main() {
     let mut drops = 0
     {
         let ground = Arc::new(Ground { heights: [1, 2, 3], drops: &mut drops as *i32 })
-        for _ in 0..50 {
-            let tiles = par::map(300, i => {
+        for _ in 0..20 {
+            let tiles = parallel::map(5000, i => {
                 let copy = Share::share(&ground)
                 Tile { height: *(copy.heights.get(i % 3) else &0), ground: copy }
             })
-            assert_eq(ground.count, 301)
+            assert_eq(ground.count, 5001)
             for i in 0..tiles.len { assert_eq(tiles[i].height, (i % 3) as i32 + 1) }
         }
         assert_eq(ground.count, 1)

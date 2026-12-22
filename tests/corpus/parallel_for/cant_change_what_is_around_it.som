@@ -1,0 +1,8 @@
+// expect: error CaptureChanged
+
+/// Two cores adding to one variable would lose some of what they add.
+fn main() {
+    let mut xs = [1, 2, 3]
+    let mut total = 0
+    @parallel for x in &mut xs { total += *x }
+}

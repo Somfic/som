@@ -6,7 +6,7 @@ use super::Checker;
 use crate::Start;
 use crate::error::{ArgCount, TypeError};
 use crate::impls::{self, ImplInfo, find_impl};
-use crate::parallel::{Captured, NotParallel, Search, Why};
+use crate::contents::{Captured, Search, Unfit, Why};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
@@ -355,11 +355,10 @@ impl Checker<'_> {
                         None => block.target.span(),
                     };
                     // Said by what's in it: an `impl` would only hide what's wrong.
-                    if self.names.lang_of(missing) == Some(LangTrait::Parallel)
-                        && let Some(found) = self.not_parallel(target)
+                    if self.is_by_contents(missing)
+                        && let Some(found) = self.unfit(target, missing)
                     {
-                        let ty = self.describe(target);
-                        self.errors.push(TypeError::NotParallel { ty, found, span });
+                        self.report_unfit(target, missing, found, span);
                         continue;
                     }
                     self.errors.push(TypeError::MissingSuperImpl {
@@ -702,10 +701,8 @@ impl Checker<'_> {
         {
             return self.is_copy(ty);
         }
-        if self.names.lang_of(trait_) == Some(LangTrait::Parallel)
-            && !matches!(self.u.get(ty), Ty::Param(_))
-        {
-            return self.not_parallel(ty).is_none();
+        if self.is_by_contents(trait_) && !matches!(self.u.get(ty), Ty::Param(_)) {
+            return self.unfit(ty, trait_).is_none();
         }
         // `T: enum`: every enum is one, and nothing else.
         if self.names.lang_of(trait_) == Some(LangTrait::Enum)
@@ -1105,8 +1102,8 @@ impl Checker<'_> {
         for (ty, trait_, given, span) in std::mem::take(&mut self.deferred.struct_obligations) {
             let ty = self.normalize_assoc(ty);
             // Asked in generic code too, where nothing else would.
-            if self.names.lang_of(trait_) == Some(LangTrait::Parallel) {
-                self.deferred.parallel.push((ty, span));
+            if self.is_by_contents(trait_) {
+                self.deferred.by_contents.push((ty, trait_, span));
                 continue;
             }
             if !self.as_decided(ty).is_some_and(|ty| self.has_params(ty)) {
@@ -1115,8 +1112,8 @@ impl Checker<'_> {
         }
         for (ty, trait_, given, span, needed_by) in std::mem::take(&mut self.deferred.obligations) {
             let ty = self.normalize_assoc(ty);
-            if self.names.lang_of(trait_) == Some(LangTrait::Parallel) {
-                self.deferred.parallel.push((ty, span));
+            if self.is_by_contents(trait_) {
+                self.deferred.by_contents.push((ty, trait_, span));
                 continue;
             }
             if self.u.var_kind(ty) == Some(VarKind::Any) {
@@ -1166,29 +1163,46 @@ impl Checker<'_> {
         }
     }
 
-    /// What has to be `Parallel` is checked last, of types nothing can decide any further: one
-    /// taken to be fine while still unknown could turn out to hold an `Rc`.
-    pub(super) fn check_parallel(&mut self) {
-        for (ty, span) in std::mem::take(&mut self.deferred.parallel) {
+    /// What has to be `Parallel` or `Owned` is checked last, of types nothing can decide any
+    /// further: one taken to be fine while still unknown could turn out to hold an `Rc`.
+    pub(super) fn check_contents(&mut self) {
+        for (ty, trait_, span) in std::mem::take(&mut self.deferred.by_contents) {
             let ty = self.u.finish(ty, &mut None);
-            let Some(found) = self.not_parallel(ty) else {
-                continue;
-            };
-            let ty = self.describe(ty);
-            self.errors.push(TypeError::NotParallel { ty, found, span });
+            if let Some(found) = self.unfit(ty, trait_) {
+                self.report_unfit(ty, trait_, found, span);
+            }
         }
     }
 
-    fn not_parallel(&self, ty: TypeId) -> Option<NotParallel> {
-        let parallel = self.names.lang(LangTrait::Parallel)?;
+    fn report_unfit(&mut self, ty: TypeId, trait_: DefId, found: Unfit, span: Span) {
+        let closure = matches!(self.u.shallow_ty(ty), Ty::Closure(..));
+        let ty = self.describe(ty);
+        self.errors.push(match self.names.lang_of(trait_) {
+            Some(LangTrait::Owned) => TypeError::NotOwned { ty, found, span },
+            // What it captures is what's written, more than the closure is.
+            _ if closure && !found.path.is_empty() => TypeError::NotParallel {
+                ty: som_base::message::code(found.path.clone()).into(),
+                found,
+                span,
+            },
+            _ => TypeError::NotParallel { ty, found, span },
+        });
+    }
+
+    fn is_by_contents(&self, trait_: DefId) -> bool {
+        (self.names.lang_of(trait_)).is_some_and(LangTrait::is_by_contents)
+    }
+
+    /// What keeps `ty` from having `trait_`, one of those a type has by what's in it.
+    fn unfit(&self, ty: TypeId, trait_: DefId) -> Option<Unfit> {
         let resolve = |t: TypeId| self.u.shallow(t);
         let captured = |def: DefId| self.captured_by(def);
         let mut search =
-            Search::new(&self.impls, &self.u.table, parallel, &captured, &resolve);
+            Search::new(&self.impls, &self.u.table, trait_, &captured, &resolve);
         let found = search.obstacle(self.u.shallow(ty))?;
         let rc = self.names.lang_struct(LangStruct::Rc);
         let why = match search.table.get(found.ty) {
-            Ty::Struct(def, _) if Some(*def) == rc => Why::Rc,
+            Ty::Struct(def, _) if Some(*def) == rc && found.why == Why::RawPointer => Why::Rc,
             _ => found.why,
         };
         // Only as far as the program's own types go: `kids`, not `kids.mem`, of a `List`.
@@ -1197,7 +1211,7 @@ impl Checker<'_> {
             .take_while(|(of, name)| own(*of) && !name.is_empty())
             .map(|(_, name)| name.as_str())
             .collect();
-        Some(NotParallel {
+        Some(Unfit {
             within: path.len() < found.path.len(),
             path: path.join("."),
             held: search.table.render(found.ty, self.names, &[], Some(&self.u)),

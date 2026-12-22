@@ -1,0 +1,9 @@
+// expect: error NotParallel
+
+use som::mem
+
+fn main() {
+    let more = Rc::new(1)
+    let mut xs = [1, 2, 3]
+    @parallel for x in &mut xs { *x += *more.get() }
+}

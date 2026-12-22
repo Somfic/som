@@ -22,6 +22,7 @@ named_enum! {
         Ident = "@ident",
         CType = "@c_type",
         Weak = "@weak",
+        Parallel = "@parallel",
     }
 }
 
@@ -127,6 +128,12 @@ impl Builtin {
                 "On a line above an extern function: the program links without it, as with an \
                  older version of its library, and its address is then null. Check before \
                  calling it: `if create_blas as * != mem::null() { … }`."
+            }
+            Builtin::Parallel => {
+                "A loop over every core: `@parallel for x in &mut xs { *x *= 2.0 }` changes each \
+                 value in its place, `for x, i in` with where it is. It's done when the loop ends. \
+                 What it reads from around it has to be `Parallel`, and it can't change any of \
+                 that. `parallel::map` makes a list the same way."
             }
             Builtin::Requires => return None,
         })

@@ -1,0 +1,26 @@
+// expect: exit 0
+
+/// A job may start others and wait for them, and run loops, however few workers there are.
+use som::parallel
+use som::task
+
+fn fib(n: i32) -> i32 {
+    if n < 2 return n
+    let one = task::run(n - 1, fib)
+    let two = fib(n - 2)
+    one.wait() + two
+}
+
+fn sum(count: usize) -> usize {
+    let all = parallel::map(count, i => i)
+    let mut sum: usize = 0
+    for one in all.iter() { sum += *one }
+    sum
+}
+
+fn main() {
+    assert_eq(fib(15), 610)
+    let mut sums: List<Job<usize>> = []
+    for _ in 0..20 { sums.push(task::run(100_000, sum)) }
+    for job in sums { assert_eq(job.wait(), 4999950000) }
+}

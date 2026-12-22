@@ -523,7 +523,8 @@ impl<'a> Lowerer<'a> {
         }
         self.pass_caller_locations();
         self.mir.threaded = (self.mir.funcs.iter())
-            .any(|f| f.link_name.as_deref() == Some(som_mir::RUN_LOOP));
+            .filter_map(|f| f.link_name.as_deref())
+            .any(|name| name == som_mir::RUN_LOOP || name == som_mir::START_JOB);
     }
 
     /// Like `Mir::is_copy`, but before the copies of generic structs exist: worked out from
