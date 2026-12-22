@@ -1,8 +1,11 @@
 //! `@task build(id, ground)`, a call done beside the program: read as the one it stands for,
 //! `som::task::run((id, ground), given => build(given[0], given[1]))`. What it's given is worked
 //! out here and moved into the job, and so is what a method is called on.
+//!
+//! `@task fn build(id: i32) -> Mesh { … }`, a function each call of which is one: read as
+//! `fn build(id: i32) -> Job<Mesh> = som::task::run(id, given => { let id = given; … })`.
 
-use som_ast::{Expr, Id, Ident, Span};
+use som_ast::{Expr, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::msg;
 use som_lang::Builtin;
@@ -36,16 +39,7 @@ impl Parser<'_> {
                 return Some(call);
             }
         };
-        if given.len() > MAX_TUPLE {
-            self.error_at(
-                span,
-                msg![
-                    "a ",
-                    code(Builtin::Task.name()),
-                    format!(" is given at most {MAX_TUPLE} values, not {}", given.len())
-                ],
-                "for more, declare a struct that holds them",
-            );
+        if self.too_many_given(given.len(), &span) {
             return Some(call);
         }
 
@@ -71,30 +65,133 @@ impl Parser<'_> {
             body,
         };
         let work = self.ast.exprs.alloc(work, span.clone());
-        let given = match given[..] {
-            [only] => only,
-            [] => {
-                let nothing = Expr::Block {
-                    stmts: Vec::new(),
-                    value: None,
-                };
-                self.ast.exprs.alloc(nothing, span.clone())
-            }
-            _ => {
-                let tuple = self.tuple_expr(given, &span);
-                self.ast.exprs.alloc(tuple, span.clone())
-            }
-        };
+        let given = self.all_given(given, &span);
         let run = self.std_call("task", "run", vec![given, work], &span);
         // The call's node becomes the whole, so no unreferenced one is left behind.
         self.ast.exprs.replace(call, run, span);
         Some(call)
     }
 
+    /// A `@task` function gives a `Job`, which only what does the work knows how to make.
+    pub(crate) fn check_task_function(&mut self, task: &Span, prop: bool, more_said: bool) {
+        let name = code(Builtin::Task.name());
+        let (title, hint) = if prop {
+            (
+                msg!["a property can't be a ", name],
+                msg!["reading one starts nothing: make it a ", code("fn")],
+            )
+        } else if more_said {
+            (
+                msg![name.clone(), " goes alone above a function"],
+                msg!["say the rest of a function of its own, and call that with ", name],
+            )
+        } else {
+            return;
+        };
+        self.error_at(task.clone(), title, hint);
+    }
+
+    /// Makes the function `name` one that starts a job, which does its body, and gives that.
+    pub(crate) fn make_task(
+        &mut self,
+        name: &Ident,
+        params: &mut [Param],
+        returns: &mut Option<Id<TypeExpr>>,
+        body: &mut Option<Id<Expr>>,
+    ) {
+        let span = &name.span;
+        // `= x * 2` with no type written: it's worked out, from the call this makes it.
+        let inferred = returns.is_none()
+            && body.is_some_and(|body| !matches!(self.ast.exprs[body], Expr::Block { .. }));
+        let mut types = Vec::new();
+        if !inferred {
+            let made = returns.map_or(span, |ty| self.ast.types.span(ty)).clone();
+            let gives =
+                returns.unwrap_or_else(|| self.ast.types.alloc(TypeExpr::Unit, made.clone()));
+            // Said of the call too, so a body that gives something else is reported where it does.
+            let given = self.ast.types.alloc(TypeExpr::Infer, made.clone());
+            let copy = self.ast.types[gives].clone();
+            types = vec![given, self.ast.types.alloc(copy, made.clone())];
+            let job = TypeExpr::Named {
+                path: self.std_path("task", "Job", &made),
+                args: vec![gives],
+            };
+            *returns = Some(self.ast.types.alloc(job, made));
+        }
+        let Some(work) = *body else { return };
+        if self.too_many_given(params.len(), span) {
+            return;
+        }
+
+        let count = params.len();
+        let mut given = Vec::new();
+        let mut stmts = Vec::new();
+        for (at, param) in params.iter_mut().enumerate() {
+            let at_param = param.name.span.clone();
+            let path = Path {
+                segments: vec![param.name.clone()],
+                variant: None,
+            };
+            given.push(self.ast.exprs.alloc(Expr::Var(path), at_param.clone()));
+            let taken = Stmt::Let {
+                name: param.name.clone(),
+                mutable: std::mem::take(&mut param.mutable),
+                ty: None,
+                value: self.given_at(at, count, &at_param),
+            };
+            stmts.push(self.ast.stmts.alloc(taken, at_param));
+        }
+        let at_work = self.ast.exprs.span(work).clone();
+        let whole = Expr::Block {
+            stmts,
+            value: Some(work),
+        };
+        let whole = self.ast.exprs.alloc(whole, at_work.clone());
+        let work = Expr::Closure {
+            params: vec![closure_param(hidden(span), None)],
+            body: whole,
+        };
+        let work = self.ast.exprs.alloc(work, at_work);
+        let given = self.all_given(given, span);
+        let mut run = self.std_call("task", "run", vec![given, work], span);
+        if let Expr::Call { type_args, .. } = &mut run {
+            *type_args = types;
+        }
+        *body = Some(self.ast.exprs.alloc(run, span.clone()));
+    }
+
+    fn too_many_given(&mut self, count: usize, span: &Span) -> bool {
+        if count > MAX_TUPLE {
+            self.error_at(
+                span.clone(),
+                msg![
+                    "a ",
+                    code(Builtin::Task.name()),
+                    format!(" is given at most {MAX_TUPLE} values, not {count}")
+                ],
+                "for more, declare a struct that holds them",
+            );
+        }
+        count > MAX_TUPLE
+    }
+
+    /// What a job is given, as one value: `()`, the only one, or a tuple of them.
+    fn all_given(&mut self, given: Vec<Id<Expr>>, span: &Span) -> Id<Expr> {
+        let all = match given[..] {
+            [only] => return only,
+            [] => Expr::Block {
+                stmts: Vec::new(),
+                value: None,
+            },
+            _ => self.tuple_expr(given, span),
+        };
+        self.ast.exprs.alloc(all, span.clone())
+    }
+
     /// The `at`th of the `count` values given: `given[1]`, or `given` if it's the only one. What's
     /// wrong with it is said where the value is written.
     fn given_at(&mut self, at: usize, count: usize, span: &Span) -> Id<Expr> {
-        let path = som_ast::Path {
+        let path = Path {
             segments: vec![hidden(span)],
             variant: None,
         };

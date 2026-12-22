@@ -60,7 +60,8 @@ Each point has its section in `docs/tour.md`.
   `use` needed. `use som::parallel`: `parallel::map(count, i => …)` makes a list in order. Such a loop can't
   change anything but `x`, nor `break`, `return` or `fail`. What it reads and makes has to be `Parallel` (no `Rc`,
   `any` or raw pointer; a type parameter says `T: Parallel`). Under about 30 µs of work it stays on one core by itself.
-- `let mut job = @task build(id, ground)` does a call beside the program. `job.poll()` gives what it made
+- `let mut job = @task build(id, ground)` does a call beside the program, and
+  `@task fn load(…) -> Level` makes every call of `load` one, giving a `Job<Level>`. `job.poll()` gives what it made
   once, `none` until then; `job.wait()` waits; dropping it says it isn't wanted, so keep it. What it's given
   is moved in and has to be `Parallel` and `Owned` (no reference in it): share with an `Arc`. `use som::task`
   is only needed to write the type, `Job<Mesh>`.

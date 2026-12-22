@@ -59,6 +59,8 @@ pub(crate) struct PendingWheres {
     /// `@contract .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
     pub test: bool,
+    /// Where `@task` is, if the function is one.
+    pub task: Option<Span>,
     /// `@Copy`, `@Eq`, above a struct or enum.
     pub attributes: Vec<som_ast::Ident>,
     /// `@Icon("heart")`, with arguments, above a struct or enum.
@@ -75,6 +77,7 @@ impl PendingWheres {
             && self.calls.is_empty()
             && self.always.is_empty()
             && !self.test
+            && self.task.is_none()
             && self.attributes.is_empty()
     }
 }
