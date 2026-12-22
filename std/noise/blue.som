@@ -38,7 +38,7 @@ impl Field {
         for dy in -REACH..REACH + 1 {
             for dx in -REACH..REACH + 1 {
                 let d = (dx * dx + dy * dy) as f32
-                let k = (((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize).min(168)
+                let k = ((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize
                 weights[k] = (-d / (2.0 * SIGMA * SIGMA)).exp()
             }
         }
@@ -52,7 +52,7 @@ impl Field {
         for dy in -REACH..REACH + 1 {
             for dx in -REACH..REACH + 1 {
                 let at = blue_spot(x + dx, y + dy)
-                let k = (((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize).min(168)
+                let k = ((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize
                 let w = self.weights[k]
                 self.energy[at] += sign * w
             }
@@ -236,7 +236,7 @@ fn a_blue_picture_has_every_number_once_and_the_places_of_each_quarter_spread_ov
         if q < 4 { quarters[q] += 1 }
         // The darkest quarter's places lie over the picture, not in one band of it.
         if v < 0.25 {
-            let band = (i / 1024) as usize % 4
+            let band = (i / 1024) as usize
             rows[band] += 1
         }
     }

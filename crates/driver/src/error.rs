@@ -582,7 +582,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             Diagnostic::hint(msg![code(call.clone()), " changes nothing here"])
                 .with_label(Label::primary(
                     span.clone(),
-                    "what's known here says the value is always inside what it limits to",
+                    "what's known here says it gives the value it is called on",
                 ))
                 .with_fix(fix.clone())
         }
