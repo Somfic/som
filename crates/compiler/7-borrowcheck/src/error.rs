@@ -314,6 +314,12 @@ fn encloses(outer: &Span, inner: &Span) -> bool {
 fn later_used(d: Diagnostic, later: &Option<Span>, span: &Span, borrow: &str) -> Diagnostic {
     let contains = |later: &Span| encloses(later, span);
     match later {
+        // Around it, `for x in &xs { … }`: what it goes through, for the next value.
+        Some(later) if later != span && contains(later) && later.get_text().starts_with("for ") => d
+            .with_label(Label::secondary(
+                later.clone(),
+                format!("{borrow} used here, by the loop for its next value"),
+            )),
         // Around it: the call it's an argument of, `b.put(b.take())`, made once its arguments are.
         Some(later) if later != span && contains(later) => d.with_label(Label::secondary(
             later.clone(),

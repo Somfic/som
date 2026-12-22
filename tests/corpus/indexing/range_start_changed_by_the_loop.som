@@ -1,0 +1,12 @@
+// expect: error MaybeOutOfBounds
+
+fn main() -> i32 {
+    let xs = [1, 2, 3]
+    let mut low: usize = 0
+    let mut total = 0
+    for i in low..3 {
+        if low >= 2 { total += xs[i - 2] }
+        low = 2
+    }
+    total
+}

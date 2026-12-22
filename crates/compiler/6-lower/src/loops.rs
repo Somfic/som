@@ -103,8 +103,10 @@ impl FnBuilder<'_, '_> {
         (def, self.ty(ty))
     }
 
-    /// A counter going up to a limit, both worked out once before the loop; for an array or
-    /// slice, a view of it, which keeps it borrowed until the loop ends.
+    /// A counter going up to a limit, both worked out once before the loop; for a slice or a
+    /// lent array, a view of it, which keeps it borrowed until the loop ends. Values copied out
+    /// of an array that's a variable or a field are read from it as their turn comes, so the body
+    /// may change it: `for x, i in xs { xs[i] = x * 2 }`.
     pub(super) fn for_loop(
         &mut self,
         stmt: Id<Stmt>,
@@ -228,6 +230,19 @@ impl FnBuilder<'_, '_> {
         {
             self.scopes.last_mut().expect("in scope").push(place.local);
         }
+        if take == Take::Copy
+            && let Ty::Array { len, .. } = *self.l.mir.types.get(iterable_ty)
+            && self.stays_the_same_place(&place)
+        {
+            let len = self.l.mir.types.len(len);
+            return Counted {
+                ty: usize,
+                first: self.constant(ConstKind::Int(0), usize),
+                limit: self.constant(ConstKind::Int(len as i128), usize),
+                inclusive: false,
+                elements: Some(place),
+            };
+        }
         let mut viewed_ty = iterable_ty;
         if let Ty::Ref { to, .. } = *self.l.mir.types.get(iterable_ty) {
             place = place.project(Projection::Deref);
@@ -260,6 +275,14 @@ impl FnBuilder<'_, '_> {
             inclusive: false,
             elements: Some(Place::local(view).project(Projection::Deref)),
         }
+    }
+
+    /// Whether `place` is a variable, or a field of one, however deep: not `grid[k]`, which is
+    /// another's once the body changes `k`, nor a temporary.
+    fn stays_the_same_place(&self, place: &Place) -> bool {
+        self.locals[place.local].name.is_some()
+            && (place.projection.iter())
+                .all(|p| matches!(p, Projection::Field(_) | Projection::Deref))
     }
 
     /// Runs `body` with the counter for each value; `continue` goes on to the next one.

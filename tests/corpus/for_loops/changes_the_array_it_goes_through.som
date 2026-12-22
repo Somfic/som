@@ -1,0 +1,55 @@
+// expect: exit 42
+
+/// A loop copying values out of an array doesn't borrow it: each is read as its turn comes, so
+/// the body may change the array, and a change further on is seen when the loop gets there.
+struct Row { cells: [i32; 3] }
+
+impl Row {
+    fn double(&mut self) {
+        for cell, i in .cells { .cells[i] = cell * 2 }
+    }
+}
+
+fn doubled<N: usize>(mut values: [i32; N]) -> [i32; N] {
+    for value, i in values { values[i] = value * 2 }
+    values
+}
+
+fn main() -> i32 {
+    let mut items = [1; 10]
+    for item, i in items { items[i] = item * 2 }
+    let mut total = 0
+    for item in doubled(items) { total += item } // 40
+    if total != 40 { return 1 }
+
+    let mut row = Row { cells: [1, 2, 3] }
+    row.double()
+    if row.cells[2] != 6 { return 2 }
+
+    // Seen further on: each is the one before it and itself.
+    let mut sums = [1, 2, 3, 4]
+    for sum, i in sums {
+        if i + 1 < sums.len { sums[i + 1] = sums[i + 1] + sum }
+    }
+    if sums[3] != 10 { return 3 }
+
+    // Another array altogether, from the next value on.
+    let mut last = 0
+    let mut swapped = [1, 2]
+    for value in swapped {
+        last = value
+        swapped = [8, 9]
+    }
+    if last != 9 { return 4 }
+
+    // What `k` picks as the loop begins is gone through to its end.
+    let grid = [[1, 1], [20, 20]]
+    let mut k: usize = 0
+    let mut picked = 0
+    for value in grid[k] {
+        picked += value
+        k = 1
+    }
+    if picked != 2 { return 5 }
+    total + picked
+}
