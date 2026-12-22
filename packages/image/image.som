@@ -88,6 +88,9 @@ impl Drop for Image {
     }
 }
 
+/// The pixels are its own, and nobody writes them through a `&`.
+impl Parallel for Image {}
+
 /// What a file says of its picture, without decoding it: `Image::info`.
 pub struct Info {
     pub width: i32

@@ -1797,6 +1797,9 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         ("textureSampleArrayLod", [texture, uv, layer, lod]) => {
             format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uv}, {layer}, {lod})")
         }
+        ("textureSampleArrayGrad", [texture, uv, layer, ddx, ddy]) => {
+            format!("textureSampleGrad({texture}, {SAMPLER_SMOOTH}, {uv}, {layer}, {ddx}, {ddy})")
+        }
         // A cube, looked at from its middle along a direction.
         ("textureSampleCube", [texture, dir]) => {
             format!("textureSampleLevel({texture}, {SAMPLER}, {dir}, 0.0)")

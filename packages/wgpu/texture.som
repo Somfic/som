@@ -53,20 +53,7 @@ impl Gpu {
         })
         // After what's recorded is sent: the texture written then.
         self.send()
-        self.write_level(texture, 0, width, height, pixels)
-        // Each level from the one before it: the first is the picture itself.
-        let mut from = pixels as *u32
-        let mut kept: List<u32> = List::empty()
-        let mut across = width
-        let mut down = height
-        for level in 1..levels {
-            let made = halve(from, across, down)
-            across = (across / 2).max(1)
-            down = (down / 2).max(1)
-            self.write_level(texture, level, across, down, made.as_slice() as *)
-            kept = made
-            from = kept.as_slice() as *u32
-        }
+        self.write_levels(texture, 0, levels, width, height, pixels)
         let at = self.loaded
         self.textures[at] = texture
         self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE)
@@ -387,6 +374,15 @@ impl Gpu {
         self.write_layer(array.id, layer, array.width, array.height, pixels)
     }
 
+    /// Fills layer `layer` of `array` with `picture`, as big as it is, and the levels after with ever smaller ones, as `load` does: for one of colours kept as bytes.
+    pub fn load_layer<T: gpu::Texel>(&mut self, array: &gpu::TextureArray<T, gpu::Byte>, layer: i32, picture: &image::Image) {
+        let fits = picture.width == array.width && picture.height == array.height
+        return if array.id == 0 || layer < 0 || layer >= array.layers || !fits
+        let texture = self.textures.get(array.id as usize - 1) else return
+        self.send()
+        self.write_levels(texture, layer as u32, array.levels as u32, array.width, array.height, picture.bytes() as *)
+    }
+
     /// Fills face `face` of `cube` (0 to 5: +x, -x, +y, -y, +z, -z) with `pixels`, `size` by `size` of
     /// them, as its first mipmap level, for one of colours kept as bytes.
     pub fn update_face(&mut self, cube: &gpu::Cube, face: i32, pixels: &[Color<Translucent>]) {
@@ -488,11 +484,29 @@ impl Gpu {
     }
 
     /// Writes `pixels`, `width` by `height`, as mipmap level `level` of `texture`.
-    fn write_level(&mut self, texture: WGPUTextureImpl, level: u32, width: i32, height: i32, pixels: *) {
+    /// Writes a picture and `levels - 1` more, each made of the one before it, half as far across, to layer `layer` of `texture`.
+    fn write_levels(&mut self, texture: WGPUTextureImpl, layer: u32, levels: u32, width: i32, height: i32, pixels: *) {
+        self.write_level(texture, layer, 0, width, height, pixels)
+        let mut from = pixels as *u32
+        let mut kept: List<u32> = List::empty()
+        let mut across = width
+        let mut down = height
+        for level in 1..levels {
+            let made = halve(from, across, down)
+            across = (across / 2).max(1)
+            down = (down / 2).max(1)
+            self.write_level(texture, layer, level, across, down, made.as_slice() as *)
+            kept = made
+            from = kept.as_slice() as *u32
+        }
+    }
+
+    fn write_level(&mut self, texture: WGPUTextureImpl, layer: u32, level: u32, width: i32, height: i32, pixels: *) {
         let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
         let to = WGPUTexelCopyTextureInfo {
             texture,
             mip_level: level
+            origin: WGPUOrigin3D { x: 0, y: 0, z: layer }
             aspect: WGPUTextureAspect::All
             ..WGPUTexelCopyTextureInfo::INIT
         }
