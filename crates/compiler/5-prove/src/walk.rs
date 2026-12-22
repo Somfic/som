@@ -916,9 +916,11 @@ impl Prover<'_> {
 
     fn expr_unconverted(&mut self, id: Id<Expr>) {
         match &self.ast.exprs[id] {
-            Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
-                self.expr(*message)
+            Expr::Propagate(message) => {
+                self.expr(*message);
+                self.note_propagate(id, *message);
             }
+            Expr::Fail(message) | Expr::Raise(message) => self.expr(*message),
             // Only when it failed.
             Expr::Recover { failable, body, .. } => {
                 self.expr(*failable);

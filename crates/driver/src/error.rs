@@ -602,6 +602,19 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             ))
             .with_hint(msg![code(plain.clone()), " stops the program if that ever changes"])
             .with_fix(fix.clone()),
+        Found::NeedlessTry { span, func } => {
+            Diagnostic::hint(msg!["this ", code("?"), " has nothing to pass on"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![code(func.clone()), " never fails"],
+                ))
+                .with_hint(msg![
+                    code(func.clone()),
+                    " gives a ",
+                    code("T!"),
+                    " but nothing in it fails: it could give the value itself"
+                ])
+        }
         Found::NeverEnds { span, condition } => {
             let why = match condition {
                 Some(c) => msg![
