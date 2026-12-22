@@ -1015,3 +1015,63 @@ fn main() -> i32 = unwrapped(1) + with_else(2) + one_line(3) + declares(4)
 ";
     assert_eq!(without_redundant_conditions(source), expected);
 }
+
+#[test]
+fn a_value_stored_and_overwritten_before_it_is_read_is_dead() {
+    let source = "\
+fn plain(n: i32) -> i32 {
+    let mut t = 0
+    t = n + 1
+    t = n * 2
+    t
+}
+
+fn started(n: i32) -> i32 {
+    let mut t = 0
+    t = n * 2
+    t
+}
+
+fn read_between(n: i32) -> i32 {
+    let mut t = 0
+    t = n
+    let u = t + 1
+    t = u
+    t
+}
+
+fn leaves_between(n: i32) -> i32 {
+    let mut t = 1
+    for i in 0..n {
+        t = i
+        if i > 3 { break }
+        t = 5
+    }
+    t
+}
+
+fn reads_itself(n: i32) -> i32 {
+    let mut t = n
+    t = t + 1
+    t = 2
+    t
+}
+
+fn noisy() -> i32 = 4
+
+fn impure(n: i32) -> i32 {
+    let mut t = n
+    t = noisy()
+    t = 3
+    t
+}
+
+fn main() -> i32 = plain(1) + started(2) + read_between(3) + leaves_between(4) + reads_itself(5) + impure(6)
+";
+    let found = unused(&[("main.som", source)]);
+    assert_eq!(
+        kinds(&found, "DeadStore"),
+        ["t = n + 1", "t = t + 1", "t = noisy()"]
+    );
+    assert_eq!(kinds(&found, "DeadStart"), ["0", "0", "0", "n"]);
+}

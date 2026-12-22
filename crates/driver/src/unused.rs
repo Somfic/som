@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use som_ast::{Ast, BinOp, Expr, Id, Pattern, Span, Stmt, Visibility};
+use som_ast::{Ast, BinOp, Child, Expr, Id, Pattern, Span, Stmt, Visibility};
 use som_base::message::code;
 use som_base::{Diagnostic, Fix, Label, msg};
 use som_resolve::{DefId, DefKind, Names};
@@ -45,6 +45,10 @@ pub enum UnusedKind {
     NeedlessElse,
     /// `== true`, `!= false`.
     NeedlessComparison,
+    /// `x = 1` that `x = 2` overwrites before anything reads `x`.
+    DeadStore,
+    /// The value of `let mut x = 0` that `x = 2` overwrites before anything reads `x`.
+    DeadStart,
 }
 
 impl Unused {
@@ -88,6 +92,14 @@ impl Unused {
                 msg!["comparing with ", name, " isn't needed"],
                 "it's already a `bool`",
             ),
+            UnusedKind::DeadStore => (
+                msg!["the value stored in ", name, " is never read"],
+                "it's overwritten before anything reads it",
+            ),
+            UnusedKind::DeadStart => (
+                msg!["the value ", name, " starts with is never read"],
+                "it's overwritten before anything reads it",
+            ),
         };
         let mut diagnostic = Diagnostic::hint(message).with_label(Label::primary(at, label));
         if let Some((title, edits)) = &self.fix {
@@ -110,6 +122,7 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unseen: &Unseen) -> 
     imports(ast, names, unseen, &mut found);
     jumps(ast, &mut found);
     comparisons(ast, names, typed, &mut found);
+    dead_stores(ast, names, unseen, &mut found);
     // Not in the copies of a library's code made for the program's types.
     let files: HashSet<&str> = (ast.modules.iter_with_ids())
         .filter(|(m, _)| mine(ast, *m))
@@ -715,5 +728,175 @@ fn comparisons(ast: &Ast, names: &Names, typed: &Typed, found: &mut Vec<Unused>)
             name: literal_span.get_text().to_string(),
             fix: Some(("remove the comparison".into(), vec![(span, String::new())])),
         });
+    }
+}
+
+/// Whether anything in `child` names the variable `def`, in a closure too.
+fn mentions(ast: &Ast, names: &Names, child: Child, def: DefId) -> bool {
+    let mut any = false;
+    match child {
+        Child::Expr(e) => {
+            if names.expr(e) == Some(def) {
+                return true;
+            }
+            ast.exprs[e].for_each_child(|c| any |= mentions(ast, names, c, def));
+        }
+        Child::Stmt(s) => ast.stmts[s].for_each_child(|c| any |= mentions(ast, names, c, def)),
+    }
+    any
+}
+
+/// Whether `child` may leave where it is, past the statements after it: a jump, a `?`, a
+/// failure, or an `else` that does one.
+fn may_leave(ast: &Ast, child: Child) -> bool {
+    let mut any = false;
+    match child {
+        Child::Expr(e) => {
+            if matches!(
+                ast.exprs[e],
+                Expr::Fail(_)
+                    | Expr::Raise(_)
+                    | Expr::Impossible
+                    | Expr::Propagate(_)
+                    | Expr::Fallback { .. }
+                    | Expr::Recover { .. }
+            ) {
+                return true;
+            }
+            ast.exprs[e].for_each_child(|c| any |= may_leave(ast, c));
+        }
+        Child::Stmt(s) => {
+            if matches!(ast.stmts[s], Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_)) {
+                return true;
+            }
+            ast.stmts[s].for_each_child(|c| any |= may_leave(ast, c));
+        }
+    }
+    any
+}
+
+/// Whether working out `expr` does nothing but give its value: numbers, variables and what's
+/// made of them, which taking out changes nothing of.
+fn plain_value(ast: &Ast, expr: Id<Expr>) -> bool {
+    match &ast.exprs[expr] {
+        Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::Var(_) => true,
+        Expr::Field { object, .. } => plain_value(ast, *object),
+        Expr::Cast { value, .. } | Expr::Neg(value) | Expr::Not(value) => plain_value(ast, *value),
+        Expr::Binary { lhs, rhs, .. } => plain_value(ast, *lhs) && plain_value(ast, *rhs),
+        _ => false,
+    }
+}
+
+/// `x = 1` and then, with nothing reading `x` between, `x = 2`: the first is never read. So is
+/// the value of `let mut x = 0` that's set straight after. Not where anything between may
+/// leave, a loop's `break` or a `?`, which could have `x` read after it.
+fn dead_stores(ast: &Ast, names: &Names, unseen: &Unseen, found: &mut Vec<Unused>) {
+    let mut lists: Vec<&[Id<Stmt>]> = Vec::new();
+    for (id, expr) in ast.exprs.iter() {
+        if let Expr::Block { stmts, .. } = expr
+            && mine(ast, id)
+        {
+            lists.push(stmts);
+        }
+    }
+    for (id, stmt) in ast.stmts.iter() {
+        if !mine(ast, id) {
+            continue;
+        }
+        match stmt {
+            Stmt::Loop { body } | Stmt::While { body, .. } | Stmt::For { body, .. } => lists.push(body),
+            Stmt::If { then, otherwise, .. } => {
+                lists.push(then);
+                if let Some(otherwise) = otherwise {
+                    lists.push(otherwise);
+                }
+            }
+            _ => {}
+        }
+    }
+    // What a statement sets, and the variable.
+    let sets = |stmt: Id<Stmt>| -> Option<(DefId, Id<Expr>)> {
+        let Stmt::Expr(e) = ast.stmts[stmt] else {
+            return None;
+        };
+        let Expr::Assign { target, value } = ast.exprs[e] else {
+            return None;
+        };
+        let Expr::Var(_) = ast.exprs[target] else {
+            return None;
+        };
+        let def = names.expr(target)?;
+        matches!(names.def(def).kind, DefKind::Local(_) | DefKind::Binding(_)).then_some((def, value))
+    };
+    for list in lists {
+        for (i, &stmt) in list.iter().enumerate() {
+            let (def, value, started) = match &ast.stmts[stmt] {
+                Stmt::Let { mutable: true, value, .. } => match names.local(stmt) {
+                    Some(def) => (def, *value, true),
+                    None => continue,
+                },
+                _ => match sets(stmt) {
+                    Some((def, value)) => (def, value, false),
+                    None => continue,
+                },
+            };
+            let name = names.def(def).name.to_string();
+            if name.starts_with('_') || !mine(ast, stmt) {
+                continue;
+            }
+            // The next statement that names it, with nothing that may leave before it.
+            let mut next = None;
+            for (j, &later) in list.iter().enumerate().skip(i + 1) {
+                if mentions(ast, names, Child::Stmt(later), def) {
+                    next = Some((j, later));
+                    break;
+                }
+                if may_leave(ast, Child::Stmt(later)) {
+                    break;
+                }
+            }
+            let Some((j, later)) = next else {
+                continue;
+            };
+            let Some((overwritten, new_value)) = sets(later) else {
+                continue;
+            };
+            if overwritten != def || mentions(ast, names, Child::Expr(new_value), def) {
+                continue;
+            }
+            let span = ast.stmts.span(stmt).clone();
+            if unseen.names_in(&name, function_around(ast, &span).as_ref().unwrap_or(&span)) {
+                continue;
+            }
+            let removable = plain_value(ast, value);
+            let (kind_span, fix) = match started {
+                true => {
+                    let init = ast.exprs.span(value).clone();
+                    let assign = ast.stmts.span(later).clone();
+                    let new_text = ast.exprs.span(new_value).get_text().to_string();
+                    let fix = (removable && j == i + 1).then(|| {
+                        (
+                            format!("start {name} with {new_text}"),
+                            vec![(init.clone(), new_text), (whole_lines(&assign), String::new())],
+                        )
+                    });
+                    (init, fix)
+                }
+                false => {
+                    let fix = removable
+                        .then(|| ("remove it".to_string(), vec![(whole_lines(&span), String::new())]));
+                    (span, fix)
+                }
+            };
+            found.push(Unused {
+                kind: match started {
+                    true => UnusedKind::DeadStart,
+                    false => UnusedKind::DeadStore,
+                },
+                faded: vec![kind_span],
+                name,
+                fix,
+            });
+        }
     }
 }
