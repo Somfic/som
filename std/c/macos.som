@@ -582,6 +582,8 @@ pub @const WAKEMON_GET_PARAMS: i32 = 4
 pub @const WAKEMON_SET_DEFAULTS: i32 = 8
 /// Configure the task so that violations are fatal.
 pub @const WAKEMON_MAKE_FATAL: i32 = 16
+pub @const CLOCK_REALTIME: i32 = 0
+pub @const CLOCK_MONOTONIC: i32 = 6
 pub @const CPUMON_MAKE_FATAL: i32 = 4096
 /// Reset the footprint interval counter to zero
 pub @const FOOTPRINT_INTERVAL_RESET: i32 = 1
