@@ -35,6 +35,7 @@ mod expr;
 mod fold;
 mod names;
 mod profile;
+mod threads;
 mod runtime;
 mod split;
 mod types;
@@ -76,6 +77,7 @@ pub fn weak_symbols(mir: &Mir) -> HashSet<String> {
 pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let (mut c, entry) = Emitter::new(mir, profiling, false)?;
     c.prelude();
+    c.line(threads::runtime(mir));
     if profiling {
         c.profile_runtime();
     }

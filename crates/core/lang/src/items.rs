@@ -137,6 +137,8 @@ named_enum! {
         /// Holds a value that's never dropped on its own.
         Manual = "Manual",
         Rc = "Rc",
+        /// An `Rc` more than one thread may use.
+        Arc = "Arc",
         String = "string",
         Failure = "Failure",
         Location = "Location",

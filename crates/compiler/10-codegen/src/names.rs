@@ -180,7 +180,9 @@ impl Names {
                 None => (
                     id,
                     unique(&identifier(&f.name), "f", &mut taken, |n| {
-                        externs.contains(n) || n.starts_with(crate::profile::PREFIX)
+                        externs.contains(n)
+                            || n.starts_with(crate::profile::PREFIX)
+                            || n.starts_with(crate::threads::PREFIX)
                     }),
                 ),
             })

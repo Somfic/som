@@ -1,0 +1,10 @@
+// expect: error
+
+/// Two cores would add to it at once.
+use som::par
+
+fn main() {
+    let mut total = 0
+    let mut all: List<i32> = [1, 2, 3]
+    par::for_each(&mut all, (_, item) => { total += *item })
+}

@@ -334,6 +334,7 @@ fn owners_are_counted_atomically_only_with_threads() {
     let mut mir = som_lower::lower(&ast, &names, &typed);
     let alone = emit_c(&mir).unwrap();
     assert!(alone.contains("som_retain(") && !alone.contains("__atomic"), "{alone}");
+    assert!(!alone.contains("som_threads"), "{alone}");
     mir.threaded = true;
     let across = emit_c(&mir).unwrap();
     assert!(across.contains("__atomic_fetch_add") && across.contains("__atomic_fetch_sub"), "{across}");

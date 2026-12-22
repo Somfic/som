@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// An `Arc` is read by every core, copied by them, and drops what it shares once: with its last copy.
+use som::mem
+use som::par
+
+struct Ground { heights: List<i32>, drops: *i32 }
+
+impl Parallel for Ground {}
+
+impl Drop for Ground {
+    fn drop(&mut self) { .drops.put(0, *.drops.at(0) + 1) }
+}
+
+struct Tile { ground: Arc<Ground>, height: i32 }
+
+fn main() {
+    let mut drops = 0
+    {
+        let ground = Arc::new(Ground { heights: [1, 2, 3], drops: &mut drops as *i32 })
+        for _ in 0..50 {
+            let tiles = par::map(300, i => {
+                let copy = Share::share(&ground)
+                Tile { height: *(copy.heights.get(i % 3) else &0), ground: copy }
+            })
+            assert_eq(ground.count, 301)
+            for i in 0..tiles.len { assert_eq(tiles[i].height, (i % 3) as i32 + 1) }
+        }
+        assert_eq(ground.count, 1)
+        assert_eq(drops, 0)
+    }
+    assert_eq(drops, 1)
+}

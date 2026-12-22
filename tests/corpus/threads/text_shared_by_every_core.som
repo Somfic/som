@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// Every core shares the same text, makes text of its own of it, and drops both: its owners are
+/// counted right, so it's freed once, after the last.
+use som::par
+
+struct Name { first: string, all: List<string> }
+
+fn main() {
+    let shared = "shared {1 + 1}"
+    for _ in 0..50 {
+        let names = par::map(500, i => {
+            let mine = Share::share(&shared)
+            Name { first: mine, all: [mine, "{mine} {i}", "literal"] }
+        })
+        for i in 0..names.len {
+            let name = &names[i]
+            assert(name.first == "shared 2")
+            assert(*(name.all.get(1) else &"") == "shared 2 {i}")
+        }
+    }
+    assert_eq(shared, "shared 2")
+}

@@ -25,6 +25,9 @@ pub enum Measure {
     TypeName,
 }
 
+/// The C function `som::par` runs its loops with, on every core: a program that has it is threaded.
+pub const RUN_LOOP: &str = "som_threads_run";
+
 pub struct Mir {
     pub types: TypeTable,
     pub funcs: Arena<Function>,
@@ -84,8 +87,8 @@ pub struct Mir {
     /// Of each type of a shader's uniforms, those `each_uniform` can't give the host, with no
     /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
-    /// Whether more than one thread runs its code: owners are then counted atomically, which
-    /// takes several times as long (`Intrinsic::Retain`).
+    /// Whether more than one thread runs its code, as it has [`RUN_LOOP`]: owners are then counted
+    /// atomically while they do (`Intrinsic::Retain`).
     pub threaded: bool,
     /// Built with `--profile`: shaders count the calls and loops they run too.
     pub profiling: bool,

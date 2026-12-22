@@ -3,6 +3,9 @@
 //! ends, so every way out of the body is counted, and the C compiler can still inline the
 //! body into it. Nothing of this is emitted without `--profile`.
 //!
+//! A program with threads (`Mir::threaded`) has each time its own calls: what they ran is added up
+//! for the report, and each has a track of its own in the trace.
+//!
 //! At exit, the runtime writes a trace of the calls that took a while, for
 //! <https://ui.perfetto.dev>: to `$SOM_PROFILE_TRACE`, or `profile.json`. Run by `som run`, it
 //! writes what it measured to `$SOM_PROFILE_REPORT`, for `som run` to show; otherwise it
@@ -88,13 +91,35 @@ static uint32_t som_profile_pass_count;
 static uint32_t som_profile_count;
 static const char* const* som_profile_names;
 static const char* const* som_profile_places;
-static som_profile_site* som_profile_sites;
-static som_profile_node* som_profile_nodes;
-static uint32_t som_profile_node_count;
-static som_profile_frame som_profile_stack[SOM_PROFILE_MAX_DEPTH];
-static uint32_t som_profile_depth;
-static som_profile_event* som_profile_events;
-static uint32_t som_profile_event_count;
+/// What one thread of the program ran: each writes only its own, and the report adds the others'
+/// to the main one's.
+typedef struct som_profile_thread {
+    som_profile_site* sites;
+    som_profile_node* nodes;
+    uint32_t node_count, depth;
+    som_profile_event* events;
+    uint32_t event_count;
+    /// How long it was in calls, timing and all.
+    uint64_t busy;
+    struct som_profile_thread* next;
+    som_profile_frame stack[SOM_PROFILE_MAX_DEPTH];
+} som_profile_thread;
+static som_profile_thread som_profile_main;
+/// The other threads that ran something.
+static som_profile_thread* som_profile_others;
+#ifdef SOM_PROFILE_THREADS
+static _Thread_local som_profile_thread* som_profile_here;
+#else
+static som_profile_thread* som_profile_here;
+#endif
+/// The main thread's, and all of them's once they're added up.
+#define som_profile_sites som_profile_main.sites
+#define som_profile_nodes som_profile_main.nodes
+#define som_profile_node_count som_profile_main.node_count
+#define som_profile_stack som_profile_main.stack
+#define som_profile_depth som_profile_main.depth
+#define som_profile_events som_profile_main.events
+#define som_profile_event_count som_profile_main.event_count
 static uint64_t som_profile_began;
 /// The frames the program showed, if it says (see `som_profile_frame_shown`), and when the
 /// first and last ended.
@@ -102,54 +127,102 @@ static uint64_t som_profile_frames, som_profile_first_frame, som_profile_last_fr
 /// What timing a call adds to the call itself, and to the one making it: taken off each.
 static uint64_t som_profile_cost_inside, som_profile_cost_outside;
 
+static void som_profile_make(som_profile_thread* t) {
+    // One site more, uncounted, for measuring what timing costs.
+    t->sites = __builtin_calloc(som_profile_count + 1, sizeof(som_profile_site));
+    t->events = __builtin_malloc(sizeof(som_profile_event) * SOM_PROFILE_MAX_EVENTS);
+    t->nodes = __builtin_calloc(SOM_PROFILE_MAX_NODES, sizeof(som_profile_node));
+    t->node_count = 1;
+}
+
+/// A thread's first call.
+static som_profile_thread* som_profile_join(void) {
+    som_profile_thread* t = __builtin_calloc(1, sizeof(som_profile_thread));
+    som_profile_make(t);
+    t->next = __atomic_load_n(&som_profile_others, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&som_profile_others, &t->next, t, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    som_profile_here = t;
+    return t;
+}
+
+/// The call of `site` by `parent` in `t`'s call tree, or with no room left `parent`: it's then
+/// counted in the one making it.
+static uint32_t som_profile_child(som_profile_thread* t, uint32_t parent, uint32_t site) {
+    uint32_t node = t->nodes[parent].child;
+    while (node && t->nodes[node].site != site) node = t->nodes[node].sibling;
+    if (node) return node;
+    if (t->node_count >= SOM_PROFILE_MAX_NODES) return parent;
+    node = t->node_count++;
+    t->nodes[node] = (som_profile_node){ site, parent, 0, t->nodes[parent].child };
+    t->nodes[parent].child = node;
+    return node;
+}
+
 static void som_profile_enter(uint32_t site) {
-    uint32_t depth = som_profile_depth++;
+    som_profile_thread* t = som_profile_here;
+    if (!t) t = som_profile_join();
+    uint32_t depth = t->depth++;
     if (depth >= SOM_PROFILE_MAX_DEPTH) return;
-    som_profile_sites[site].active++;
-    uint32_t parent = depth > 0 ? som_profile_stack[depth - 1].node : 0;
-    uint32_t node = som_profile_nodes[parent].child;
-    while (node && som_profile_nodes[node].site != site) node = som_profile_nodes[node].sibling;
-    if (!node) {
-        // With no room left, a call is counted in the one making it.
-        if (som_profile_node_count < SOM_PROFILE_MAX_NODES) {
-            node = som_profile_node_count++;
-            som_profile_nodes[node] = (som_profile_node){ site, parent, 0, som_profile_nodes[parent].child };
-            som_profile_nodes[parent].child = node;
-        } else {
-            node = parent;
-        }
-    }
-    som_profile_nodes[node].active++;
-    som_profile_stack[depth] = (som_profile_frame){ site, node, som_profile_now(), 0, 0 };
+    t->sites[site].active++;
+    uint32_t node = som_profile_child(t, depth > 0 ? t->stack[depth - 1].node : 0, site);
+    t->nodes[node].active++;
+    t->stack[depth] = (som_profile_frame){ site, node, som_profile_now(), 0, 0 };
 }
 
 static void som_profile_leave(uint32_t site) {
     uint64_t now = som_profile_now();
-    uint32_t depth = --som_profile_depth;
+    som_profile_thread* t = som_profile_here;
+    uint32_t depth = --t->depth;
     if (depth >= SOM_PROFILE_MAX_DEPTH) return;
-    som_profile_frame* frame = &som_profile_stack[depth];
+    som_profile_frame* frame = &t->stack[depth];
     uint64_t raw = now - frame->start;
     uint64_t timing = som_profile_cost_inside + frame->below * som_profile_cost_outside;
     uint64_t length = raw > timing ? raw - timing : 0;
     if (length < frame->children) length = frame->children;
-    som_profile_site* s = &som_profile_sites[site];
+    som_profile_site* s = &t->sites[site];
     s->calls++;
     s->self += length - frame->children;
     // A function called within itself: its total is the outermost call's.
     if (--s->active == 0) s->total += length;
-    som_profile_node* n = &som_profile_nodes[frame->node];
+    som_profile_node* n = &t->nodes[frame->node];
     n->calls++;
     n->self += length - frame->children;
     if (--n->active == 0) n->total += length;
     if (depth > 0) {
-        som_profile_stack[depth - 1].children += length;
-        som_profile_stack[depth - 1].below += frame->below + 1;
+        t->stack[depth - 1].children += length;
+        t->stack[depth - 1].below += frame->below + 1;
+    } else {
+        t->busy += raw;
     }
     // The trace is as it happened, timing and all, so calls stay inside the one that made them.
-    if (raw >= SOM_PROFILE_TRACED && som_profile_event_count < SOM_PROFILE_MAX_EVENTS) {
-        som_profile_events[som_profile_event_count++] =
-            (som_profile_event){ site, depth, frame->start - som_profile_began, raw };
+    if (raw >= SOM_PROFILE_TRACED && t->event_count < SOM_PROFILE_MAX_EVENTS) {
+        t->events[t->event_count++] = (som_profile_event){ site, depth, frame->start - som_profile_began, raw };
     }
+}
+
+/// Adds what the other threads ran to what the main one did, by function and by path of calls.
+/// How long they were at it.
+static uint64_t som_profile_add_up(void) {
+    uint64_t busy = 0;
+    uint32_t* same = __builtin_calloc(SOM_PROFILE_MAX_NODES, sizeof(uint32_t));
+    for (som_profile_thread* t = __atomic_load_n(&som_profile_others, __ATOMIC_ACQUIRE); t; t = t->next) {
+        busy += t->busy;
+        for (uint32_t i = 0; i < som_profile_count; i++) {
+            som_profile_sites[i].calls += t->sites[i].calls;
+            som_profile_sites[i].self += t->sites[i].self;
+            som_profile_sites[i].total += t->sites[i].total;
+        }
+        // A parent is made before what it calls.
+        for (uint32_t i = 1; i < t->node_count; i++) {
+            som_profile_node* n = &t->nodes[i];
+            uint32_t to = same[i] = som_profile_child(&som_profile_main, same[n->parent], n->site);
+            som_profile_nodes[to].calls += n->calls;
+            som_profile_nodes[to].self += n->self;
+            som_profile_nodes[to].total += n->total;
+        }
+    }
+    __builtin_free(same);
+    return busy;
 }
 
 /// A frame of the program's shown: its passes on the GPU are told per frame too.
@@ -334,24 +407,34 @@ static const char* som_profile_trace(void) {
     if (som_profile_pass_count > 0) {
         som_profile_fputs(",\n{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":2,\"args\":{\"name\":\"GPU\"}}", file);
     }
-    for (uint32_t i = 0; i < som_profile_event_count; i++) {
-        som_profile_event* e = &som_profile_events[i];
-        int gpu = (e->site & SOM_PROFILE_GPU) != 0;
-        uint32_t site = e->site & ~SOM_PROFILE_GPU;
-        som_profile_fputs(",\n{\"name\":", file);
-        if (gpu) {
-            som_profile_json(file, som_profile_passes[site].name);
-            som_profile_fputs(",\"cat\":\"gpu\"", file);
-        } else {
-            som_profile_json(file, som_profile_names[site]);
-            som_profile_fputs(",\"cat\":\"cpu\",\"args\":{\"at\":", file);
-            som_profile_json(file, som_profile_places[site]);
-            som_profile_fputs("}", file);
+    // The GPU's is 2.
+    int track = 1;
+    for (som_profile_thread* t = &som_profile_main; t; t = t == &som_profile_main ? som_profile_others : t->next) {
+        if (track > 1) {
+            som_profile_snprintf(line, sizeof line,
+                ",\n{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":%d,\"args\":{\"name\":\"CPU %d\"}}", track, track - 1);
+            som_profile_fputs(line, file);
         }
-        som_profile_snprintf(line, sizeof line,
-            ",\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%.3f,\"dur\":%.3f}",
-            gpu ? 2 : 1, e->start / 1000.0, e->length / 1000.0);
-        som_profile_fputs(line, file);
+        for (uint32_t i = 0; i < t->event_count; i++) {
+            som_profile_event* e = &t->events[i];
+            int gpu = (e->site & SOM_PROFILE_GPU) != 0;
+            uint32_t site = e->site & ~SOM_PROFILE_GPU;
+            som_profile_fputs(",\n{\"name\":", file);
+            if (gpu) {
+                som_profile_json(file, som_profile_passes[site].name);
+                som_profile_fputs(",\"cat\":\"gpu\"", file);
+            } else {
+                som_profile_json(file, som_profile_names[site]);
+                som_profile_fputs(",\"cat\":\"cpu\",\"args\":{\"at\":", file);
+                som_profile_json(file, som_profile_places[site]);
+                som_profile_fputs("}", file);
+            }
+            som_profile_snprintf(line, sizeof line,
+                ",\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%.3f,\"dur\":%.3f}",
+                gpu ? 2 : track, e->start / 1000.0, e->length / 1000.0);
+            som_profile_fputs(line, file);
+        }
+        track += track == 1 ? 2 : 1;
     }
     som_profile_fputs("\n]}\n", file);
     som_profile_fclose(file);
@@ -426,6 +509,8 @@ static void som_profile_report(void) {
     uint64_t whole = som_profile_now() - som_profile_began;
     // What the program printed first, then this.
     som_profile_fflush(0);
+    // With other threads, all the time each was at it.
+    whole += som_profile_add_up();
     uint64_t calls = 0;
     for (uint32_t i = 0; i < som_profile_count; i++) calls += som_profile_sites[i].calls;
     // Each call's timing makes the program slower by about this; the times below are without it.
@@ -509,11 +594,8 @@ static void som_profile_start(uint32_t count, const char* const* names, const ch
     som_profile_count = count;
     som_profile_names = names;
     som_profile_places = places;
-    // One more, uncounted, for measuring what timing costs.
-    som_profile_sites = __builtin_calloc(count + 1, sizeof(som_profile_site));
-    som_profile_events = __builtin_malloc(sizeof(som_profile_event) * SOM_PROFILE_MAX_EVENTS);
-    som_profile_nodes = __builtin_calloc(SOM_PROFILE_MAX_NODES, sizeof(som_profile_node));
-    som_profile_node_count = 1;
+    som_profile_make(&som_profile_main);
+    som_profile_here = &som_profile_main;
     // A call of nothing, timed many times: what each call is longer for being timed, and
     // what the one around it is.
     enum { TIMES = 20000 };
@@ -530,6 +612,7 @@ static void som_profile_start(uint32_t count, const char* const* names, const ch
     som_profile_depth = 0;
     som_profile_sites[count] = (som_profile_site){ 0 };
     som_profile_event_count = 0;
+    som_profile_main.busy = 0;
     for (uint32_t i = 0; i < som_profile_node_count; i++) som_profile_nodes[i] = (som_profile_node){ 0 };
     som_profile_node_count = 1;
     som_profile_cost_inside = inside / TIMES;
@@ -553,6 +636,9 @@ impl Emitter<'_> {
     }
 
     pub(crate) fn profile_runtime(&mut self) {
+        if self.mir.threaded {
+            self.line("#define SOM_PROFILE_THREADS");
+        }
         self.line(RUNTIME);
     }
 

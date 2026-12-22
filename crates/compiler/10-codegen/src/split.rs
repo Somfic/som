@@ -70,7 +70,7 @@ pub fn emit_c_units(mir: &Mir, units: usize) -> Result<Vec<Unit>, CodegenError> 
     }
     c.main(entry);
     let main = std::mem::take(&mut c.out);
-    let program = Program { types, declared, functions, helpers: c.helpers.take(), main };
+    let program = Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir) };
     Ok(program.units(units.max(1)))
 }
 
@@ -89,6 +89,8 @@ struct Program {
     /// The helpers and the blocks of `string` literals, by name.
     helpers: BTreeMap<String, String>,
     main: String,
+    /// What `som::par` runs on, if it's used: in the unit `main` is in.
+    threads: &'static str,
 }
 
 /// Where each name a unit might mention is found.
@@ -127,7 +129,8 @@ impl Program {
             let texts: Vec<&str> = own.iter().map(|&i| self.functions[i].text.as_str()).collect();
             units.push(Unit { name: format!("{n:02}"), source: self.assemble(&index, &texts, "") });
         }
-        let source = self.assemble(&index, &[self.main.as_str()], ARGUMENTS);
+        let head = format!("{ARGUMENTS}{}", self.threads);
+        let source = self.assemble(&index, &[self.main.as_str()], &head);
         units.push(Unit { name: "main".into(), source });
         units
     }

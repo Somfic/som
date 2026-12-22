@@ -1,6 +1,6 @@
 use som_base::message::code;
 use som_base::{Diagnostic, Fix, Label, msg};
-use som_lang::LangTrait;
+use som_lang::{LangStruct, LangTrait};
 
 use super::TypeError;
 use crate::parallel::Why;
@@ -120,6 +120,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Why::Unbounded => d.with_hint(msg![
                     "ask it of the type parameter: ",
                     code(format!("{}: {}", found.held, LangTrait::Parallel.name()))
+                ]),
+                Why::Rc => d.with_hint(msg![
+                    "an ",
+                    code(LangStruct::Arc.name()),
+                    " is the same, for any thread"
                 ]),
                 _ => d,
             }

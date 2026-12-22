@@ -307,21 +307,22 @@ impl Checker<'_> {
         element
     }
 
-    /// `object`, of type `ty`, read through to what it shares when it's an `Rc<T>` without a
+    /// `object`, of type `ty`, read through to what it shares when it's an `Rc<T>` or an `Arc<T>` without a
     /// member called `name` of its own: `node.value` is `node.get().value`. Gives the type
     /// it's read as: the `&T` its `get` lends, which can't change what it refers to.
     pub(super) fn through_shared(&mut self, object: Id<Expr>, ty: TypeId, name: &str) -> TypeId {
-        let Some(rc) = self.names.lang_struct(som_lang::LangStruct::Rc) else {
-            return ty;
-        };
         let Ty::Struct(def, ref args) = *self.u.shallow_ty(ty) else {
             return ty;
         };
+        use som_lang::LangStruct::{Arc, Rc};
+        if ![Rc, Arc].iter().any(|&shared| self.names.lang_struct(shared) == Some(def)) {
+            return ty;
+        }
         let [inner] = args[..] else {
             return ty;
         };
-        let own = self.names.method(rc, name).is_some() || !self.names.props(rc, name).is_empty();
-        if def != rc || own {
+        let own = self.names.method(def, name).is_some() || !self.names.props(def, name).is_empty();
+        if own {
             return ty;
         }
         let lent = self.u.intern(Ty::Ref {

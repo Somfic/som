@@ -193,6 +193,11 @@ needed by the `@gpu` work too.
 - [ ] **A closure that owns what it captures**, for `task::run(() => build_tile(id, ground))` beside `task::run(Tile { id, ground }, build_tile)`, which needs a struct
       for each kind of job. A closure lends what it captures, so it can't outlive the function that made it. No keyword such as Rust's `move`: the parameter would say it takes
       an owning closure, and what's captured moves in, so using `ground` afterwards is the usual "used after it was consumed". Useful for callbacks and stored closures too.
+- [ ] **`--profile` says which loops could run on every core**: a `for` that took long, and whose items don't need each other, with the `par::for_each` or
+      `par::map` it would be as a fix. An item may only change its own place (`heights[i] = …`) or be pushed in order (`list.push(make(i))`); not add up floats,
+      read another item, leave the loop early, print, or call C, in the functions it calls too. Needs what each function changes to be known.
+- [ ] **Run such loops on every core without being asked**, behind a switch, once those suggestions are always right: measured on tria, before it's a default. A
+      short loop pays for finding out it's short, every program counts owners as one with threads, and one `println` more makes a loop slow without a word.
       Build `task` with the plain function first, and port a few of `ssa`'s jobs to see how much the structs get in the way.
 
 ## Shaders (2026-11-20, see docs/shaders.md)

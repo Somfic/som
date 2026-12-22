@@ -1,6 +1,6 @@
 # Threads
 
-*Status (2026-12-22): a design; how owners are counted and `Parallel` are built. It's what `par` and `task` would be,
+*Status (2026-12-22): `par`, `Arc`, `Parallel` and how owners are counted are built; `task` is a design. They're
 for a program that has to use every core and keep drawing while it does.*
 
 ## What it's for
@@ -21,10 +21,13 @@ use som::par
 use som::task
 
 // Each item changed in place. Gives control back when all are done.
-par::for_each(&mut heights, (i, height) => { height = ground.sample(direction(i), 0.0).elevation })
+par::for_each(&mut heights, (i, height) => { *height = ground.sample(direction(i), 0.0).elevation })
 
 // Made in order, whichever core made each.
 let rows: List<Row> = par::map(6 * side, (row) => bake(row))
+
+// At least 4,096 at a time, where each takes a few nanoseconds.
+par::for_each(&mut heights, (_, height) => { *height *= 2.0 }, 4096)
 
 // A job: what it works on, moved in, and the function that does it.
 let job: Job<Mesh> = task::run(Tile { id, ground }, build_tile)
@@ -52,23 +55,24 @@ drop(job)                  // or don't: never started if it hadn't, else it fini
   function that started the job may have returned. The work is a plain function, `fn(I) -> T`, not a
   closure, because a closure *lends* what it captures and nothing in som moves a value into one.
 
-**Text is shared by counting, and the count has to be right on every core.** It's atomic only in a
-program that uses `par` or `task` (`Mir::threaded`), which the compiler knows; every other counts as
-plainly as with no threads in the language. A `*usize`'s `retain`, `release` and `owners` are how
-`string` and `Arc` count, and codegen picks which. Measured on an M1, atomic against plain:
+**Text is shared by counting, and the count has to be right on every core.** A
+program that doesn't use `par` (`Mir::threaded`) counts as plainly as with no threads in the language. One
+that does counts atomically only while a loop is running, and looks at each count whether one is
+(`som_threads_busy`): the thread that starts a loop says so before any other is on it, and takes it back
+once all are done. Every thread goes by that, the one that started it too, as a plain count on one thread
+loses an atomic one on another. A `*usize`'s `retain`, `release` and `owners` are how `string` and `Arc`
+count, and codegen picks which. `example/cc`, which makes 800,000 lines of text of short pieces, on an M1:
 
 | | |
 |---|---|
-| `example/lisp`, which looks names up in text | the same |
-| reading and writing JSON | the same |
-| `example/cc`, which makes 800,000 lines of text of short pieces | 49% slower |
+| no `par` in the program | 248 ms |
+| atomic while a loop is running | 289 ms |
+| always atomic | 468 ms |
 
-Literals aren't counted. Units are cached by the text of their C, so the two kinds don't mix.
+`example/lisp` and reading and writing JSON take the same with any. Literals aren't counted.
 
-To try once `par` runs, and measure: count atomically only while a loop or a job is running. The thread
-that starts work says so before it starts, and takes it back once it has seen all of it end; every thread
-goes by that, the main one too, as a plain count on one thread loses an atomic one on another. It costs
-each copy a look, and helps a program that only now and then uses `par`.
+`task` has to keep to this: the thread that starts a job says so, and takes it back itself, once it
+has seen the job is done. While jobs run all the time, text costs what it does when always atomic.
 
 Marking only what crosses to another thread, as Lean does, would have `par` walk all it lends first.
 
@@ -83,9 +87,10 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 ## How it runs
 
 - **Workers are started once and sleep between loops.** Starting and joining a thread takes 17 µs here.
-- **`par`**: the caller works too, and the cores take pieces from one atomic counter, at least three a
+- **`par`**: the caller works too, and the cores take pieces from one atomic counter, four for each
   core, so a slow core doesn't hold up the rest. A last parameter says the fewest items worth a piece,
-  for cheap ones.
+  for cheap ones. On an M1, 64 items are quicker on every core from about 30 µs in all, and 5.5 times as
+  quick at 8 ms. `SOM_THREADS=1` in the environment runs every loop on one thread, `=4` on four.
 - **A thread waiting for its loop works only on that loop**, never on another that's waiting: picking up
   something unrelated is how a lock held around a loop deadlocks. It can finish its loop alone, so loops
   in loops always end.
@@ -95,21 +100,22 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 - **Leaving the program** waits for the jobs running and forgets the rest.
 - **The same result on any number of cores**: `map` keeps the order, and there's no parallel `sum`. Add
   up what `map` gives.
-- **A small C runtime**, put in only where used, as `--profile`'s is: pthreads, Windows' own, and on the
-  web everything on the one thread, a job at its first `poll`.
-- **`--profile`** keeps one stack of calls for the program. It needs one for each thread.
+- **A small C runtime** (`10-codegen/src/threads.c`), put in only where used, as `--profile`'s is:
+  pthreads, Windows' own, and on the web everything on the one thread, a job at its first `poll`.
+- **`--profile`** times each thread's calls apart, adds them up in the report, and gives each a track in
+  the trace. A piece of a loop another core ran is at the root of the call tree, not below the loop.
 
 ## In what order
 
 1. Counting owners atomically, in a program with threads: built.
 2. `Parallel`, and `fail` asking it of its value: built, its cases in `tests/corpus/parallel`.
-3. The runtime, `par::for_each`, `par::map` and `Arc`.
+3. The runtime, `par::for_each`, `par::map` and `Arc`: built, its cases in `tests/corpus/threads`.
 4. `task`, with a corpus case for a reference in a job.
 
 It's done when:
 
 - baking `relief`'s cube grid gives the same bits as on one core, and at least 3 times as fast on an M1
-  (one core takes 1.85 ms; `ssa`'s Rust goes from 1.84 to 0.53 ms, 3.5 times);
+  (one core takes 1.85 ms and every one 0.5; `ssa`'s Rust goes from 1.84 to 0.53 ms);
 - a loop at 60 frames a second, with 500 tiles waiting, never waits for a job;
 - a program that uses neither is as fast as before;
 - the corpus's threaded cases pass under clang's thread sanitizer.

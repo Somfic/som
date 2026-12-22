@@ -1,0 +1,14 @@
+// expect: error DanglingReference
+
+/// A `&string` made of what the closure captured is lent from it.
+use som::io
+use som::par
+
+fn main() {
+    let mut kept: List<&string> = []
+    {
+        let names: List<string> = ["a{1}", "b{2}"]
+        kept = par::map(names.len, i => &names[i])
+    }
+    for name in kept.iter() { io::println("{name}") }
+}

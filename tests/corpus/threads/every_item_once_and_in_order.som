@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// `par::for_each` changes each item once, and `par::map` keeps the order, whichever core made each:
+/// of no items, one, fewer than there are cores, and many; however large a piece has to be.
+use som::par
+
+fn main() {
+    for count in [0, 1, 2, 7, 1000, 100_000] {
+        for smallest in [0, 1, 3, 5000, 1_000_000] {
+            let mut all = par::map(count, i => i * 3, smallest)
+            assert_eq(all.len, count)
+            par::for_each(&mut all, (i, item) => { *item += i }, smallest)
+            for i in 0..all.len {
+                assert_eq(all[i], i * 4)
+            }
+        }
+    }
+    let mut fixed = [1, 2, 3]
+    par::for_each(&mut fixed, (_, item) => { *item += 1 })
+    assert_eq(fixed, [2, 3, 4])
+}

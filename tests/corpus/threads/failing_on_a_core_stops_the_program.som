@@ -1,0 +1,14 @@
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+// expect: exit 1
+
+/// `@fail` stops the program from any core, as it does anywhere: here a test's own process.
+use som::par
+
+@test
+fn fails_on_some_core() {
+    let _all = par::map(1000, i => {
+        if i == 700 @fail "at 700"
+        i
+    })
+}
