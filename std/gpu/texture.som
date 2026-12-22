@@ -435,6 +435,16 @@ impl<T: Texel, S: Holds<T>> TextureArray<T, S> {
             @fail "a texture is only sampled on the GPU"
         }
     }
+
+    /// Layer `layer`'s pixel at `uv`, for a pixel where `uv` changes by `ddx` to the next across the
+    /// screen and by `ddy` down it, as `Texture::sample_grad`: in a loop or an `if` too.
+    pub fn sample_grad(&self, uv: Vec2, layer: i32, ddx: Vec2, ddy: Vec2) -> T {
+        @if GPU {
+            return T::of(wgsl::textureSampleArrayGrad(self, uv, layer, ddx, ddy))
+        } else {
+            @fail "a texture is only sampled on the GPU"
+        }
+    }
 }
 
 impl<T: Texel, S: Holds<T>> From<&TextureArray<T, S>> for Uniform {

@@ -52,6 +52,15 @@ extern "wgsl" {
         layer: i32
         lod: f32
     ) -> Vector<4, f32>
+    /// Layer `layer` of texture array `texture`'s colour at `uv`, smoothed for a pixel where `uv` changes by `ddx` to the next across the
+    /// screen and by `ddy` down it.
+    pub fn textureSampleArrayGrad<T, S>(
+        texture: &gpu::TextureArray<T, S>
+        uv: Vector<2, f32>
+        layer: i32
+        ddx: Vector<2, f32>
+        ddy: Vector<2, f32>
+    ) -> Vector<4, f32>
     /// Cube `texture`'s colour looking from its middle along `dir`, at its full size.
     pub fn textureSampleCube<T, S>(texture: &gpu::Cube<T, S>, dir: Vector<3, f32>) -> Vector<4, f32>
     /// Cube `texture`'s colour along `dir`, smoothed as `textureSampleSmooth`'s is.
