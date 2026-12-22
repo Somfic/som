@@ -122,6 +122,10 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     "ask it of the type parameter: ",
                     code(format!("{}: {}", found.held, LangTrait::Parallel.name()))
                 ]),
+                Why::RawPointer => d.with_hint(msg![
+                    "if they may, say so above the struct it's in: ",
+                    code(format!("@{}", LangTrait::Parallel.name()))
+                ]),
                 Why::Rc => d.with_hint(msg![
                     "an ",
                     code(LangStruct::Arc.name()),

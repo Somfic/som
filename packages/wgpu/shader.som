@@ -84,7 +84,7 @@ mod fn label(wgsl: cstr) -> WGPUStringView {
     WGPUStringView { data: text.at(start) as *u8 as cstr, length: end - start }
 }
 
-mod fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
+mod fn shader_module(device: WGPUDeviceImpl, wgsl: string) -> WGPUShaderModuleImpl {
     let source = WGPUShaderSourceWGSL {
         code: WGPUStringView { data: wgsl.c_str, length: wgsl.len }
         ..WGPUShaderSourceWGSL::INIT
@@ -97,10 +97,10 @@ mod fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
     // Without the checks som's own make needless (`KEPT_CHECKS`), where wgpu-native has it.
     @if !WEB {
         if wgpuDeviceCreateShaderModuleTrusted as * != null() {
-            return wgpuDeviceCreateShaderModuleTrusted(gpu.device, &d, KEPT_CHECKS)
+            return wgpuDeviceCreateShaderModuleTrusted(device, &d, KEPT_CHECKS)
         }
     }
-    wgpu_device_create_shader_module(gpu.device, &d)
+    wgpu_device_create_shader_module(device, &d)
 }
 
 /// Drawn over what's there by its alpha.
@@ -366,7 +366,7 @@ impl<U> Shader<U> {
     }
 
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
-        let module = shader_module(gpu, wgsl)
+        let module = shader_module(gpu.device, wgsl)
         let constants = self.version.constants(&self.picking, &self.picking)
         self.bindings = bindings(gpu, packing, false)
         let blend = OVER

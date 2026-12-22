@@ -1,0 +1,11 @@
+// expect: error NotParallel
+
+/// What a marked type points to has to be `Parallel` too, where its type says what that is.
+use som::mem
+
+@Parallel
+struct Pool<T> { at: *T }
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() { both(Pool<mem::Rc<i32>> { at: mem::null() }) }

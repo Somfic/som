@@ -528,7 +528,7 @@ use som::parallel
 let doubled = parallel::map(heights.len, i => heights[i] * 2.0)
 ```
 
-Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
+Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. A type whose own raw pointers other threads may use says so with `@Parallel` above it, as `@Copy` is written; what else is in it is still checked. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
 
 ### Beside the program
 

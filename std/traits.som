@@ -156,10 +156,17 @@ pub trait Share {
 /// is, and a closure if everything it captures is. An `Rc` isn't, as it counts its copies for one
 /// thread, nor is an `any`, which may hold one.
 ///
-/// A type with a raw pointer in it isn't either, unless it says so: `impl Parallel for Pool {}`.
+/// A type with a raw pointer in it isn't either, unless it says so: `@Parallel` above it.
 /// Nothing checks that, so it has to be true: what the pointer points to may only change through
-/// a `&mut` of the value, or in a way made for several threads.
+/// a `&mut` of the value, or in a way made for several threads. The rest of what's in it is checked
+/// as ever, and so is a `T` its pointer is to. `impl Parallel for Pool {}` vouches for all of it.
 pub trait Parallel {}
+
+pub attribute Parallel
+
+@for T in @attribute(Parallel) {
+    impl Parallel for T where T: @fields Parallel {}
+}
 
 /// What holds no reference, so may be kept for longer than the function it's made in runs. It isn't
 /// written: a type is it if nothing in it is a reference, and a closure if it captures nothing, as it

@@ -1,0 +1,10 @@
+// expect: error DeriveUnmet
+
+/// `@Parallel` doesn't vouch for what isn't a raw pointer of its own.
+
+use som::mem
+
+@Parallel
+struct Pool { at: *u8, shared: mem::Rc<i32> }
+
+fn main() {}

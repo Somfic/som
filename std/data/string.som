@@ -1,6 +1,9 @@
 use som::c
 use som::mem
 
+/// Its bytes change only while no other `string` shares them, and in a program with threads its
+/// owners are counted atomically.
+@Parallel
 pub struct string {
     view: *StringView
 }
@@ -204,11 +207,6 @@ impl string {
         .slice(from, to) else string::with_len(0)
     }
 }
-
-/// Its bytes change only while no other `string` shares them, and in a program with threads its
-/// owners are counted atomically.
-impl Parallel for string {}
-
 impl Share for string {
     fn share(&self) -> Self {
         .count.retain()

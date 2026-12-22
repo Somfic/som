@@ -63,7 +63,7 @@ Each point has its section in `docs/tour.md`.
 - `@parallel for x in &mut xs { *x = … }` (or `for x, i in`) runs on every core and is done when it ends; no
   `use` needed. `use som::parallel`: `parallel::map(count, i => …)` makes a list in order. Such a loop can't
   change anything but `x`, nor `break`, `return` or `fail`. What it reads and makes has to be `Parallel` (no `Rc`,
-  `any` or raw pointer; a type parameter says `T: Parallel`). Under about 30 µs of work it stays on one core by itself.
+  `any` or raw pointer; a type parameter says `T: Parallel`; `@Parallel` above a struct vouches for its own raw pointers). Under about 30 µs of work it stays on one core by itself.
 - `let mut job = @task build(id, ground)` does a call beside the program, and
   `@task fn load(…) -> Level` makes every call of `load` one, giving a `Job<Level>`. `job.poll()` gives what it made
   once, `none` until then; `job.wait()` waits; dropping it says it isn't wanted, so keep it. What it's given

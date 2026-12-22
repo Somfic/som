@@ -1689,6 +1689,8 @@ False errors (safe, but rejected):
 - [ ] `extern "c" { fn dlsym(…) }` in std: a call of it is "defined in module `extern::c`", and the fix offered, `extern::c::dlsym(…)`, doesn't parse ("expected an expression").
 - [ ] `use som::c` missing says so as "cannot find variable `c::NAME`" even where it's there and only the name isn't.
 - [x] A kernel's counts in `--profile` were nonsense (a function run once an item 2,343 times): its group's counters weren't cleared. And a shader that takes derivatives had none named, as the profiler stops reading at the first line that isn't a comment.
+- [ ] The importer of C headers skips a macro that names an enum's constant (`#define CLOCK_MONOTONIC _CLOCK_MONOTONIC`): `std/c/macos.som` has `CLOCK_MONOTONIC` and `CLOCK_REALTIME` written in by hand, which importing it again would lose.
+- [ ] A `Material`'s version is made beside the program; a `Shader`'s and a kernel's still hold up the frame that first needs it.
 - [ ] `--profile`'s hint for `@variant` only sees `bool` uniforms: not `u.mode == RAYS`, nor a choice read from an array by a layer that differs per pixel, which is what sand's ripples in every ground pixel were.
 - [ ] `@variant` goes by whole numbers and `bool`s: an `enum` with no fields, and a comparison (`u.count > 4`), could pick a version too.
 - [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).

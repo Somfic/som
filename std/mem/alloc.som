@@ -1,13 +1,12 @@
 /// Room for `capacity` `T`s. It doesn't know which slots hold a value: its owner does, and
 /// drops them before it goes, since dropping an `Alloc` only gives the memory back.
+///
+/// The memory is its own, and changes only through a `&mut` of it.
+@Parallel
 pub struct Alloc<T> {
     ptr: *T
     capacity: usize
 }
-
-/// The memory is its own, and changes only through a `&mut` of it.
-impl<T: Parallel> Parallel for Alloc<T> {}
-
 impl<T> Alloc<T> {
     pub prop capacity = .capacity
     pub prop is_empty = .capacity == 0

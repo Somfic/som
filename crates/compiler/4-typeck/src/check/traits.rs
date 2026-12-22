@@ -6,7 +6,7 @@ use super::Checker;
 use crate::Start;
 use crate::error::{ArgCount, TypeError};
 use crate::impls::{self, ImplInfo, find_impl};
-use crate::contents::{Captured, Search, Unfit, Why};
+use crate::contents::{vouched_for, Captured, Search, Unfit, Why};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
@@ -54,7 +54,10 @@ impl Checker<'_> {
                 continue;
             }
             let lacking = (derive.fields.iter())
-                .find(|&&t| !impls::field_has_trait(&self.impls, &self.u.table, t, field_ty));
+                .find(|&&t| match derive.trait_ == Some(t) && self.is_by_contents(t) {
+                    true => !vouched_for(&self.impls, &self.u.table, t, field_ty),
+                    false => !impls::field_has_trait(&self.impls, &self.u.table, t, field_ty),
+                });
             if let Some(&lacking) = lacking {
                 let trait_ = derive.trait_.map(|t| self.names.def(t).name.to_string());
                 self.errors.push(TypeError::DeriveUnmet {
@@ -86,6 +89,7 @@ impl Checker<'_> {
         // What `@fields` bounds look at: each struct's fields, and the language's traits.
         for (id, s) in self.own_structs() {
             if s.handle {
+                self.impls.handles.insert(self.names.strukt(id));
                 continue;
             }
             let module = self.names.def(self.names.strukt(id)).module;

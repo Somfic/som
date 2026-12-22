@@ -82,6 +82,8 @@ pub struct Impls {
     pub param_bounds: HashMap<DefId, Vec<DefId>>,
     /// The structs marked `copy`, which copy without an `impl Copy`.
     pub copy_structs: HashSet<DefId>,
+    /// The C structs only ever held by their address: a raw pointer, written as the struct.
+    pub handles: HashSet<DefId>,
     /// Each distinct type made like a number, `bool` or `char`, and that type: it has what
     /// that type has built in, `Add` to `Integer`, as its operators are its own.
     pub distinct_primitives: HashMap<DefId, Ty>,

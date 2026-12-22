@@ -1,0 +1,9 @@
+// expect: error DeriveUnmet
+
+/// The raw pointer of a struct inside a marked one is for that struct to vouch for.
+struct Inner { at: *u8 }
+
+@Parallel
+struct Outer { inner: Inner }
+
+fn main() {}

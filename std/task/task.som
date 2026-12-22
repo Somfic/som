@@ -13,15 +13,14 @@ extern {
 ///
 /// Dropping it says it isn't wanted any more: it's never started if it hadn't been, and else it's
 /// finished and what it makes is dropped.
+///
+/// What it's given and makes is `Parallel`, and only what has the job asks after it.
+@Parallel
 pub struct Job<T> {
     job: *
     made: *T
     taken: bool
 }
-
-/// What it's given and makes is `Parallel`, and only what has the job asks after it.
-impl<T: Parallel> Parallel for Job<T> {}
-
 struct Work<I, T> { given: I, work: fn(I) -> T, made: *T }
 
 fn start<I, T>(with: *) {

@@ -3,6 +3,7 @@
 
 use som::gpu
 use som::gpu::ray
+use som::task
 
 /// What a material made by `Material::depth` draws: depths alone, to a `DepthLayer` or an
 /// `ImageDepths`.
@@ -252,8 +253,43 @@ pub struct Items {
 fn items_of<T>() -> Items = Items { outputs: outputs_of<T>(), bytes: size_of<T>() }
 
 /// A version of a material (`@variant`), and its pipeline.
-@Copy
+@Copy @Parallel
 struct MadeVersion { version: Version, pipeline: WGPURenderPipelineImpl }
+
+/// How many frames after a material is loaded its general version is begun, for when another is wanted.
+@const SETTLED_FRAMES: u32 = 30
+
+/// One being made beside the program.
+struct Building { version: Version, job: task::Job<MadeVersion> }
+
+/// A texture a material draws to.
+@Copy
+struct DrawnTo { format: WGPUTextureFormat, written: bool }
+
+/// All a version of a material is made from, so that it can be made while the program goes on: wgpu's own may be used by any thread, and are kept until it's made.
+@Parallel
+struct Recipe {
+    device: WGPUDeviceImpl
+    layout: WGPUPipelineLayoutImpl
+    vertex: string
+    fragment: string
+    picking: Picking
+    version: Version
+    targets: Array<DrawnTo, MOST_TARGETS>
+    /// How what it draws to its first target meets what's there.
+    blend: WGPUBlendState?
+    depth_only: bool
+    has_depth: bool
+    writes_depth: bool
+    depth_compare: WGPUCompareFunction
+    bias: i32
+    slope_bias: f32
+    samples: u32
+    culled: bool
+}
+
+@task
+fn made_beside<A>(recipe: Recipe) -> MadeVersion = recipe.made<A>()
 
 /// A vertex shader and the fragment shader drawn with it, which takes what the vertex
 /// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
@@ -272,6 +308,11 @@ pub struct Material<A, U, K> {
     picking: Picking
     version: Version
     versions: List<MadeVersion>
+    /// Those still being made: until one is, the general one is drawn with, which gives the same picture.
+    building: List<Building>
+    /// The frame it was loaded in.
+    loaded_in: u32
+    said_too_many: bool
     /// Those to make along with its first draw (`build`).
     planned: List<Version>
     bindings: Bindings
@@ -321,6 +362,9 @@ impl<A, P> Material<A, (), P> {
             picking: Picking::none_at_all()
             version: Version::general_one()
             versions: List::empty()
+            building: List::empty()
+            loaded_in: 0
+            said_too_many: false
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -370,6 +414,9 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             picking: Picking::none_at_all()
             version: Version::general_one()
             versions: List::empty()
+            building: List::empty()
+            loaded_in: 0
+            said_too_many: false
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -411,6 +458,9 @@ impl<A, U, P> Material<A, U, P> {
             picking: Picking::none_at_all()
             version: Version::general_one()
             versions: List::empty()
+            building: List::empty()
+            loaded_in: 0
+            said_too_many: false
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -474,6 +524,9 @@ impl<A, U> Material<A, U, DepthOnly> {
             picking: Picking::none_at_all()
             version: Version::general_one()
             versions: List::empty()
+            building: List::empty()
+            loaded_in: 0
+            said_too_many: false
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -1234,20 +1287,29 @@ impl<A, U, K> Material<A, U, K> {
         gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
-    /// Makes the versions of it that `all` would be drawn with (`@variant`), so that none is made in the middle of things, which can take half a second: at once, or along with its first draw, as until then what it's drawn into isn't known.
+    /// Makes the versions of it that `all` would be drawn with (`@variant`), several at once, and waits for them, so that each is drawn with from the start: now, or along with its first draw, as until then what it's drawn into isn't known. One that isn't made first is made while the program goes on, drawn until then with one that has every way's code, which is slower.
     pub fn build(&mut self, gpu: &mut Gpu, all: &[U]) {
         for uniforms in all {
             let mut packing = Packing::new()
             let into = &mut packing as *
             gpu::each_uniform(uniforms, (i, name, value) => pack(into, value))
             self.read_shaders(gpu, uniforms)
-            let version = self.picking.version(&packing)
-            if self.loaded { self.turn_to(gpu, version) } else { self.planned.push(version) }
+            self.planned.push(self.picking.version(&packing))
         }
+        if self.loaded { self.make_planned(gpu) }
     }
 
-    /// How many versions of it have been made.
-    mod fn versions_made(&self) -> usize = self.versions.len
+    fn make_planned(&mut self, gpu: &mut Gpu) {
+        for version in &self.planned.copied() { self.begin(gpu, &version) }
+        for version in &self.planned.copied() { self.finish(&version) }
+        self.planned.clear()
+    }
+
+    /// How many versions of it have been made, but for the general one.
+    mod fn versions_made(&self) -> usize = self.versions.as_slice().count(made => !made.version.general)
+
+    /// How many are still being made, the general one too.
+    mod fn versions_building(&self) -> usize = self.building.len
 
     fn read_shaders(&mut self, gpu: &Gpu, uniforms: &U) {
         // Shaders written as closures: the pair it's first drawn with, each compiled taking
@@ -1269,24 +1331,37 @@ impl<A, U, K> Material<A, U, K> {
         self.read_shaders(gpu, uniforms)
         self.bindings = bindings(gpu, packing, false)
         self.loaded = true
-        self.make(gpu, self.picking.version(packing))
-        for version in &self.planned.copied() { self.turn_to(gpu, version) }
-        self.planned.clear()
+        self.loaded_in = gpu.frames
+        let first = self.picking.version(packing)
+        for version in &self.planned.copied() { self.begin(gpu, &version) }
+        if self.is_building(&first) { self.finish(&first) } else { self.keep(self.recipe(gpu, first).made<A>()) }
+        self.make_planned(gpu)
+        let _drawn = self.has(&first)
     }
 
-    /// Has it drawn with the version of it for the uniforms in `packing`, made the first time.
+    /// Has it drawn with the version of it for the uniforms in `packing`, or until that's made, the general one.
     fn pick(&mut self, gpu: &mut Gpu, packing: &Packing) {
         if self.picking.count == 0 { return }
-        self.turn_to(gpu, self.picking.version(packing))
-    }
-
-    fn turn_to(&mut self, gpu: &mut Gpu, wanted: Version) {
-        if self.version.is(&wanted) || self.has(&wanted) { return }
-        if self.versions.len < MOST_VERSIONS { return self.make(gpu, wanted) }
+        self.gather()
         let general = Version::general_one()
+        // Not along with all else a program loads at its start, which that would hold up.
+        if gpu.frames - self.loaded_in >= SETTLED_FRAMES { self.begin(gpu, &general) }
+        let wanted = self.picking.version(packing)
+        if self.version.is(&wanted) || self.has(&wanted) { return }
+        let mut next = wanted
+        if self.versions.len + self.building.len <= MOST_VERSIONS {
+            self.begin(gpu, &wanted)
+        } else if !self.is_building(&wanted) {
+            next = general
+            self.begin(gpu, &general)
+            if !self.said_too_many {
+                said_too_many(Share::share(if self.depth_only { &self.vertex } else { &self.fragment }))
+                self.said_too_many = true
+            }
+        }
         if self.has(&general) { return }
-        said_too_many(Share::share(if self.depth_only { &self.vertex } else { &self.fragment }))
-        self.make(gpu, general)
+        self.finish(&next)
+        let _drawn = self.has(&next)
     }
 
     /// Whether `version` has been made: it's then drawn with.
@@ -1301,12 +1376,91 @@ impl<A, U, K> Material<A, U, K> {
         false
     }
 
-    /// Makes the pipeline of `version`, and has it drawn with.
-    fn make(&mut self, gpu: &mut Gpu, version: Version) {
-        let vertex_module = shader_module(gpu, self.vertex)
-        let fragment_module = if self.depth_only { zeroed() } else { shader_module(gpu, self.fragment) }
-        let vertex_constants = version.constants(&Picking::of(Share::share(&self.vertex)), &self.picking)
-        let fragment_constants = version.constants(&Picking::of(Share::share(&self.fragment)), &self.picking)
+    fn is_building(&self, version: &Version) -> bool = self.building.as_slice().any(one => one.version.is(version))
+
+    /// Has `version` made beside the program, if it hasn't been and isn't.
+    fn begin(&mut self, gpu: &Gpu, version: &Version) {
+        if self.is_building(version) || self.versions.as_slice().any(made => made.version.is(version)) { return }
+        self.building.push(Building { version: *version, job: made_beside<A>(self.recipe(gpu, *version)) })
+    }
+
+    /// Waits for `version`, if it's still being made.
+    fn finish(&mut self, version: &Version) {
+        let at = self.building.as_slice().position(one => one.version.is(version)) else return
+        let one = self.building.swap_remove(at) else return
+        self.keep(one.job.wait())
+    }
+
+    /// Takes in those that are done.
+    fn gather(&mut self) {
+        let mut done: List<MadeVersion> = List::empty()
+        for one in &mut self.building {
+            let made = one.job.poll() else continue
+            done.push(made)
+        }
+        for made in &done {
+            self.keep(made)
+            self.building.retain(one => !one.version.is(&made.version))
+        }
+    }
+
+    fn keep(&mut self, made: MadeVersion) { self.versions.push(made) }
+
+    /// What `version` of it is made from.
+    fn recipe(&self, gpu: &Gpu, version: Version) -> Recipe {
+        let mut targets: Array<DrawnTo, MOST_TARGETS> = Array::empty()
+        let mut blend: WGPUBlendState? = none
+        // A target to each field drawn to an image, written as it is; else the screen, blended.
+        if self.to_image {
+            for output in self.outputs.as_slice() { targets.push(DrawnTo { format: output.format, written: true }) }
+            for output in self.unwritten.as_slice() { targets.push(DrawnTo { format: output.format, written: false }) }
+        } else if self.layered {
+            // Written as it is: what's drawn to a layer isn't blended with what was there, unless it adds or is laid over it.
+            targets.push(DrawnTo { format: self.layer_format, written: true })
+            blend = match self.blend {
+                Blend::Written => none
+                Blend::Added => ADD
+                Blend::Over => PREMULTIPLIED
+            }
+        } else {
+            targets.push(DrawnTo { format: gpu.format, written: true })
+            blend = OVER
+        }
+        wgpu_device_add_ref(gpu.device)
+        wgpu_pipeline_layout_add_ref(self.bindings.pipeline_layout)
+        Recipe {
+            device: gpu.device
+            layout: self.bindings.pipeline_layout
+            vertex: self.vertex
+            fragment: self.fragment
+            picking: self.picking
+            version
+            targets
+            blend
+            depth_only: self.depth_only
+            // No depth buffer for what's drawn to a layer.
+            has_depth: !self.layered || self.target_depth
+            writes_depth: !self.flat && !self.equal
+            depth_compare: if self.flat { WGPUCompareFunction::Always } else if self.equal {
+                WGPUCompareFunction::Equal
+            } else if self.reversed {
+                WGPUCompareFunction::Greater
+            } else { WGPUCompareFunction::Less }
+            bias: self.bias
+            slope_bias: self.slope_bias
+            samples: self.samples
+            culled: self.culled
+        }
+    }
+}
+
+impl Recipe {
+    /// Made, for corners that are `A`s: what takes long.
+    fn made<A>(self) -> MadeVersion {
+        let vertex_module = shader_module(self.device, self.vertex)
+        let fragment_module = if self.depth_only { zeroed() } else { shader_module(self.device, self.fragment) }
+        let vertex_constants = self.version.constants(&Picking::of(Share::share(&self.vertex)), &self.picking)
+        let fragment_constants = self.version.constants(&Picking::of(Share::share(&self.fragment)), &self.picking)
 
         let fields = attributes<A>()
         let layout = WGPUVertexBufferLayout {
@@ -1316,36 +1470,18 @@ impl<A, U, K> Material<A, U, K> {
             attributes: fields.as_ptr() as *
             ..WGPUVertexBufferLayout::INIT
         }
-        let blend = OVER
-        let add = ADD
-        let premultiplied = PREMULTIPLIED
-        // A target to each field drawn to an image, written as it is; else the screen, blended.
+        let blend = self.blend else OVER
+        let blended: * = if self.blend == none { null() } else { &blend as * }
         let mut targets: Array<WGPUColorTargetState, MOST_TARGETS> = Array::empty()
-        if self.to_image {
-            for output in self.outputs.as_slice() {
-                targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT })
-            }
-            for output in self.unwritten.as_slice() {
-                targets.push(
-                    WGPUColorTargetState {
-                        format: output.format
-                        write_mask: WGPUColorWriteMask::None
-                        ..WGPUColorTargetState::INIT
-                    }
-                )
-            }
-        } else if self.layered {
-            // Written as it is: what's drawn to a layer isn't blended with what was there, unless it adds or is laid over it.
-            let blended: * = match self.blend {
-                Blend::Written => null()
-                Blend::Added => &add as *
-                Blend::Over => &premultiplied as *
-            }
+        for to, i in self.targets.as_slice() {
             targets.push(
-                WGPUColorTargetState { format: self.layer_format, blend: blended, ..WGPUColorTargetState::INIT }
+                WGPUColorTargetState {
+                    format: to.format
+                    blend: if i == 0 { blended } else { null() }
+                    write_mask: if to.written { WGPUColorWriteMask::All } else { WGPUColorWriteMask::None }
+                    ..WGPUColorTargetState::INIT
+                }
             )
-        } else {
-            targets.push(WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT })
         }
         let fragment = WGPUFragmentState {
             module: fragment_module
@@ -1358,25 +1494,20 @@ impl<A, U, K> Material<A, U, K> {
         }
         let depth = WGPUDepthStencilState {
             format: WGPUTextureFormat::Depth32Float
-            depth_write_enabled: if self.flat || self.equal { WGPUOptionalBool::False } else { WGPUOptionalBool::True }
-            depth_compare: if self.flat { WGPUCompareFunction::Always } else if self.equal {
-                WGPUCompareFunction::Equal
-            } else if self.reversed {
-                WGPUCompareFunction::Greater
-            } else { WGPUCompareFunction::Less }
+            depth_write_enabled: if self.writes_depth { WGPUOptionalBool::True } else { WGPUOptionalBool::False }
+            depth_compare: self.depth_compare
             depth_bias: self.bias
             depth_bias_slope_scale: self.slope_bias
             ..WGPUDepthStencilState::INIT
         }
         let fragment_state: * = if self.depth_only { null() } else { &fragment as * }
-        // No depth buffer for what's drawn to a layer.
-        let depth_state: * = if self.layered && !self.target_depth { null() } else { &depth as * }
+        let depth_state: * = if self.has_depth { &depth as * } else { null() }
         let multisample = WGPUMultisampleState { count: self.samples, ..WGPUMultisampleState::INIT }
         let d = WGPURenderPipelineDescriptor {
             label: label(if self.depth_only { self.vertex.c_str } else {
                 self.fragment.c_str
             })
-            layout: self.bindings.pipeline_layout
+            layout: self.layout
             vertex: WGPUVertexState {
                 module: vertex_module
                 entry_point: view("vs_main")
@@ -1395,8 +1526,9 @@ impl<A, U, K> Material<A, U, K> {
             fragment: fragment_state
             ..WGPURenderPipelineDescriptor::INIT
         }
-        self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d)
-        self.version = version
-        self.versions.push(MadeVersion { version, pipeline: self.pipeline })
+        let pipeline = wgpu_device_create_render_pipeline(self.device, &d)
+        wgpu_pipeline_layout_release(self.layout)
+        wgpu_device_release(self.device)
+        MadeVersion { version: self.version, pipeline }
     }
 }

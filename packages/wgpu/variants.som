@@ -169,27 +169,92 @@ fn tinted(passed: f32, asked: &Asked) -> Color<Translucent> {
     rgba(0.0, 1.0, 0.0, 1.0)
 }
 
+/// A triangle over all of a picture.
+fn covering(gpu: &mut Gpu) -> Mesh<At> = gpu.mesh(
+    &[At { at: vec2(-1.0, -1.0) }, At { at: vec2(3.0, -1.0) }, At { at: vec2(-1.0, 3.0) }]
+    &[0, 1, 2]
+)
+
+/// How red a new picture is once `material` is drawn to it: a new one each, as a second draw at the same depth is hidden by the first.
+fn red_drawn(gpu: &mut Gpu, material: &mut Material<At, Asked, Color<Translucent>>, asked: Asked) -> f32 {
+    let mesh = covering(gpu)
+    let mut picture: gpu::Texture<Color<Translucent>, gpu::Byte> = gpu.blank(4, 4)
+    material.draw(gpu, &mut picture, &mesh, asked)
+    let mut seen: gpu::Buffer<f32> = gpu.buffer(1)
+    let shown = picture
+    gpu.fill(&mut seen, i => shown.sample_lod(vec2(0.5, 0.5), 0.0).r)
+    let mut made = [9.0f32]
+    gpu.read(&seen, &mut made)
+    made[0]
+}
+
 @test
 fn a_material_is_built_for_what_it_will_be_drawn_with() {
     let mut gpu = Gpu::headless()
-    let mesh = gpu.mesh(
-        &[At { at: vec2(-1.0, -1.0) }, At { at: vec2(3.0, -1.0) }, At { at: vec2(-1.0, 3.0) }]
-        &[0, 1, 2]
-    )
     let mut material: Material<At, Asked, Color<Translucent>> = Material::new(corner_at, tinted)
     let (one, other) = (Asked { doubled: false, kind: 0, added: 0.0 }, Asked { doubled: true, kind: 0, added: 0.0 })
     material.build(&mut gpu, &[other, one, other])
     assert(material.versions_made() == 0, "what it's drawn into isn't known")
     for (asked, red) in [(one, 0.0f32), (other, 1.0), (one, 0.0)] {
-        // One each, as a second draw at the same depth is hidden by the first.
-        let mut picture: gpu::Texture<Color<Translucent>, gpu::Byte> = gpu.blank(4, 4)
-        material.draw(&mut gpu, &mut picture, &mesh, asked)
+        let drawn = red_drawn(&mut gpu, &mut material, asked)
+        assert(drawn == red, "drawn {drawn} red, not {red}")
         assert(material.versions_made() == 2, "{material.versions_made()} versions")
-        let mut seen: gpu::Buffer<f32> = gpu.buffer(1)
-        let shown = picture
-        gpu.fill(&mut seen, i => shown.sample_lod(vec2(0.5, 0.5), 0.0).r)
-        let mut made = [9.0f32]
-        gpu.read(&seen, &mut made)
-        assert(made[0] == red, "drawn {made[0]} red, not {red}")
     }
+}
+
+@test
+fn a_material_is_drawn_right_while_its_version_is_made() {
+    let mut gpu = Gpu::headless()
+    let mut material: Material<At, Asked, Color<Translucent>> = Material::new(corner_at, tinted)
+    let (one, other) = (Asked { doubled: false, kind: 0, added: 0.0 }, Asked { doubled: true, kind: 0, added: 0.0 })
+    assert(red_drawn(&mut gpu, &mut material, one) == 0.0, "the first")
+    assert(material.versions_made() == 1 && material.versions_building() == 0, "{material.versions_made()} versions")
+    // The general one is made a while later, to be there when another is wanted.
+    gpu.frames += 100
+    assert(red_drawn(&mut gpu, &mut material, one) == 0.0, "the first again")
+    let mut drawn = 0
+    while drawn < 2 || material.versions_building() > 0 {
+        assert(
+            red_drawn(&mut gpu, &mut material, other) == 1.0
+            "the second, {material.versions_building()} still being made"
+        )
+        drawn += 1
+    }
+    assert(material.versions_made() == 2, "{material.versions_made()} versions")
+    assert(red_drawn(&mut gpu, &mut material, one) == 0.0, "and back")
+}
+
+@Copy
+struct Asks { a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool }
+
+fn corner_of(corner: At, asks: &Asks) -> gpu::Vertex<f32> = gpu::Vertex {
+    position: vec4(corner.at.x, corner.at.y, 0.5, 1.0)
+    passed: 0.0
+}
+
+fn summed(passed: f32, asks: &Asks) -> Color<Translucent> {
+    let mut sum = 0.0
+    @variant if asks.a { sum += 1.0 }
+    @variant if asks.b { sum += 2.0 }
+    @variant if asks.c { sum += 4.0 }
+    @variant if asks.d { sum += 8.0 }
+    @variant if asks.e { sum += 16.0 }
+    @variant if asks.f { sum += 32.0 }
+    @variant if asks.g { sum += 64.0 }
+    rgba(sum / 127.0, 0.0, 0.0, 1.0)
+}
+
+@test
+fn a_material_with_more_versions_than_are_made_is_drawn_with_the_general_one() {
+    let mut gpu = Gpu::headless()
+    let mesh = covering(&mut gpu)
+    let mut material: Material<At, Asks, Color<Translucent>> = Material::new(corner_of, summed)
+    for n in 0..MOST_VERSIONS + 8 {
+        let on = (bit: usize) => n >> bit & 1 == 1
+        let asks = Asks { a: on(0), b: on(1), c: on(2), d: on(3), e: on(4), f: on(5), g: on(6) }
+        let mut picture: gpu::Texture<Color<Translucent>, gpu::Byte> = gpu.blank(4, 4)
+        material.draw(&mut gpu, &mut picture, &mesh, asks)
+    }
+    let made = material.versions_made() + material.versions_building()
+    assert(made <= MOST_VERSIONS + 1, "{made} versions")
 }

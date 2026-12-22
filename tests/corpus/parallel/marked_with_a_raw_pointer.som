@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// `@Parallel` above a type vouches for its own raw pointers, C's handles among them.
+use som::mem
+
+extern struct Device
+
+@Parallel
+struct Pool<T> { at: *T, any: *, spare: *T?, text: string }
+
+@Parallel
+struct Recipe { device: Device, others: [Device; 2], pool: Pool<i32> }
+
+fn both<T: Parallel>(_x: &T) {}
+
+fn main() {
+    both(&Pool<i32> { at: mem::null(), any: null(), spare: none, text: "" })
+    let recipe: Recipe = mem::zeroed()
+    both(&recipe)
+}

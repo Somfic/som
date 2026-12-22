@@ -691,7 +691,7 @@ impl Gpu {
             ..WGPUPipelineLayoutDescriptor::INIT
         }
         let pipeline_layout = wgpu_device_create_pipeline_layout(self.device, &pipeline_layout_descriptor)
-        let module = shader_module(self, wgsl)
+        let module = shader_module(self.device, wgsl)
         let d = WGPUComputePipelineDescriptor {
             label: label(wgsl.c_str)
             layout: pipeline_layout

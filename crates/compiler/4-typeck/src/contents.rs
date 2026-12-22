@@ -144,6 +144,9 @@ impl<'a> Search<'a> {
                     });
                 }
                 let impls = self.impls;
+                if impls.handles.contains(&def) {
+                    return if self.owned() { None } else { stop(Why::RawPointer) };
+                }
                 if let Some((params, inner)) = impls.made_like.get(&def) {
                     let inner = self.given(*inner, params, &args);
                     return self.obstacle_within(inner, depth + 1);
@@ -151,10 +154,21 @@ impl<'a> Search<'a> {
                 let Some(fields) = impls.fields.get(&def) else {
                     return stop(Why::Unknown);
                 };
+                let vouched = self.vouched(&fields.attributes);
                 for (&field, name) in fields.types.iter().zip(&fields.names) {
                     let field = self.given(field, &fields.params, &args);
-                    let pointer =
-                        matches!(self.table.get(field), Ty::Ptr(_) | Ty::Pointer | Ty::CStr);
+                    if vouched {
+                        if let Some(mut found) = self.obstacle_besides_pointers(field, depth + 1) {
+                            found.path.insert(0, (def, name.clone()));
+                            return Some(found);
+                        }
+                        continue;
+                    }
+                    let pointer = match self.table.get(field) {
+                        Ty::Ptr(_) | Ty::Pointer | Ty::CStr => true,
+                        Ty::Struct(def, _) => impls.handles.contains(def),
+                        _ => false,
+                    };
                     if pointer && !self.owned() {
                         return stop(Why::RawPointer);
                     }
@@ -196,6 +210,27 @@ impl<'a> Search<'a> {
             Ty::Ptr(_) | Ty::Pointer | Ty::CStr => stop(Why::RawPointer),
             Ty::Any(..) => stop(Why::Any),
             Ty::Add(..) | Ty::Mul(..) | Ty::Call(..) | Ty::Var(_) => stop(Why::Unknown),
+        }
+    }
+
+    /// Whether a type with these `attributes` is marked with the trait's, `@Parallel`: what its own raw pointers point to
+    /// may be used so.
+    fn vouched(&self, attributes: &[DefId]) -> bool {
+        !attributes.is_empty()
+            && (self.impls.iter())
+                .any(|i| i.trait_ == Some(self.trait_) && i.attribute.is_some_and(|a| attributes.contains(&a)))
+    }
+
+    /// What's in the way in a field of a type that vouches for its raw pointers: what they point to has to have the trait
+    /// too, where its type is known.
+    fn obstacle_besides_pointers(&mut self, field: TypeId, depth: usize) -> Option<Obstacle> {
+        match self.table.get(field).clone() {
+            Ty::Pointer | Ty::CStr => None,
+            Ty::Struct(def, _) if self.impls.handles.contains(&def) => None,
+            Ty::Ptr(to) | Ty::Optional(to) | Ty::Array { element: to, .. } => {
+                self.obstacle_besides_pointers(to, depth + 1)
+            }
+            _ => self.obstacle_within(field, depth),
         }
     }
 
@@ -248,6 +283,13 @@ impl<'a> Search<'a> {
             Some(asked)
         })
     }
+}
+
+/// Whether a field of type `ty` keeps no type marked with `trait_`'s attribute from having it.
+pub(crate) fn vouched_for(impls: &Impls, table: &TypeTable, trait_: DefId, ty: TypeId) -> bool {
+    Search::new(impls, table, trait_, &|_| None, &|t| t)
+        .obstacle_besides_pointers(ty, 0)
+        .is_none()
 }
 
 /// Whether `ty` has `trait_`, one of those it has by what's in it, for a bound of an `impl`.

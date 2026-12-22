@@ -6,14 +6,12 @@ struct ArcBox<T> {
 }
 
 /// A value shared by its copies, on whichever threads they are, and dropped with the last one: an
-/// [`Rc`] that is `Parallel`, where `T` is. Its count is right on every core.
+/// [`Rc`] that is `Parallel`, where `T` is: nothing changes the value while it's shared, and its
+/// count is right on every core.
+@Parallel
 pub struct Arc<T> {
     ptr: *ArcBox<T>
 }
-
-/// Nothing changes the value while it's shared, and its owners are counted for every thread.
-impl<T: Parallel> Parallel for Arc<T> {}
-
 impl<T> Arc<T> {
     pub fn new(value: T) -> Self {
         let mut ptr = null<ArcBox<T>>()

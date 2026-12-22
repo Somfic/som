@@ -70,6 +70,9 @@ impl Rgba8 for Vector<3, f32> {
 
 /// A picture: `width` by `height` pixels, a row after the row above it, the top row first. Its
 /// memory is given back when it's dropped.
+///
+/// The pixels are its own, and nobody writes them through a `&`.
+@Parallel
 pub struct Image {
     pub width: i32
     pub height: i32
@@ -87,10 +90,6 @@ impl Drop for Image {
         }
     }
 }
-
-/// The pixels are its own, and nobody writes them through a `&`.
-impl Parallel for Image {}
-
 /// What a file says of its picture, without decoding it: `Image::info`.
 pub struct Info {
     pub width: i32
