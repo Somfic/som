@@ -15,7 +15,7 @@ fn elements_ref(elements: &Place) -> Place {
 }
 
 /// How many elements an array or slice has.
-enum Length {
+pub(super) enum Length {
     Fixed(u64),
     /// A slice's, read from it at run time: a `usize`.
     Held(Operand),
@@ -101,6 +101,38 @@ impl FnBuilder<'_, '_> {
                 self.element_method(method, ty, elements, len, args, span)
             }
         }
+    }
+
+    /// How many elements what `place`, of type `ty`, is or points to has: of an array or a slice.
+    pub(super) fn proven_length(&mut self, ty: TypeId, place: &Place) -> Option<Length> {
+        let types = &self.l.mir.types;
+        match *types.get(ty) {
+            Ty::Ref { to, .. } => match *types.get(to) {
+                Ty::Slice(_) | Ty::Str => Some(Length::Held(Operand::Copy(
+                    place.clone().project(Projection::Field(1)),
+                ))),
+                Ty::Array { len, .. } => Some(Length::Fixed(types.len(len))),
+                _ => None,
+            },
+            Ty::Array { len, .. } => Some(Length::Fixed(types.len(len))),
+            _ => None,
+        }
+    }
+
+    /// With `--check-proofs`: stops the program unless `index`, held in `position`, is inside
+    /// `len` elements, which the prover showed.
+    pub(super) fn assert_index(
+        &mut self,
+        index: Operand,
+        index_ty: TypeId,
+        len: &Length,
+        position: Local,
+        written: String,
+        span: Span,
+    ) {
+        let holds = self.in_bounds(index, index_ty, len, position, span.clone());
+        let what = format!("`{written}` is inside");
+        self.assert_proven(holds, what, span);
     }
 
     /// Where the elements are, and how many: fixed for an array, held by a slice.

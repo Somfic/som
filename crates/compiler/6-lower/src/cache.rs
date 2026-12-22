@@ -23,6 +23,9 @@ pub struct Saved {
     /// `--profile` takes `@if PROFILING`'s other branch: what's saved without it is of no
     /// use with it.
     profiling: bool,
+    /// `--check-proofs` lowers code that checks what the prover showed: what's saved with it
+    /// is of no use without it, and the other way round.
+    check_proofs: bool,
     /// The types its functions name, each in terms of those before it.
     types: Vec<Ty>,
     funcs: Vec<SavedFunc>,
@@ -101,9 +104,16 @@ pub(crate) struct Cache {
 }
 
 impl Cache {
-    pub(crate) fn new(saved: &[Arc<Saved>], profiling: bool, saving: bool) -> Cache {
+    pub(crate) fn new(
+        saved: &[Arc<Saved>],
+        profiling: bool,
+        check_proofs: bool,
+        saving: bool,
+    ) -> Cache {
         let saved: Vec<Arc<Saved>> = (saved.iter())
-            .filter(|s| s.profiling == profiling && !s.funcs.is_empty())
+            .filter(|s| {
+                s.profiling == profiling && s.check_proofs == check_proofs && !s.funcs.is_empty()
+            })
             .cloned()
             .collect();
         let mut index: HashMap<(Side, Id<Func>), Vec<(usize, usize)>> = HashMap::new();
@@ -300,6 +310,7 @@ impl Lowerer<'_> {
     pub(super) fn saved(&self) -> Saved {
         let mut out = Saved {
             profiling: self.ast.profiling,
+            check_proofs: self.ast.check_proofs,
             types: Vec::new(),
             funcs: Vec::new(),
         };

@@ -42,6 +42,7 @@ pub fn run_case(path: &str) {
     let header = Header::parse(&std::fs::read_to_string(&main).unwrap());
 
     // `SOM_NO_OPTIMIZE=1`: the program as lowering made it, which has to work too.
+    // `SOM_CHECK_PROOFS=1`: built with `--check-proofs`, so what the prover showed is checked as it runs.
     // `SOM_TARGET=web`: built for another system, and run there (the web's under node).
     let triple = std::env::var("SOM_TARGET").ok().map(|name| {
         Triple::named(&name).unwrap_or_else(|| panic!("SOM_TARGET: no system is called `{name}`"))
@@ -51,6 +52,7 @@ pub fn run_case(path: &str) {
         test: header.tests,
         toolchain: Toolchain {
             target: Target::new(triple, None),
+            check_proofs: std::env::var_os("SOM_CHECK_PROOFS").is_some(),
             ..Toolchain::default()
         },
         ..Default::default()

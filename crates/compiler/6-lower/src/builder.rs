@@ -84,6 +84,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let ret = self.ty(sig.ret);
         self.new_local(ret, None, false, span.clone());
         self.bind_params(this, sig.params.clone());
+        self.assert_requires(this);
 
         let body = func.body.expect("only functions with bodies are lowered");
         let unit = self.l.mir.types.unit;
@@ -102,6 +103,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             }
             if reaches_end {
                 b.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
+                b.assert_ensures(this, span.clone());
             }
         };
         // A block is a scope of its own; `fn three() = len_of([1, 2, 3])` is not, and the array

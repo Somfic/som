@@ -164,6 +164,9 @@ impl FnBuilder<'_, '_> {
             _ => Rvalue::Use(value),
         };
         self.assign(Place::local(RETURN), given, span.clone());
+        if let Some(func) = self.func {
+            self.assert_ensures(func, span.clone());
+        }
         self.end_scopes_from(0, span.clone());
         for arg in (1..=self.param_count()).rev() {
             self.end_local(Id::new(arg), span.clone());

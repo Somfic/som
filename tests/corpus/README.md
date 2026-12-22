@@ -22,6 +22,7 @@ cargo test -p som_corpus                     # run everything
 cargo test -p som_corpus -- borrow_check::   # one category
 cargo test -p som_corpus -- --ignored        # only the known failures
 SOM_NO_OPTIMIZE=1 cargo test -p som_corpus  # without the optimizer, which has to work too
+SOM_CHECK_PROOFS=1 cargo test -p som_corpus # with `--check-proofs`: what the prover showed is checked as it runs
 ```
 
 A `// run: tests` line builds the case as `som test` does: it runs its `@test` functions, not `main`.

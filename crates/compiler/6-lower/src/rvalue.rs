@@ -43,6 +43,9 @@ impl FnBuilder<'_, '_> {
             }
             Expr::Binary { op, lhs, rhs } => {
                 let (lhs, rhs) = (self.number(*lhs), self.number(*rhs));
+                if matches!(op, BinOp::Divide | BinOp::Modulo) && self.checking_proofs() {
+                    self.assert_divisor(expr, &rhs);
+                }
                 if op.overflow() == Some(Overflow::Stop) {
                     self.fail_on_overflow(expr, *op, &lhs, &rhs, None);
                 }
@@ -185,7 +188,12 @@ impl FnBuilder<'_, '_> {
         said: Option<(String, &str)>,
     ) {
         let ty = self.expr_ty(expr);
-        if self.l.gpu() || !matches!(self.l.mir.types.get(ty), Ty::Int(_)) || self.typed.fits(expr) {
+        // `--check-proofs` checks what the prover showed fits too.
+        let proven = self.typed.fits(expr);
+        if self.l.gpu()
+            || !matches!(self.l.mir.types.get(ty), Ty::Int(_))
+            || (proven && !self.l.proofs)
+        {
             return;
         }
         // Without the standard library there's nothing to say it with.
@@ -214,6 +222,10 @@ impl FnBuilder<'_, '_> {
             Some((before, after)) => format!("{before} `{name}`{after} went past what one holds"),
             None => format!("`{}` went past what {article} `{name}` holds", op.symbol()),
         };
+        let message = match proven {
+            true => format!("--check-proofs: the prover showed it fits, but {message}"),
+            false => message,
+        };
         let message = (self.l.names.lang_struct(LangStruct::String)).map(|string| {
             let string = self.l.mir.types.intern(Ty::Struct(string, Vec::new()));
             Operand::Const(Const {
@@ -223,6 +235,25 @@ impl FnBuilder<'_, '_> {
         });
         self.fail_with(Some(overflowed), message, span);
         self.current = fine;
+    }
+
+    /// With `--check-proofs`, before an integer `/` or `%` by `divisor`: stops if it's 0, which
+    /// the prover showed it isn't.
+    fn assert_divisor(&mut self, expr: Id<Expr>, divisor: &Operand) {
+        let ty = self.expr_ty(expr);
+        if !matches!(self.l.mir.types.get(ty), Ty::Int(_)) {
+            return;
+        }
+        let (span, bool) = (self.span(expr), self.l.mir.types.bool);
+        let zero = self.constant(ConstKind::Int(0), ty);
+        let compared = Rvalue::Binary {
+            op: BinOp::NotEquals,
+            lhs: divisor.clone(),
+            rhs: zero,
+        };
+        let holds = self.temp_copy(bool, compared, span.clone());
+        let what = format!("the divisor of `{}` isn't 0", self.span(expr).get_text());
+        self.assert_proven(holds, what, span);
     }
 
     fn is_signed_int(&mut self, expr: Id<Expr>) -> bool {
