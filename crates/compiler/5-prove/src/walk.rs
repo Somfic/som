@@ -116,8 +116,8 @@ impl Prover<'_> {
                 self.expr(*condition);
                 self.judging -= usize::from(guard);
                 let part = match otherwise {
-                    None => crate::conditions::Part::If,
-                    Some(_) => crate::conditions::Part::IfElse,
+                    None => crate::conditions::Part::If(id),
+                    Some(_) => crate::conditions::Part::IfElse(id),
                 };
                 if !guard {
                     self.judge(*condition, part);

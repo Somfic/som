@@ -913,3 +913,105 @@ fn a_use_that_alone_brings_a_module_in_is_not_unused() {
     ]);
     assert_eq!(kinds(&found, "UnusedImport"), Vec::<String>::new());
 }
+
+/// `source` with the fix of each condition that's always true applied.
+fn without_redundant_conditions(source: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    let mut edits: Vec<(usize, usize, String)> = (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::SettledCondition(s) if s.truth => w.to_diagnostic().fixes.into_iter().next(),
+            _ => None,
+        })
+        .flat_map(|fix| fix.edits)
+        .map(|(span, text)| (span.start_offset, span.start_offset + span.length, text))
+        .collect();
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = source.to_string();
+    for (from, to, text) in edits {
+        out.replace_range(from..to, &text);
+    }
+    out
+}
+
+#[test]
+fn a_redundant_condition_is_removed_with_what_it_guards_kept() {
+    let source = "\
+fn unwrapped(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    if b != 0 {
+        t += 1
+        t *= 2
+    }
+    t
+}
+
+fn with_else(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    if b != 0 {
+        t += 1
+    } else {
+        t -= 1
+    }
+    t
+}
+
+fn one_line(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    if b > 0 { t += 5 }
+    t
+}
+
+fn declares(n: i32) -> i32 {
+    let a = 0
+    let b = 1 - a
+    if b != 0 {
+        let a = 1 / b
+    }
+    n + a
+}
+
+fn main() -> i32 = unwrapped(1) + with_else(2) + one_line(3) + declares(4)
+";
+    let expected = "\
+fn unwrapped(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    t += 1
+    t *= 2
+    t
+}
+
+fn with_else(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    t += 1
+    t
+}
+
+fn one_line(n: i32) -> i32 {
+    let mut t = n
+    let b = 1
+    t += 5
+    t
+}
+
+fn declares(n: i32) -> i32 {
+    let a = 0
+    let b = 1 - a
+    {
+        let a = 1 / b
+    }
+    n + a
+}
+
+fn main() -> i32 = unwrapped(1) + with_else(2) + one_line(3) + declares(4)
+";
+    assert_eq!(without_redundant_conditions(source), expected);
+}
