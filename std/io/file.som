@@ -58,7 +58,7 @@ impl File<Read> {
         let chunk: *u8 = c::malloc(65536) as *u8
         let mut left = length
         while left > 0 {
-            let want = if left < 65536 { left } else { 65536 }
+            let want = left.min(65536)
             let n = c::fread(chunk as *, 1, want, .ptr) as usize
             for i in 0..n { bytes.push(chunk.take(i)) }
             left -= n

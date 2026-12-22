@@ -45,6 +45,12 @@ pub enum ShorterKind {
     PassedOn,
     /// `if x { x } else { y }` of an optional `x`: `x else y`.
     IfElse,
+    /// `if a > b { a } else { b }` of integers: `a.max(b)`, and `min` of the other order.
+    MinMax,
+    /// `if x < 0 { 0 } else if x > 9 { 9 } else { x }` of integers: `x.clamp(0, 9)`.
+    Clamp,
+    /// `if a > b { a - b } else { 0 }` of unsigned integers: `a -| b`.
+    SaturatingSubtract,
     /// `"{s}"` of a `string`: `s`.
     NeedlessInterpolation,
     /// `impl Copy for Point {}`: `@Copy` above `struct Point`.
@@ -110,7 +116,10 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Shorter> {
                 condition,
                 then,
                 otherwise,
-            } => found.extend(cx.if_else(id, *condition, *then, *otherwise)),
+            } => {
+                found.extend(cx.if_else(id, *condition, *then, *otherwise));
+                found.extend(cx.bounded(id, *condition, *then, *otherwise));
+            }
             Expr::Interpolated(parts) => found.extend(cx.interpolation(id, parts)),
             Expr::Block { stmts, value } => found.extend(cx.set_by_if(stmts, *value)),
             _ => {}
@@ -953,6 +962,251 @@ impl Cx<'_> {
             ],
             fix: Some((msg!["write ", code(short)], vec![(whole.clone(), written)])),
         })
+    }
+
+    /// `if a > b { a } else { b }`, `if x < 0 { 0 } else if x > 9 { 9 } else { x }` and
+    /// `if a > b { a - b } else { 0 }` of integers: `a.max(b)`, `x.clamp(0, 9)`, `a -| b`.
+    fn bounded(
+        &self,
+        id: Id<Expr>,
+        condition: Id<Expr>,
+        then: Id<Expr>,
+        otherwise: Id<Expr>,
+    ) -> Vec<Shorter> {
+        let whole = self.span(id);
+        if !starts_with_word(&whole.get_text(), "if") {
+            return Vec::new();
+        }
+        let Some(Ty::Int(int)) = self.ty(id) else {
+            return Vec::new();
+        };
+        // `fn max(self, other) = if self > other …` is what `max` is: it can't call itself.
+        if self.inside_function(whole, &["min", "max", "clamp"]) {
+            return Vec::new();
+        }
+        let (Some(then), Some(otherwise)) = (self.only_value(then), self.only_value(otherwise))
+        else {
+            return Vec::new();
+        };
+        let at = Span::from_range(
+            whole.start_offset..end(&self.outer(condition)),
+            whole.source.clone(),
+        );
+        let found = self
+            .min_max(id, condition, then, otherwise)
+            .or_else(|| self.clamp(id, condition, then, otherwise))
+            .or_else(|| match int.is_signed() {
+                true => None,
+                false => self.saturating_subtract(id, condition, then, otherwise),
+            });
+        found
+            .map(|(kind, written, label)| {
+                let short = match written.len() <= 50 && !written.contains('\n') {
+                    true => written.clone(),
+                    false => format!("{}…", &written[..written.find('(').unwrap_or(0) + 1]),
+                };
+                Shorter {
+                    kind,
+                    at,
+                    message: msg!["this ", code("if"), " can be written ", code(short.clone())],
+                    label,
+                    fix: Some((msg!["write ", code(short)], vec![(whole.clone(), written)])),
+                }
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// Whether `at` is in a function of the program's own called one of `names`, the innermost
+    /// one it's in.
+    fn inside_function(&self, at: &Span, names: &[&str]) -> bool {
+        let innermost = (self.ast.funcs.iter())
+            .filter(|&(f, _)| mine(self.ast, f))
+            .map(|(f, func)| (self.ast.funcs.span(f), func))
+            .filter(|(span, _)| {
+                span.source.identifier() == at.source.identifier()
+                    && span.start_offset <= at.start_offset
+                    && at.start_offset < end(span)
+            })
+            .min_by_key(|(span, _)| span.length);
+        innermost.is_some_and(|(_, func)| names.contains(&&*func.name.name))
+    }
+
+    /// `a < b` as its smaller and larger side: `(a, b)`, and `a > b` as `(b, a)`.
+    fn sides(&self, condition: Id<Expr>) -> Option<(Id<Expr>, Id<Expr>)> {
+        let Expr::Binary { op, lhs, rhs } = self.ast.exprs[condition] else {
+            return None;
+        };
+        match op {
+            BinOp::LessThan | BinOp::LessThanOrEqual => Some((lhs, rhs)),
+            BinOp::GreaterThan | BinOp::GreaterThanOrEqual => Some((rhs, lhs)),
+            _ => None,
+        }
+    }
+
+    /// Whether `expr` is worked out from numbers and variables alone: written twice, it's
+    /// worked out twice, and once says the same.
+    fn pure(&self, expr: Id<Expr>) -> bool {
+        match &self.ast.exprs[expr] {
+            Expr::Int(_) | Expr::Var(_) => true,
+            Expr::Field { object, .. } => self.pure(*object),
+            Expr::Cast { value, .. } => self.pure(*value),
+            Expr::Neg(inner) => self.pure(*inner),
+            Expr::Binary { lhs, rhs, .. } => self.pure(*lhs) && self.pure(*rhs),
+            _ => false,
+        }
+    }
+
+    /// `expr` written as the receiver of a method: in parentheses unless it binds as tightly.
+    fn receiver(&self, expr: Id<Expr>) -> String {
+        match self.is_postfix(expr) || matches!(self.ast.exprs[expr], Expr::Int(_)) {
+            true => self.text(expr),
+            false => format!("({})", self.text(expr)),
+        }
+    }
+
+    /// The number `expr` is written as, `-1` too.
+    fn number(&self, expr: Id<Expr>) -> Option<i128> {
+        match self.ast.exprs[expr] {
+            Expr::Int(n) => Some(n),
+            Expr::Neg(inner) => match self.ast.exprs[inner] {
+                Expr::Int(n) => Some(-n),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `if a > b { a } else { b }`: `a.max(b)`.
+    fn min_max(
+        &self,
+        _id: Id<Expr>,
+        condition: Id<Expr>,
+        then: Id<Expr>,
+        otherwise: Id<Expr>,
+    ) -> Option<(ShorterKind, String, Message)> {
+        let (small, big) = self.sides(condition)?;
+        if !self.pure(small) || !self.pure(big) {
+            return None;
+        }
+        let (a, b) = (self.text(then), self.text(otherwise));
+        let method = if a == self.text(small) && b == self.text(big) {
+            "min"
+        } else if a == self.text(big) && b == self.text(small) {
+            "max"
+        } else {
+            return None;
+        };
+        let label = match method {
+            "min" => msg![code("min"), " gives the smaller of the two"],
+            _ => msg![code("max"), " gives the larger of the two"],
+        };
+        Some((
+            ShorterKind::MinMax,
+            format!("{}.{method}({b})", self.receiver(then)),
+            label,
+        ))
+    }
+
+    /// `if x < lo { lo } else if x > hi { hi } else { x }` of two numbers written out, in
+    /// either order: `x.clamp(lo, hi)`.
+    fn clamp(
+        &self,
+        _id: Id<Expr>,
+        condition: Id<Expr>,
+        then: Id<Expr>,
+        otherwise: Id<Expr>,
+    ) -> Option<(ShorterKind, String, Message)> {
+        let Expr::Conditional {
+            condition: inner,
+            then: inner_then,
+            otherwise: inner_otherwise,
+        } = self.ast.exprs[otherwise]
+        else {
+            return None;
+        };
+        let (inner_then, x) = (
+            self.only_value(inner_then)?,
+            self.only_value(inner_otherwise)?,
+        );
+        if !self.pure(x) {
+            return None;
+        }
+        let (small1, big1) = self.sides(condition)?;
+        let (small2, big2) = self.sides(inner)?;
+        let x_text = self.text(x);
+        // The first limit is below `x` when `x` is its smaller side, and the second above it.
+        let (low, high) = if self.text(small1) == x_text
+            && self.text(then) == self.text(big1)
+            && self.text(big2) == x_text
+            && self.text(inner_then) == self.text(small2)
+        {
+            (self.number(then)?, self.number(inner_then)?)
+        } else if self.text(big1) == x_text
+            && self.text(then) == self.text(small1)
+            && self.text(small2) == x_text
+            && self.text(inner_then) == self.text(big2)
+        {
+            (self.number(inner_then)?, self.number(then)?)
+        } else {
+            return None;
+        };
+        // `clamp` of limits the wrong way round gives the upper, which this doesn't.
+        if low > high {
+            return None;
+        }
+        Some((
+            ShorterKind::Clamp,
+            format!("{}.clamp({low}, {high})", self.receiver(x)),
+            msg![code("clamp"), " keeps it from ", low.to_string(), " to ", high.to_string()],
+        ))
+    }
+
+    /// `if a > b { a - b } else { 0 }`, and `if a < b { 0 } else { a - b }`, of unsigned
+    /// numbers: `a -| b`.
+    fn saturating_subtract(
+        &self,
+        id: Id<Expr>,
+        condition: Id<Expr>,
+        then: Id<Expr>,
+        otherwise: Id<Expr>,
+    ) -> Option<(ShorterKind, String, Message)> {
+        let (small, big) = self.sides(condition)?;
+        let difference = match (self.number(then), self.number(otherwise)) {
+            (None, Some(0)) => then,
+            (Some(0), None) => otherwise,
+            _ => return None,
+        };
+        let Expr::Binary {
+            op: BinOp::Subtract,
+            lhs: a,
+            rhs: b,
+        } = self.ast.exprs[difference]
+        else {
+            return None;
+        };
+        // `a - b` is given where `a` isn't below `b`: where the condition holds if `a` is its
+        // larger side, and where it doesn't if `a` is its smaller.
+        let in_order = match difference == then {
+            true => self.text(a) == self.text(big) && self.text(b) == self.text(small),
+            false => self.text(a) == self.text(small) && self.text(b) == self.text(big),
+        };
+        if !in_order
+            || !self.pure(a)
+            || !self.pure(b)
+            || !self.room_for(id, Binds::Comparison)
+        {
+            return None;
+        }
+        let wrap = |e: Id<Expr>| match self.is_postfix(e) || matches!(self.ast.exprs[e], Expr::Int(_)) {
+            true => self.text(e),
+            false => format!("({})", self.text(e)),
+        };
+        Some((
+            ShorterKind::SaturatingSubtract,
+            format!("{} -| {}", wrap(a), wrap(b)),
+            msg![code("-|"), " stops at 0 instead of going below it"],
+        ))
     }
 
     /// The expression a branch is: `e` of `{ e }`, with nothing else in its braces.

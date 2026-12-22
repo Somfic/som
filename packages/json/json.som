@@ -329,7 +329,7 @@ fn is_digit(b: u8) -> bool = b >= 48 && b <= 57
 
 /// The error at `at`, with its line and column worked out from the start of the document.
 fn error(bytes: &[u8], at: usize, message: string) -> ParseError {
-    let end = if at < bytes.len { at } else { bytes.len }
+    let end = at.min(bytes.len)
     let mut line: usize = 1
     let mut column: usize = 1
     // A byte order mark isn't a character on the line.

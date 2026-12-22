@@ -520,3 +520,80 @@ fn main() -> i32 {
         ]
     );
 }
+
+#[test]
+fn min_and_max() {
+    // Not of floats (NaN), nor where a side does something when worked out, nor where the
+    // branches are the two sides in no order that `min` or `max` gives.
+    let source = "\
+fn pick(a: i32, b: i32, x: f32, y: f32) -> i32 {
+    let m = if a > b { a } else { b }
+    let n = if a < b { a } else { b }
+    let o = if a < b { b } else { a }
+    let p = if a >= b { b } else { a }
+    let q = if x > y { x } else { y }
+    let r = if a > b { a } else { b + 1 }
+    let s = if next(a) > b { next(a) } else { b }
+    m + n + o + p + r + s + q as i32
+}
+fn next(a: i32) -> i32 = a + 1
+fn main() -> i32 = pick(1, 2, 1.0, 2.0)
+";
+    let main = [("main.som", source)];
+    assert_eq!(
+        found(&main, "MinMax"),
+        [
+            "if a > b",
+            "if a < b",
+            "if a < b",
+            "if a >= b"
+        ]
+    );
+    let fixed = &fixed(&main, "MinMax")[0];
+    assert!(fixed.contains("let m = a.max(b)\n"), "{fixed}");
+    assert!(fixed.contains("let n = a.min(b)\n"), "{fixed}");
+    assert!(fixed.contains("let o = b.max(a)\n"), "{fixed}");
+    assert!(fixed.contains("let p = b.min(a)\n"), "{fixed}");
+}
+
+#[test]
+fn clamp() {
+    // Not of limits that aren't numbers written out, nor ones the wrong way round.
+    let source = "\
+fn keep(x: i32, lo: i32) -> i32 {
+    let a = if x < 0 { 0 } else if x > 9 { 9 } else { x }
+    let b = if x > 9 { 9 } else if x < 0 { 0 } else { x }
+    let c = if x < lo { lo } else if x > 9 { 9 } else { x }
+    let d = if x < 9 { 9 } else if x > 0 { 0 } else { x }
+    a + b + c + d
+}
+fn main() -> i32 = keep(5, 1)
+";
+    let main = [("main.som", source)];
+    assert_eq!(found(&main, "Clamp"), ["if x < 0", "if x > 9"]);
+    let fixed = &fixed(&main, "Clamp")[0];
+    assert_eq!(fixed.matches("x.clamp(0, 9)").count(), 2, "{fixed}");
+}
+
+#[test]
+fn saturating_subtract() {
+    // Not of signed numbers, which stop at their least number, not 0.
+    let source = "\
+fn rest(a: u32, b: u32, c: i32, d: i32) -> u32 {
+    let x = if a > b { a - b } else { 0 }
+    let y = if a < b { 0 } else { a - b }
+    let z = if c > d { c - d } else { 0 }
+    let w = if a > b { b - a } else { 0 }
+    x + y + z as u32 + w
+}
+fn main() -> i32 = rest(3, 1, 3, 1) as i32
+";
+    let main = [("main.som", source)];
+    assert_eq!(
+        found(&main, "SaturatingSubtract"),
+        ["if a > b", "if a < b"]
+    );
+    let fixed = &fixed(&main, "SaturatingSubtract")[0];
+    assert_eq!(fixed.matches("let x = a -| b\n").count(), 1, "{fixed}");
+    assert_eq!(fixed.matches("let y = a -| b\n").count(), 1, "{fixed}");
+}
