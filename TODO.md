@@ -1683,3 +1683,9 @@ False errors (safe, but rejected):
       should say `a` is dropped at the closing `}`, and suggest a block around `a`, or `drop(a)` before.
 - [ ] `packages/json/bench` doesn't build on macOS (`c::CLOCK_MONOTONIC`, which its header import hasn't got), and stops on `let mut best: u64 = 0 - 1`: that wants `u64::MAX`.
 - [ ] `task::run` in a `@const` is refused with a hint to name a library ("say which library it's in with `extern`"), which is no help: it could be done on the spot, as `par` is.
+
+### Found drawing a planet in tria (2026-12-22)
+
+- [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).
+- [ ] `x.powf(0.45)` and `x.powi(3)` give "`f64` has no method", with no word of `pow`, which does both: a hint for the two names Rust has.
+- [ ] A generic struct that holds textures can't be a uniform: `struct Tables<T> { left: T, round: T }` as a `Tables<Texture<…>>` is "the host can't give the GPU `tables`", while the same struct with its types written out can. `tria/packages/air/tables.som` has one struct for the GPU, another for the CPU and a trait over both instead.
