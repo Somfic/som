@@ -1624,7 +1624,7 @@ False errors (safe, but rejected):
 ### Found writing `--check-proofs` (2026-12-22)
 
 - [ ] **A `@contract result >= 1` doesn't survive an `as` cast**: with `@contract result >= 1 fn atleast(n: u32) -> u32`, `100 / (atleast(0) as i32)` says the divisor "might be 0", where `(100 / atleast(0)) as i32` is fine. A cast between integers of the same width keeps what's known of a value that fits; the prover could carry `result >= 1` of a `u32` through `as i32` (it fits, so the number is the same). Workaround: divide in the contract's own type and cast after.
-- [ ] **`--check-proofs` doesn't check a struct's `@contract` (its invariant), `@unchanged`/`@effect`, a `@contract kernel(i) => …`, or a `@require` of `each …`**: the prover relies on all of those, and nothing asserts them as the program runs. A `@contract` of a failable or optional function isn't checked either, as `result` is the whole `T!` or `T?` there.
+- [ ] **`--check-proofs` leaves some of what the prover relies on unchecked**: a struct's `@contract` is asserted for each parameter at a function's start and for `&mut self` and the result at a return (not in a property, and not at a return that gives a reference, which keeps `self` borrowed), but not where a struct is made or one of its fields written, not of a field of a parameter, and not an `each` one. `@unchanged`/`@effect`, a `@contract kernel(i) => …` and a `@require` of `each …` aren't asserted, and neither is a `@contract` of a failable or optional function, as `result` is the whole `T!` or `T?` there.
 
 ### Found writing the prover fuzzer (2026-12-22)
 

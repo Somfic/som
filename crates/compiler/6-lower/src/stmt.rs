@@ -166,6 +166,7 @@ impl FnBuilder<'_, '_> {
         self.assign(Place::local(RETURN), given, span.clone());
         if let Some(func) = self.func {
             self.assert_ensures(func, span.clone());
+            self.assert_invariants_out(func, span.clone());
         }
         self.end_scopes_from(0, span.clone());
         for arg in (1..=self.param_count()).rev() {

@@ -236,6 +236,143 @@ impl FnBuilder<'_, '_> {
             (self.l.ast.traits[t].methods.iter().copied()).find(|&m| self.l.ast.same_method(m, func))
         })
     }
+    /// With `--check-proofs`, where function `func` starts: stops the program unless the
+    /// `@contract`s of the struct each parameter is hold of it, which the prover assumed. Not
+    /// in a property, or in what a `@contract` is: those are what the conditions are read
+    /// through, so checking them there asks for itself.
+    pub(super) fn assert_invariants_in(&mut self, func: som_ast::Id<som_ast::Func>) {
+        if !self.checking_proofs() || self.closure.is_some() {
+            return;
+        }
+        let ast = self.l.ast;
+        let function = &ast.funcs[func];
+        if function.prop || function.name.name.starts_with(som_lang::Builtin::Contract.name()) {
+            return;
+        }
+        for def in self.l.names.params(func).to_vec() {
+            let Some(&local) = self.bindings.get(&def) else {
+                continue;
+            };
+            let ty = self.locals[local].ty;
+            let owner = format!("`{}` given to `{}`", self.l.names.def(def).name, function.name.name);
+            let span = function.name.span.clone();
+            self.assert_invariants(Place::local(local), ty, &owner, span);
+        }
+    }
+
+    /// With `--check-proofs`, where function `func` gives what's in `RETURN`: stops the program
+    /// unless `self` of a method changing it meets its struct's `@contract`s again, which the
+    /// prover checked, and unless what it gives does, which the prover assumed.
+    pub(super) fn assert_invariants_out(&mut self, func: som_ast::Id<som_ast::Func>, span: Span) {
+        if !self.checking_proofs() || self.closure.is_some() {
+            return;
+        }
+        let ast = self.l.ast;
+        let function = &ast.funcs[func];
+        if function.prop || function.name.name.starts_with(som_lang::Builtin::Contract.name()) {
+            return;
+        }
+        if let Some(&this) = self.l.names.params(func).first()
+            && let Some(&local) = self.bindings.get(&this)
+            && let ty = self.locals[local].ty
+            && matches!(self.l.mir.types.get(ty), Ty::Ref { mutable: true, .. })
+            && !self.holds_reference(self.locals[RETURN].ty, 0)
+        {
+            let owner = format!("`self` after `{}`", function.name.name);
+            self.assert_invariants(Place::local(local), ty, &owner, span.clone());
+        }
+        let ret = self.locals[RETURN].ty;
+        let owner = format!("what `{}` gives", function.name.name);
+        self.assert_invariants(Place::local(RETURN), ret, &owner, span);
+    }
+
+    /// Whether a `ty` holds a reference, which keeps what it refers to borrowed while it lives.
+    fn holds_reference(&mut self, ty: TypeId, depth: usize) -> bool {
+        if depth > 4 {
+            return false;
+        }
+        self.l.make_structs_in(ty);
+        match self.l.mir.types.get(ty).clone() {
+            Ty::Ref { .. } => true,
+            Ty::Optional(inner) => self.holds_reference(inner, depth + 1),
+            Ty::Array { element, .. } => self.holds_reference(element, depth + 1),
+            Ty::Struct(def, args) => {
+                // A struct not made can't be looked into: it may.
+                if !self.l.mir.has_struct(def, &args) {
+                    return true;
+                }
+                let is_enum = matches!(
+                    self.l.names.def(def).kind,
+                    DefKind::Struct(s) if self.l.ast.structs[s].is_enum()
+                );
+                if args.iter().any(|&a| self.holds_reference(a, depth + 1)) {
+                    return true;
+                }
+                let fields: Vec<TypeId> = if is_enum {
+                    Vec::new()
+                } else {
+                    (self.l.mir.struct_def(def, &args).fields.iter()).map(|(_, f)| *f).collect()
+                };
+                fields.into_iter().any(|field| self.holds_reference(field, depth + 1))
+            }
+            _ => false,
+        }
+    }
+
+    /// Stops the program unless each `@contract` of the struct at `place`, of type `ty` (or a
+    /// reference to one), holds of it, by calling the property each one is made into.
+    fn assert_invariants(&mut self, mut place: Place, mut ty: TypeId, owner: &str, span: Span) {
+        while let Ty::Ref { to, .. } = *self.l.mir.types.get(ty) {
+            place = place.project(Projection::Deref);
+            ty = to;
+        }
+        let Ty::Struct(def, args) = self.l.mir.types.get(ty).clone() else {
+            return;
+        };
+        let mut found = Vec::new();
+        loop {
+            let name = format!("{}{}", som_lang::Builtin::Contract.name(), found.len());
+            let Some(&prop) = self.l.names.props(def, &name).first() else {
+                break;
+            };
+            let DefKind::Func(invariant) = self.l.names.def(prop).kind else {
+                break;
+            };
+            found.push(invariant);
+        }
+        let ast = self.l.ast;
+        for invariant in found {
+            let Some(body) = ast.funcs[invariant].body else {
+                continue;
+            };
+            // A quantifier has nothing to run.
+            if !runs(ast, body) {
+                continue;
+            }
+            let id = self.l.instance(invariant, args.clone());
+            let reference = self.l.mir.types.intern(Ty::Ref {
+                mutable: false,
+                to: ty,
+            });
+            let lent = self.temp(reference, span.clone());
+            let borrow = Rvalue::Ref {
+                mutable: false,
+                place: place.clone(),
+            };
+            self.assign(Place::local(lent), borrow, span.clone());
+            let bool = self.l.mir.types.bool;
+            let call = Rvalue::Call {
+                func: id,
+                args: vec![Operand::Move(Place::local(lent))],
+            };
+            let holds = self.temp_copy(bool, call, span.clone());
+            let what = format!(
+                "{owner} meets `@contract {}`",
+                ast.exprs.span(body).get_text()
+            );
+            self.assert_proven(holds, what, span.clone());
+        }
+    }
 
     /// With `--check-proofs`, where function `func` gives what's in `RETURN`: stops the program
     /// unless each of its `@contract`s holds of it, which the prover showed. Not of what gives a

@@ -142,6 +142,7 @@ pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (M
 /// not only once someone uses it with a type that moves.
 pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.proofs = false;
     lowerer.run_generic();
     lowerer.mir
 }
