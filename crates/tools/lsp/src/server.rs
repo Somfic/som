@@ -175,6 +175,7 @@ impl SomLanguageServer {
             overlay,
             opened: Some(path),
             every_system: true,
+            knowledge: true,
             ..Default::default()
         };
         tokio::task::spawn_blocking(move || som_driver::analyze(&root, &options))
@@ -228,6 +229,7 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
         overlay: state.overlay().await,
         opened: (!opened.is_empty()).then(|| PathBuf::from(&opened)),
         every_system: true,
+        knowledge: true,
         ..Default::default()
     };
     let analyzed_text = options.overlay.clone();

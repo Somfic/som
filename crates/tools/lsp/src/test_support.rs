@@ -9,6 +9,12 @@ pub(crate) fn analyzed(source: &str) -> (tempfile::TempDir, String, Analysis) {
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.som");
     std::fs::write(&main, source).unwrap();
-    let a = som_driver::analyze(&main, &Default::default());
+    let a = som_driver::analyze(
+        &main,
+        &som_driver::Options {
+            knowledge: true,
+            ..Default::default()
+        },
+    );
     (dir, main.to_string_lossy().into_owned(), a)
 }

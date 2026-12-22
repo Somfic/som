@@ -30,6 +30,7 @@ pub(crate) struct Passes<'a> {
     on_error: OnError,
     pub errors: Vec<Error>,
     pub warnings: Vec<Warning>,
+    pub known: std::collections::HashMap<som_ast::Id<som_ast::Expr>, som_prove::knowledge::Knowledge>,
 }
 
 /// A program with its names resolved and its types checked.
@@ -51,6 +52,7 @@ impl<'a> Passes<'a> {
             on_error,
             errors: Vec::new(),
             warnings: Vec::new(),
+            known: Default::default(),
         }
     }
 
@@ -177,8 +179,15 @@ impl<'a> Passes<'a> {
         // Without the standard library precompiled, which of its `+`s fit is found now too.
         let precompiled_too = self.library.is_none();
         let proven = time("prove", || {
-            som_prove::prove_all(ast, names, typed, precompiled_too)
+            som_prove::prove_all_knowing(
+                ast,
+                names,
+                typed,
+                precompiled_too,
+                self.options.knowledge,
+            )
         });
+        self.known = proven.known;
         // What's known in a function with a branch for another system, or another constant,
         // is only what's known here: `n` set only in `@if WINDOWS { n = 5 }` is always `0`.
         let unseen = crate::unseen::Unseen::new(ast, typed);
