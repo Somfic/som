@@ -1,0 +1,12 @@
+// expect: error
+
+/// What a call can leave out is the trait's to say.
+trait Scale {
+    pub fn scale(&self, by: i32) -> i32
+}
+
+impl Scale for i32 {
+    fn scale(&self, by: i32 = 2) -> i32 = *self * by
+}
+
+fn main() -> i32 = 1.scale(2)

@@ -146,6 +146,8 @@ pub struct Trait {
     /// Generic over `Self` first, then the trait's generics, then its own. One with a body
     /// is what implementations get if they don't write it.
     pub methods: Vec<Id<Func>>,
+    /// The functions its methods' parameters' defaults are kept as.
+    pub defaults: Vec<Id<Func>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -272,6 +274,12 @@ pub struct Generic {
 }
 
 impl Func {
+    /// How many of its parameters a call has to give, `self` among them: those before the first
+    /// with a default.
+    pub fn required(&self) -> usize {
+        (self.params.iter().position(|p| p.default.is_some())).unwrap_or(self.params.len())
+    }
+
     /// Whether generic `i` is written in `<…>`: not one made for a parameter its types name.
     pub fn is_written_generic(&self, i: usize) -> bool {
         !self.from_params.iter().any(|&(g, _)| g == i)
@@ -335,6 +343,9 @@ pub struct Param {
     /// in.
     pub out: bool,
     pub mutable: bool,
+    /// `width: i32 = 800`: what it is when a call leaves it out, as a function nothing can name,
+    /// generic as the one it's a parameter of, its body the value, called for each such call.
+    pub default: Option<Id<Func>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

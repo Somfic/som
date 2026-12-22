@@ -141,6 +141,14 @@ fn a_variants_field_default_is_laid_out_as_a_structs() {
 }
 
 #[test]
+fn a_parameters_default_is_apart_from_its_type() {
+    check(
+        "fn open(title:string,width:i32=800)->i32=width\n",
+        "fn open(title: string, width: i32 = 800) -> i32 = width\n",
+    );
+}
+
+#[test]
 fn a_pointer_of_nothing_in_particular_is_apart_from_what_follows() {
     check(
         "fn f(x: &u8, w: &W) -> cstr { let at = w as *as *Waiting<T>; x as *as cstr }\n",

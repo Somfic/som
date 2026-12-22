@@ -284,7 +284,7 @@ impl Prover<'_> {
         let som_resolve::DefKind::Func(func) = self.names.def(self.names.expr(value)?).kind else {
             return None;
         };
-        let args = args.clone();
+        let args = self.with_defaults(func, 0, args);
         let given = args
             .iter()
             .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v))
@@ -416,7 +416,7 @@ impl Prover<'_> {
                 let som_resolve::DefKind::Func(func) = self.names.def(made).kind else {
                     return;
                 };
-                let args = args.clone();
+                let args = self.with_defaults(func, 0, args);
                 (
                     func,
                     args.iter()
@@ -428,7 +428,7 @@ impl Prover<'_> {
                 let Some(func) = self.method(value) else {
                     return;
                 };
-                let (receiver, args) = (*receiver, args.clone());
+                let (receiver, args) = (*receiver, self.with_defaults(func, 1, args));
                 let mut given = vec![self.value_of(receiver, &as_is).map(|(v, _)| v)];
                 given.extend(
                     args.iter()

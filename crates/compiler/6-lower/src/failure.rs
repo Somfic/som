@@ -224,17 +224,7 @@ impl FnBuilder<'_, '_> {
     /// For a method implementing a trait's: the trait's method, and the `Self` it's written
     /// with. The trait, or one it builds on, is the one that declares it.
     fn declared_in_trait(&self, func: som_ast::Id<som_ast::Func>) -> Option<som_ast::Id<som_ast::Func>> {
-        let block = self.l.names.impl_of(func)?;
-        let DefKind::Trait(t) = self.l.names.def(self.l.names.impls[block].trait_?).kind else {
-            return None;
-        };
-        let supers = (self.l.names.supers(t).iter()).filter_map(|&s| match self.l.names.def(s).kind {
-            DefKind::Trait(t) => Some(t),
-            _ => None,
-        });
-        std::iter::once(t).chain(supers).find_map(|t| {
-            (self.l.ast.traits[t].methods.iter().copied()).find(|&m| self.l.ast.same_method(m, func))
-        })
+        Some(self.l.names.trait_declaration(self.l.ast, func)?.1)
     }
     /// With `--check-proofs`, where function `func` starts: stops the program unless the
     /// `@contract`s of the struct each parameter is hold of it, which the prover assumed. Not

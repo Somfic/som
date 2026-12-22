@@ -324,7 +324,7 @@ impl<'a> Resolver<'a> {
             self.cx.block_types.push((&alias.name.name, def));
         }
         self.cx.type_params.clear();
-        t.methods.iter().for_each(|&m| self.resolve_func(m));
+        (t.methods.iter().chain(&t.defaults)).for_each(|&m| self.resolve_func(m));
         self.cx.block_types.clear();
     }
 

@@ -4,7 +4,7 @@ use som_resolve::{DefId, DefKind, ImplId};
 
 use super::Checker;
 use crate::Start;
-use crate::error::TypeError;
+use crate::error::{ArgCount, TypeError};
 use crate::impls::{self, ImplInfo, find_impl};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
@@ -1337,15 +1337,21 @@ impl Checker<'_> {
             .find(|&m| !self.ast.funcs[m].prop && &*self.ast.funcs[m].name.name == name)
     }
 
-    /// Trait `trait_`'s method `name` taking `count` parameters: of its overloads, the one
-    /// fitting a call.
-    fn trait_method_taking(&self, trait_: DefId, name: &str, count: usize) -> Option<Id<Func>> {
+    /// Trait `trait_`'s method `name` taking `count` parameters, or with `defaults`, taking more
+    /// with defaults for the rest: of its overloads, the one fitting a call.
+    fn trait_method_taking(
+        &self,
+        trait_: DefId,
+        name: &str,
+        count: usize,
+        defaults: bool,
+    ) -> Option<Id<Func>> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
             return None;
         };
         (self.ast.traits[t].methods.iter().copied()).find(|&m| {
             let f = &self.ast.funcs[m];
-            !f.prop && &*f.name.name == name && f.params.len() == count
+            !f.prop && &*f.name.name == name && self.count_fits(m, 0, count, defaults)
         })
     }
 
@@ -1424,8 +1430,11 @@ impl Checker<'_> {
         };
         // Of a trait's overloads, the one taking as many as are given, `self` among them.
         let given = args.len() + 1;
-        let func = (traits.iter())
-            .find_map(|&t| self.trait_method_taking(t, &method.name, given))
+        let func = [false, true]
+            .into_iter()
+            .find_map(|defaults| {
+                (traits.iter()).find_map(|&t| self.trait_method_taking(t, &method.name, given, defaults))
+            })
             .or_else(|| {
                 traits
                     .iter()
@@ -1451,9 +1460,9 @@ impl Checker<'_> {
                     self.mismatch(self_ty, receiver_ty, self.span(receiver), None);
                 }
                 self.check_args_from(call, &name, func, 1, rest, args);
-                if let Some(trait_) = traits.iter().copied().find(|&t| {
-                    self.trait_method_taking(t, &method.name, given) == Some(func)
-                        || self.trait_method(t, &method.name) == Some(func)
+                if let Some(trait_) = traits.iter().copied().find(|&t| match self.names.def(t).kind {
+                    DefKind::Trait(t) => self.ast.traits[t].methods.contains(&func),
+                    _ => false,
                 }) {
                     self.settle_trait_args(trait_, base, &type_args);
                 }
@@ -1461,8 +1470,7 @@ impl Checker<'_> {
             None => {
                 self.errors.push(TypeError::WrongArgCount {
                     name,
-                    expected: 0,
-                    at_least: false,
+                    takes: ArgCount::exactly(0),
                     found: args.len() + 1,
                     span: self.span(call),
                 });

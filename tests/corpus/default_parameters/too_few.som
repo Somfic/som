@@ -1,0 +1,6 @@
+// expect: error WrongArgCount
+
+/// Those without a default still have to be given.
+fn open(title: string, width: i32 = 800) -> i32 = width
+
+fn main() -> i32 = open()

@@ -72,7 +72,10 @@ pub fn items_in_file<'a>(ast: &'a Ast, file: &str) -> Vec<&'a Item> {
         .iter()
         .flat_map(|m| &m.items)
         .filter(|item| match item {
-            Item::Func(id) => in_file(ast.funcs.span(*id)),
+            // A parameter's default isn't an item of its own to whoever reads the file.
+            Item::Func(id) => {
+                in_file(ast.funcs.span(*id)) && !som_lang::is_default_name(&ast.funcs[*id].name.name)
+            }
             Item::Struct(id) => in_file(ast.structs.span(*id)),
             Item::Extern(block) => block
                 .funcs

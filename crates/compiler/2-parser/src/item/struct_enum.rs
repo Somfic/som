@@ -122,6 +122,7 @@ impl Parser<'_> {
                 ty: Some(this),
                 out: false,
                 mutable: false,
+                default: None,
             };
             let mut func = super::signature(None, som_ast::Visibility::Private, ident);
             func.generics = generics.clone();
@@ -511,6 +512,7 @@ impl Parser<'_> {
                         ty: Some(field.ty),
                         out: false,
                         mutable: false,
+                        default: None,
                     })
                     .collect();
                 func.returns = Some(bool);

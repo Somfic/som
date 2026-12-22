@@ -203,9 +203,11 @@ pub(crate) fn params_with(a: &Analysis, f: Id<Func>, subst: &[(DefId, TypeId)]) 
 /// underneath.
 fn param_text(a: &Analysis, p: &som_ast::Param, t: TypeId, subst: &[(DefId, TypeId)]) -> String {
     let shown = |t| a.typed.table.display_with(t, &a.names, subst);
+    let default = (p.default.and_then(|d| a.ast.default_text(d)))
+        .map_or(String::new(), |text| format!(" = {text}"));
     match (p.out, a.typed.ty(t)) {
         (true, Ty::Ref { to, .. }) => format!("out {}: {}", p.name, shown(*to)),
-        _ => format!("{}: {}", p.name, shown(t)),
+        _ => format!("{}: {}{default}", p.name, shown(t)),
     }
 }
 
@@ -496,7 +498,5 @@ pub(crate) fn pointer_method_doc(method: PointerMethod, element: &str) -> Method
 
 /// `""` of `about: string = ""`: a field's default, as written, on one line.
 pub(crate) fn default_text(a: &Analysis, field: &som_ast::Field) -> Option<String> {
-    let body = a.ast.funcs[field.default?].body?;
-    let text = a.ast.exprs.span(body).get_text();
-    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    a.ast.default_text(field.default?)
 }

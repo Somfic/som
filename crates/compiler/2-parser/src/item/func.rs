@@ -8,6 +8,14 @@ use super::signature;
 use crate::Parser;
 use crate::ty::primitive;
 
+/// `= value` after a parameter's type: the value, and the type read again, as the type its
+/// function gives, whose generics are its own.
+pub(crate) struct ParamDefault {
+    param: usize,
+    value: Id<Expr>,
+    ty: Id<TypeExpr>,
+}
+
 impl Parser<'_> {
     /// `fn name<T>(params) -> Ret { body }` or `fn name<T>(params) -> Ret = value;`, or in an
     /// impl block, `prop name: Ret { body }` or `prop name: Ret = value;`.
@@ -36,8 +44,9 @@ impl Parser<'_> {
             self.expect_fn("a function declaration")?;
         }
         let name = self.parse_ident("a function name")?;
+        let generics_at = self.pos;
         let mut generics = self.parse_generics(false)?;
-        let (params, variadic) = match prop {
+        let (mut params, variadic) = match prop {
             true => (self.prop_params(&name)?, false),
             false => self.parse_params(false)?,
         };
@@ -48,6 +57,7 @@ impl Parser<'_> {
             }
             None => self.parse_returns(prop, &name)?,
         };
+        let defaults = std::mem::take(&mut self.param_defaults);
         let from_params = self.values_from_params(&mut generics, &params, returns);
         let body = self.parse_body(if prop { "property" } else { "function" })?;
         if returns.is_some() {
@@ -55,6 +65,8 @@ impl Parser<'_> {
         }
         let body = Some(body);
         let span = self.span_from(&start);
+        self.default_funcs =
+            self.param_default_funcs(defaults, &name, generics_at, &from_params, &mut params);
         let func = Func {
             generics,
             params,
@@ -73,6 +85,81 @@ impl Parser<'_> {
             ..signature(doc, visibility, name)
         };
         Some(self.ast.funcs.alloc(func, span))
+    }
+
+    /// `width: i32 = 800` of `open`: each default as a function of its own, which nothing can
+    /// name, with `open`'s generics, written from `generics_at`, returning the parameter's type.
+    /// The parameter knows it.
+    pub(super) fn param_default_funcs(
+        &mut self,
+        defaults: Vec<ParamDefault>,
+        func: &Ident,
+        generics_at: usize,
+        from_params: &[(usize, usize)],
+        params: &mut [Param],
+    ) -> Vec<Id<Func>> {
+        let mut made = Vec::new();
+        for default in defaults {
+            let param = params[default.param].name.clone();
+            // `fn embed(path: string = "a") -> [u8; @file_size(path)]`.
+            if from_params.iter().any(|&(_, p)| p == default.param) {
+                self.error_at(
+                    param.span.clone(),
+                    msg![code(param.name.to_string()), " can't have a default"],
+                    "the function's types name it, so each call has to give it",
+                );
+                continue;
+            }
+            let Some(mut generics) = self.again(generics_at, |p| p.parse_generics(false)) else {
+                continue;
+            };
+            for &(_, from) in from_params {
+                let (Some(ty), name) = (params[from].ty, params[from].name.clone()) else {
+                    continue;
+                };
+                generics.push(self.value_generic(name, ty));
+            }
+            let name = Ident {
+                name: som_lang::default_name(&format!("{}.{}", func.name, param.name)).into(),
+                span: param.span,
+            };
+            let span = self.ast.exprs.span(default.value).clone();
+            let func = Func {
+                generics,
+                returns: Some(default.ty),
+                body: Some(default.value),
+                when: self.when.conditions.clone(),
+                ..signature(None, som_ast::Visibility::Private, name)
+            };
+            let id = self.ast.funcs.alloc(func, span);
+            params[default.param].default = Some(id);
+            made.push(id);
+        }
+        made
+    }
+
+    /// What `read` reads at token `at`, read again: a copy whose types are its own.
+    fn again<T>(&mut self, at: usize, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let end = std::mem::replace(&mut self.pos, at);
+        self.skip_trivia();
+        let errors = self.errors.len();
+        let read = read(self);
+        self.errors.truncate(errors);
+        self.pos = end;
+        read
+    }
+
+    /// Value parameter `name`, of its own copy of type `ty`, as each place a type is written has.
+    fn value_generic(&mut self, name: Ident, ty: Id<TypeExpr>) -> Generic {
+        let copy = self.ast.types[ty].clone();
+        let span = self.ast.types.span(ty).clone();
+        Generic {
+            name,
+            ty: Some(self.ast.types.alloc(copy, span)),
+            bounds: Vec::new(),
+            signature: None,
+            default: None,
+        }
     }
 
     /// `fn embed(path: string) -> [u8; @file_size(path)]`: each parameter its types name
@@ -98,17 +185,8 @@ impl Parser<'_> {
             {
                 continue;
             }
-            // A type of its own, as each place a type is written has.
-            let copy = self.ast.types[ty].clone();
-            let span = self.ast.types.span(ty).clone();
             from.push((generics.len(), i));
-            generics.push(Generic {
-                name: param.name.clone(),
-                ty: Some(self.ast.types.alloc(copy, span)),
-                bounds: Vec::new(),
-                signature: None,
-                default: None,
-            });
+            generics.push(self.value_generic(param.name.clone(), ty));
         }
         from
     }
@@ -296,6 +374,7 @@ impl Parser<'_> {
             ty: Some(ty),
             out: false,
             mutable: false,
+            default: None,
         }])
     }
 
@@ -498,7 +577,8 @@ impl Parser<'_> {
 
     fn parse_params_in(&mut self, is_extern: bool) -> Option<(Vec<Param>, bool)> {
         self.expect(TokenKind::OpenParen, "a list of function parameters")?;
-        let mut params = Vec::new();
+        let mut params: Vec<Param> = Vec::new();
+        let mut defaults: Vec<ParamDefault> = Vec::new();
         let mut variadic = false;
         while !self.at(TokenKind::CloseParen) && !self.at_eof() {
             if self.at(TokenKind::Ellipsis) {
@@ -507,7 +587,20 @@ impl Parser<'_> {
             }
             params.push(match self.type_first_param() {
                 true => self.parse_type_first_param()?,
-                false => self.parse_param(is_extern)?,
+                false => {
+                    let (param, ty_at) = self.parse_param(is_extern)?;
+                    let default = self.parse_param_default(&param, params.len(), ty_at, is_extern)?;
+                    if default.is_none() && !defaults.is_empty() {
+                        // `f(a = 1, b)`: which one does `f(2)` give?
+                        self.error_at(
+                            param.name.span.clone(),
+                            "a parameter without a default can't come after one with a default",
+                            "give it a default, or move it before those that have one",
+                        );
+                    }
+                    defaults.extend(default);
+                    param
+                }
             });
             if !self.list_continues(TokenKind::CloseParen) {
                 break;
@@ -517,7 +610,38 @@ impl Parser<'_> {
             TokenKind::CloseParen,
             "a closing parenthesis after function parameters",
         )?;
+        self.param_defaults = defaults;
         Some((params, variadic))
+    }
+
+    /// `= 800` after `param`, the `index`th One that can't have a default is
+    /// reported, and read as having none.
+    fn parse_param_default(
+        &mut self,
+        param: &Param,
+        index: usize,
+        ty_at: usize,
+        is_extern: bool,
+    ) -> Option<Option<ParamDefault>> {
+        let at = self.current_span();
+        if !self.eat(TokenKind::Equals) {
+            return Some(None);
+        }
+        let value = self.parse_expr()?;
+        let name = &param.name.name;
+        let wrong = match param.ty {
+            _ if &**name == som_lang::SELF_VALUE => msg!["it's what the method is called on"],
+            _ if param.out => msg!["it's a variable of the caller's, for the function to fill in"],
+            _ if is_extern => msg!["an extern function is called as C declares it"],
+            None => msg!["write its type: ", code(format!("{name}: … = …"))],
+            Some(_) => {
+                // The function's own copy of the type: its generics are its own.
+                let ty = self.again(ty_at, |p| p.parse_type())?;
+                return Some(Some(ParamDefault { param: index, value, ty }));
+            }
+        };
+        self.error_at(at, msg![code(name), " can't have a default"], wrong);
+        Some(None)
     }
 
     /// `...`, at it: whether the function takes extra arguments.
@@ -576,10 +700,12 @@ impl Parser<'_> {
             ty: Some(ty),
             out: false,
             mutable: false,
+            default: None,
         })
     }
 
-    fn parse_param(&mut self, is_extern: bool) -> Option<Param> {
+    /// The parameter, and the token its type starts at, where it's written after a `:`.
+    fn parse_param(&mut self, is_extern: bool) -> Option<(Param, usize)> {
         // `&self` and `&mut self`: short for `self: &Self` and `self: &mut Self`.
         let reference = (self.at(TokenKind::Ampersand)
             && (self.self_ahead(1) || self.peek_nth(1) == TokenKind::Mut && self.self_ahead(2)))
@@ -603,6 +729,7 @@ impl Parser<'_> {
             };
             self.error_self_outside_method(span);
         }
+        let ty_at = self.pos + 1;
         let ty = if let Some((mutable, start)) = reference {
             Some(self.self_type(Some(mutable), self.span_from(&start)))
         } else if is_extern {
@@ -616,12 +743,14 @@ impl Parser<'_> {
         } else {
             None
         };
-        Some(Param {
+        let param = Param {
             name,
             ty,
             out,
             mutable,
-        })
+            default: None,
+        };
+        Some((param, ty_at))
     }
 
     fn error_self_outside_method(&mut self, span: Span) {

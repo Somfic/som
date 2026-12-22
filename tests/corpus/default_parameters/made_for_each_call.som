@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// A default is worked out again for each call: two calls don't share one list.
+fn with_one(items: List<i32> = List::empty()) -> List<i32> {
+    let mut all = items
+    all.push(1)
+    all
+}
+
+fn main() -> i32 {
+    let mut a = with_one()
+    a.push(2)
+    let b = with_one()
+    if a.len != 2 || b.len != 1 { return 1 }
+    0
+}

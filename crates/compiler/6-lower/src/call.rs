@@ -3,7 +3,7 @@ use som_mir::*;
 use som_resolve::DefKind;
 use som_typeck::Receiver;
 
-use super::FnBuilder;
+use super::{FnBuilder, Subst};
 
 /// The standard library's `Rc` method lending what it shares.
 const RC_GET: &str = "get";
@@ -17,18 +17,75 @@ impl FnBuilder<'_, '_> {
         args: &[Id<Expr>],
     ) -> Rvalue {
         let type_args = self.type_args(expr);
+        let given = args.len() + usize::from(receiver.is_some());
+        let defaults = self.param_defaults(func, given, &type_args);
         let func = self.l.instance(func, type_args);
         let receiver = receiver.map(|r| self.receiver(r));
         let args: Vec<(Operand, TypeId, Span)> = receiver
             .into_iter()
             .chain(args.iter().map(|&a| self.argument(a)))
             .collect();
+        let defaults: Vec<Operand> = (defaults.into_iter())
+            .map(|func| {
+                let ty = self.l.mir.funcs[func].ret;
+                self.temp_read(ty, Rvalue::Call { func, args: Vec::new() }, self.span(expr))
+            })
+            .collect();
         // Every argument is evaluated before any is reborrowed, so `x.f(x.g())` works.
         let args = args
             .into_iter()
             .map(|(arg, ty, span)| self.reborrow(arg, ty, span))
+            .chain(defaults)
             .collect();
         Rvalue::Call { func, args }
+    }
+
+    /// `width: i32 = 800`: the functions giving the parameters of `func` past the `given` a call
+    /// with `type_args` gives.
+    fn param_defaults(&mut self, func: Id<Func>, given: usize, type_args: &[TypeId]) -> Vec<FuncId> {
+        let (names, ast) = (self.l.names, self.l.ast);
+        let count = ast.funcs[func].params.len();
+        if given >= count {
+            return Vec::new();
+        }
+        // A trait's are generic over `Self`, the trait's parameters and the method's own.
+        let type_args = match names.trait_declaration(ast, func) {
+            Some((t, _)) => self.trait_type_args(func, names.trait_def(t), type_args),
+            None => type_args.to_vec(),
+        };
+        (given..count)
+            .map(|index| {
+                let default = names.param_default(ast, func, index);
+                self.l.instance(default.expect("checked: no missing arguments"), type_args.clone())
+            })
+            .collect()
+    }
+
+    /// For `func` in an implementation of `trait_`, or of one building on it, with `type_args`:
+    /// the type arguments the trait's own method has there.
+    fn trait_type_args(
+        &mut self,
+        func: Id<Func>,
+        trait_: som_resolve::DefId,
+        type_args: &[TypeId],
+    ) -> Vec<TypeId> {
+        let typed = self.l.typed;
+        let block = &typed.impls[self.l.names.impl_of(func).expect("in an implementation")];
+        let (of_block, own) = type_args.split_at(block.params.len());
+        // A trait it builds on is named without arguments.
+        let trait_args = match block.trait_ == Some(trait_) {
+            true => &block.trait_args[..],
+            false => &[],
+        };
+        let subst = Subst::new(&block.params, of_block, &typed.impls);
+        let target = block.target.expect("checked: it's for a type");
+        std::iter::once(target)
+            .chain(trait_args.iter().copied())
+            .map(|ty| subst.apply_kept(&mut self.l.mir.types, ty))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .chain(own.iter().copied())
+            .collect()
     }
 
     /// `callee(args)`, of what's at place `callee`: a call of the function its type names, if

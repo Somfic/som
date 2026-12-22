@@ -1,0 +1,7 @@
+// expect: error Unproven
+
+/// The default doesn't meet the `@require`, so it can't be left out.
+@require at < 4
+fn below(at: usize = 4) -> usize = at
+
+fn main() -> i32 = below() as i32

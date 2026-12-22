@@ -105,6 +105,8 @@ println("{world} {ls} {trimmed}")   // world 2 padded
 
 A function's `->` says what it gives, and its block gives back its last expression, so short functions need no `return`. Without a `->`, a block gives nothing, whatever its last line is. A function whose body is one expression writes it after `=`, and there the `->` can be left out: what it gives is the expression's type.
 
+A parameter can have a default, `= value` after its type, and a call can leave it out. Only the last parameters can, as arguments go by their order. The value is worked out again for each call that leaves it out, and can't name the other parameters. A trait's method has its defaults in the trait, not in an `impl`. Of functions sharing a name, one that takes just the arguments given goes before one with defaults for the rest, and two a call couldn't tell apart are an error where they're written.
+
 ```som
 use som::io
 
@@ -128,6 +130,9 @@ fn greet(name: string) {
 fn describe(x: i32) -> string = "a number"
 fn describe(x: bool) -> string = "a yes or no"
 
+/// `greeting` can be left out.
+fn welcome(name: string, greeting: string = "Welcome") -> string = "{greeting}, {name}"
+
 /// A `mut` parameter is a copy to change.
 fn countdown(mut n: i32) -> i32 {
     while n > 0 { n -= 1 }
@@ -138,6 +143,8 @@ greet("som")
 println("{add(2, 3)} {square(4)} {double(4)} {countdown(5)}")   // 5 16 8 0
 println(describe(1))
 println(describe(true))
+println(welcome("som"))              // Welcome, som
+println(welcome("som", "Hi again"))  // Hi again, som
 ```
 
 ## 5. Control flow

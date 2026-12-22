@@ -7,9 +7,35 @@ use som_resolve::{DefId, DefKind};
 use super::Checker;
 use super::matching::holds;
 use crate::Signature;
-use crate::error::{NotForC, TypeError};
+use crate::error::{ArgCount, NotForC, TypeError};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
+
+/// One way arguments may fit an overload.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Attempt {
+    /// With defaults for the parameters nothing's given for.
+    pub defaults: bool,
+    /// Through `From`, where they don't fit as they are.
+    pub converting: bool,
+}
+
+/// The ways, each tried only if nothing fits by those before it. Defaults come last, so giving
+/// a parameter one never changes which function a call already chose.
+pub(super) const ATTEMPTS: [Attempt; 4] = [
+    Attempt { defaults: false, converting: false },
+    Attempt { defaults: false, converting: true },
+    Attempt { defaults: true, converting: false },
+    Attempt { defaults: true, converting: true },
+];
+
+/// Of what fits, in the order it was tried, those fitting by the first way any does.
+pub(super) fn first_fitting<T>(fits: Vec<(Attempt, T)>) -> Vec<T> {
+    let Some(&(first, _)) = fits.first() else {
+        return Vec::new();
+    };
+    (fits.into_iter()).filter(|(attempt, _)| *attempt == first).map(|(_, fit)| fit).collect()
+}
 
 /// A call more than one function fitted when it was checked: see `resolve_pending_calls`.
 pub(super) struct PendingCall {
@@ -103,8 +129,7 @@ impl Checker<'_> {
                 } else if args.len() != fields.len() {
                     self.errors.push(TypeError::WrongArgCount {
                         name: callee.to_string(),
-                        expected: fields.len(),
-                        at_least: false,
+                        takes: ArgCount::exactly(fields.len()),
                         found: args.len(),
                         span: self.span(id),
                     });
@@ -148,8 +173,7 @@ impl Checker<'_> {
                 if args.len() != params.len() {
                     self.errors.push(TypeError::WrongArgCount {
                         name: name.to_string(),
-                        expected: params.len(),
-                        at_least: false,
+                        takes: ArgCount::exactly(params.len()),
                         found: args.len(),
                         span: self.span(call),
                     });
@@ -256,12 +280,14 @@ impl Checker<'_> {
         // Ones the arguments fit but whose result isn't what's expected: chosen if nothing
         // else fits, so what's wrong is said of the result, not the arguments.
         let mut fit_args = Vec::new();
-        // Ones the arguments fit as they are; only if there are none, ones they fit converted.
-        for converting in [false, true] {
+        for attempt in ATTEMPTS {
             for def in self.names.overloads(first) {
                 let DefKind::Func(func) = self.names.def(def).kind else {
                     continue;
                 };
+                if !self.count_fits(func, 0, found.len(), attempt.defaults) {
+                    continue;
+                }
                 let (sig, type_args) = self.instantiate(func);
                 if !written.is_empty() {
                     let own = self.own_type_params(func);
@@ -279,11 +305,6 @@ impl Checker<'_> {
                         }
                     }
                 }
-                let variadic = self.ast.funcs[func].variadic;
-                let count_ok = match variadic {
-                    true => found.len() >= sig.params.len(),
-                    false => found.len() == sig.params.len(),
-                };
                 let owner_fits = match (aliased, self.owner_type(func, &type_args)) {
                     (Some(aliased), Some(owner)) => self.u.could_fit(aliased, owner),
                     _ => true,
@@ -302,14 +323,13 @@ impl Checker<'_> {
                     (args.iter().zip(&sig.params).zip(&found)).all(|((&arg, &param), &ty)| {
                         self.closure_fits(arg, ty, param, func, &type_args)
                     });
-                let fits = count_ok
-                    && owner_fits
+                let fits = owner_fits
                     && closures_fit
-                    && self.args_fit(&sig.params, &found, converting);
+                    && self.args_fit(&sig.params, &found, attempt.converting);
                 if fits && expected.is_none_or(|e| self.u.could_fit(e, sig.ret)) {
                     fitting.push((def, func, sig, type_args));
                 } else if fits {
-                    fit_args.push((converting, (def, func, sig, type_args)));
+                    fit_args.push((attempt, (def, func, sig, type_args)));
                 }
             }
             if !fitting.is_empty() {
@@ -317,11 +337,7 @@ impl Checker<'_> {
             }
         }
         if fitting.is_empty() {
-            let as_they_are = fit_args.iter().any(|(converting, _)| !converting);
-            fitting = (fit_args.into_iter())
-                .filter(|(converting, _)| !(as_they_are && *converting))
-                .map(|(_, f)| f)
-                .collect();
+            fitting = first_fitting(fit_args);
         }
         // Of several, one that isn't generic fits most closely.
         if fitting.len() > 1 {
@@ -709,6 +725,14 @@ impl Checker<'_> {
         let from = self.from.unit;
         for (_, t) in self.ast.traits.iter().filter(|(id, _)| id.unit() >= from) {
             for (i, &m) in t.methods.iter().enumerate() {
+                let name = &self.ast.funcs[m].name;
+                let clash = (t.methods[..i].iter())
+                    .filter(|&&p| self.ast.funcs[p].name.name == name.name)
+                    .find_map(|&p| self.default_clash(p, m, &|_| true));
+                if let Some(clash) = clash {
+                    self.errors.push(clash);
+                    continue;
+                }
                 let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m))
                 else {
                     continue;
@@ -762,6 +786,22 @@ impl Checker<'_> {
                         span: span.clone(),
                         previous: previous.clone(),
                     });
+                    continue;
+                }
+                let clash = funcs[..i].iter().find_map(|&(g, _)| {
+                    let (fs, gs) = (&self.sigs[*f], &self.sigs[g]);
+                    let comparable = !self.implements_trait(*f)
+                        && !self.implements_trait(g)
+                        && self.names.type_params(*f).is_empty()
+                        && self.names.type_params(g).is_empty()
+                        && alike(self, fs.ret, gs.ret);
+                    let same = |given: usize| {
+                        (fs.params.iter().zip(&gs.params).take(given)).all(|(&x, &y)| alike(self, x, y))
+                    };
+                    comparable.then(|| self.default_clash(g, *f, &same))?
+                });
+                if let Some(clash) = clash {
+                    self.errors.push(clash);
                     continue;
                 }
                 // `view(&self)` and `view(&mut self)`: which is called would depend on whether
@@ -821,6 +861,53 @@ impl Checker<'_> {
         }
     }
 
+    /// `f(x: i32)` and `f(x: i32, y: i32 = 0)`: a number of arguments both `previous` and
+    /// `func` take, at least one of them with defaults for the rest, where `same` says those
+    /// arguments don't tell them apart.
+    fn default_clash(
+        &self,
+        previous: Id<Func>,
+        func: Id<Func>,
+        same: &dyn Fn(usize) -> bool,
+    ) -> Option<TypeError> {
+        let (f, p) = (&self.ast.funcs[func], &self.ast.funcs[previous]);
+        let least = f.required().max(p.required());
+        let most = f.params.len().min(p.params.len());
+        let given = (least..=most).find(|&given| {
+            (given < f.params.len() || given < p.params.len()) && same(given)
+        })?;
+        // Told where a default is left out.
+        let (span, other) = match given < f.params.len() {
+            true => (f, p),
+            false => (p, f),
+        };
+        let on_self = f.params.first().is_some_and(|p| &*p.name.name == som_lang::SELF_VALUE);
+        Some(TypeError::DefaultClash {
+            name: f.name.name.to_string(),
+            given: given - usize::from(on_self),
+            both: given < other.params.len(),
+            span: span.name.span.clone(),
+            previous: other.name.span.clone(),
+        })
+    }
+
+    /// How many arguments a call of `func` gives, for its parameters from the `first`th.
+    pub(super) fn arg_count(&self, func: Id<Func>, first: usize) -> ArgCount {
+        let takes = self.names.takes(self.ast, func);
+        ArgCount {
+            least: takes.start().saturating_sub(first),
+            most: (!self.ast.funcs[func].variadic).then(|| takes.end() - first),
+        }
+    }
+
+    /// Whether `found` arguments, for `func`'s parameters from the `first`th, are as many as it
+    /// takes; `defaults` asks instead whether they are with defaults for the rest.
+    pub(super) fn count_fits(&self, func: Id<Func>, first: usize, found: usize, defaults: bool) -> bool {
+        let written = self.ast.funcs[func].params.len();
+        let all = found + first >= written;
+        all != defaults && self.arg_count(func, first).holds(found)
+    }
+
     fn check_args(
         &mut self,
         call: Id<Expr>,
@@ -843,17 +930,11 @@ impl Checker<'_> {
         args: &[Id<Expr>],
     ) {
         // A variadic extern takes any number of extra arguments after its parameters.
-        let variadic = self.ast.funcs[func].variadic;
-        let count_ok = if variadic {
-            args.len() >= params.len()
-        } else {
-            args.len() == params.len()
-        };
-        if !count_ok {
+        let takes = self.arg_count(func, first);
+        if !takes.holds(args.len()) {
             self.errors.push(TypeError::WrongArgCount {
                 name: name.to_string(),
-                expected: params.len(),
-                at_least: variadic,
+                takes,
                 found: args.len(),
                 span: self.span(call),
             });
@@ -878,7 +959,7 @@ impl Checker<'_> {
             self.expect(arg, param, from);
         }
         // C reads a variadic function's extra arguments as C types: text has to be a `cstr`.
-        for &extra in &args[params.len()..] {
+        for &extra in args.iter().skip(params.len()) {
             let ty = self.infer(extra);
             if self.u.var_kind(ty) == Some(VarKind::Text) {
                 let cstr = self.u.table.cstr;

@@ -116,6 +116,10 @@ struct Parser<'a> {
     /// The defaults of each variant's fields in the enum being read: the field, its value, and the type
     /// read again for the function that gives it.
     variant_defaults: Vec<Vec<(usize, som_ast::Id<som_ast::Expr>, som_ast::Id<som_ast::TypeExpr>)>>,
+    /// The defaults in the parameter list just read, for the function they're in to take.
+    param_defaults: Vec<item::ParamDefault>,
+    /// The functions made of the last function's defaults, for what holds it to take.
+    default_funcs: Vec<som_ast::Id<som_ast::Func>>,
     /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
     /// written, maybe in another unit.
     written_out: bool,
@@ -142,6 +146,8 @@ impl<'a> Parser<'a> {
             following: Vec::new(),
             variant_facts: Vec::new(),
             variant_defaults: Vec::new(),
+            param_defaults: Vec::new(),
+            default_funcs: Vec::new(),
             written_out: false,
             package: false,
         }

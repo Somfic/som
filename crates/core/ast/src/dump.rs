@@ -188,8 +188,9 @@ impl Dumper<'_> {
             (false, true) => "mut ",
             (false, false) => "",
         };
+        let default = if p.default.is_some() { " = …" } else { "" };
         match p.ty {
-            Some(ty) => format!("{out}{}: {}", p.name, self.ast.type_text(ty)),
+            Some(ty) => format!("{out}{}: {}{default}", p.name, self.ast.type_text(ty)),
             None => format!("{out}{}", p.name),
         }
     }

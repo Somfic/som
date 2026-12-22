@@ -4,7 +4,8 @@ use som_resolve::visibility;
 use som_resolve::{DefId, DefKind};
 
 use super::Checker;
-use crate::error::TypeError;
+use super::call::{ATTEMPTS, first_fitting};
+use crate::error::{ArgCount, TypeError};
 use crate::ty::{Ty, TypeId};
 use crate::unify::{Unifier, VarKind};
 use crate::{ArrayMethod, PointerMethod};
@@ -312,8 +313,7 @@ impl Checker<'_> {
             None => {
                 self.errors.push(TypeError::WrongArgCount {
                     name: name.to_string(),
-                    expected: 0,
-                    at_least: false,
+                    takes: ArgCount::exactly(0),
                     found: args.len() + 1,
                     span: self.span(id),
                 });
@@ -421,8 +421,7 @@ impl Checker<'_> {
         if args.len() != kind.arity() {
             self.errors.push(TypeError::WrongArgCount {
                 name: method.name.to_string(),
-                expected: kind.arity(),
-                at_least: false,
+                takes: ArgCount::exactly(kind.arity()),
                 found: args.len(),
                 span: self.span(call),
             });
@@ -608,8 +607,7 @@ impl Checker<'_> {
             // Ones the arguments fit but whose result isn't what's expected: chosen if nothing
             // else fits, so what's wrong is said of the result, not the arguments.
             let mut fit_args = Vec::new();
-            // Ones the arguments fit as they are; only if there are none, ones they fit converted.
-            for converting in [false, true] {
+            for attempt in ATTEMPTS {
                 for def in self.names.overloads(first) {
                     let DefKind::Func(func) = self.names.def(def).kind else {
                         continue;
@@ -619,6 +617,9 @@ impl Checker<'_> {
                     }
                     if self.member_holds(func, receiver_ty) == Some(false) {
                         not_here.get_or_insert(func);
+                        continue;
+                    }
+                    if !self.count_fits(func, 1, found.len(), attempt.defaults) {
                         continue;
                     }
                     let (mut sig, type_args) = self.instantiate(func);
@@ -659,13 +660,11 @@ impl Checker<'_> {
                         (args.iter().zip(rest).zip(&found)).all(|((&arg, &param), &ty)| {
                             self.closure_fits(arg, ty, param, func, &type_args)
                         });
-                    let fits = rest.len() == found.len()
-                        && closures_fit
-                        && self.args_fit(rest, &found, converting);
+                    let fits = closures_fit && self.args_fit(rest, &found, attempt.converting);
                     if fits && expected.is_none_or(|e| self.u.could_fit(e, sig.ret)) {
                         fitting.push((cost, def, func, sig, type_args));
                     } else if fits {
-                        fit_args.push((converting, (cost, def, func, sig, type_args)));
+                        fit_args.push((attempt, (cost, def, func, sig, type_args)));
                     }
                 }
                 if !fitting.is_empty() {
@@ -673,11 +672,7 @@ impl Checker<'_> {
                 }
             }
             if fitting.is_empty() {
-                let as_they_are = fit_args.iter().any(|(converting, _)| !converting);
-                fitting = (fit_args.into_iter())
-                    .filter(|(converting, _)| !(as_they_are && *converting))
-                    .map(|(_, f)| f)
-                    .collect();
+                fitting = first_fitting(fit_args);
             }
             if let Some(cheapest) = fitting.iter().map(|f| f.0).min() {
                 fitting.retain(|f| f.0 == cheapest);
@@ -903,8 +898,7 @@ impl Checker<'_> {
         if args.len() != kind.arity() {
             self.errors.push(TypeError::WrongArgCount {
                 name: method.name.to_string(),
-                expected: kind.arity(),
-                at_least: false,
+                takes: ArgCount::exactly(kind.arity()),
                 found: args.len(),
                 span: self.span(call),
             });

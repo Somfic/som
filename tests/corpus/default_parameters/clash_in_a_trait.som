@@ -1,0 +1,9 @@
+// expect: error DefaultClash
+
+/// A trait's overloads are told apart by how many arguments are given.
+trait Scale {
+    pub fn scale(&self) -> i32
+    pub fn scale(&self, by: i32 = 2) -> i32
+}
+
+fn main() -> i32 = 0

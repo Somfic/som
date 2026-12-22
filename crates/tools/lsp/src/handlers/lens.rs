@@ -110,7 +110,8 @@ fn reference_lenses(a: &Analysis, file: &str, uri: &Url) -> Vec<CodeLens> {
             Item::Trait(t) => add(a.names.trait_def(*t), &a.ast.traits[*t].name.span),
             Item::Const(c) => add(a.names.const_def(*c), &a.ast.consts[*c].name.span),
             Item::Impl(block) => {
-                for &m in &block.methods {
+                let named = |m: &&Id<Func>| !som_lang::is_default_name(&a.ast.funcs[**m].name.name);
+                for &m in block.methods.iter().filter(named) {
                     add(a.names.func(m), &a.ast.funcs[m].name.span);
                 }
             }

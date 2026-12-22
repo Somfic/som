@@ -239,5 +239,6 @@ fn closure_param(name: som_ast::Ident, ty: Option<Id<som_ast::TypeExpr>>) -> som
         ty,
         out: false,
         mutable: false,
+        default: None,
     }
 }

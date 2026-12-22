@@ -894,6 +894,35 @@ impl Names {
         self.impl_of.get(&func).copied()
     }
 
+    /// For a method implementing a trait's: the trait that declares it, the block's or one it
+    /// builds on, and the method there.
+    pub fn trait_declaration(&self, ast: &Ast, func: Id<Func>) -> Option<(Id<Trait>, Id<Func>)> {
+        let as_trait = |def: DefId| match self.def(def).kind {
+            DefKind::Trait(t) => Some(t),
+            _ => None,
+        };
+        let t = as_trait(self.impls[self.impl_of(func)?].trait_?)?;
+        let supers = self.supers(t).iter().filter_map(|&s| as_trait(s));
+        std::iter::once(t).chain(supers).find_map(|t| {
+            let declared = ast.traits[t].methods.iter().find(|&&m| ast.same_method(m, func))?;
+            Some((t, *declared))
+        })
+    }
+
+    /// How many arguments a call of `func` can give, `self` among them: fewer than it has
+    /// parameters where the rest have defaults, which are the trait's to say for a method
+    /// implementing one of its.
+    pub fn takes(&self, ast: &Ast, func: Id<Func>) -> std::ops::RangeInclusive<usize> {
+        let declared = self.trait_declaration(ast, func).map_or(func, |(_, f)| f);
+        ast.funcs[declared].required()..=ast.funcs[func].params.len()
+    }
+
+    /// The function giving parameter `index` of `func` where a call leaves it out.
+    pub fn param_default(&self, ast: &Ast, func: Id<Func>, index: usize) -> Option<Id<Func>> {
+        let declared = self.trait_declaration(ast, func).map_or(func, |(_, f)| f);
+        ast.funcs[declared].params[index].default
+    }
+
     pub fn bounds(&self, param: DefId) -> &[DefId] {
         self.bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
     }

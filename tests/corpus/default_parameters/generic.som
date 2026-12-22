@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// A default is of the types the call is made with, where the function or its `impl` is generic.
+struct Pair<T> { a: T, b: T }
+
+impl<T: Copy> Pair<T> {
+    fn with(&self, more: List<T> = List::empty()) -> List<T> {
+        let mut all = more
+        all.push(self.a)
+        all.push(self.b)
+        all
+    }
+}
+
+fn count<T, F: fn(&T) -> bool>(items: &List<T>, keep: F, most: usize = 2) -> usize {
+    let mut n: usize = 0
+    for item in items.iter() {
+        if n < most && keep(item) { n += 1 }
+    }
+    n
+}
+
+fn or_start<T: Default>(given: T?, start: T = default()) -> T = given else start
+
+fn main() -> i32 {
+    let items = (Pair { a: 1, b: 2 }).with()
+    if items.len != 2 { return 1 }
+    let more = (Pair { a: 1, b: 2 }).with(items)
+    if more.len != 4 { return 2 }
+    if count(&more, x => *x > 0) != 2 || count(&more, x => *x > 0, 9) != 4 { return 3 }
+    let nothing: i32? = none
+    if or_start(nothing) != 0 || or_start(nothing, 5) != 5 { return 4 }
+    0
+}
