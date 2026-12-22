@@ -90,9 +90,15 @@ impl Prover<'_> {
         match place {
             Place::Path { root, path } => {
                 let mut name = self.names.def(*root).name.to_string();
+                // The variable `let (a, b) = …` keeps the tuple in, which no code can name.
+                if name.starts_with(' ') {
+                    return None;
+                }
                 for part in path {
-                    name.push('.');
-                    name.push_str(part);
+                    match part.starts_with(|c: char| c.is_ascii_digit()) {
+                        true => name.push_str(&format!("[{part}]")),
+                        false => name.push_str(&format!(".{part}")),
+                    }
                 }
                 Some(name)
             }

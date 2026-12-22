@@ -499,6 +499,23 @@ impl Prover<'_> {
         }
     }
 
+    /// `pair[0]`, or `size.w` of a tuple with names: the tuple, and the name its value has in
+    /// it, `0`, the same however it's read. `None` for anything else.
+    pub(crate) fn tuple_part(&self, expr: Id<Expr>) -> Option<(Id<Expr>, Box<str>)> {
+        let (Expr::Field { object, .. } | Expr::Index { object, .. }) = self.ast.exprs[expr] else {
+            return None;
+        };
+        let at = self.typed.field(expr)?;
+        let mut ty = self.typed.expr(object);
+        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+            ty = to;
+        }
+        let Ty::Struct(def, _) = *self.typed.ty(ty) else {
+            return None;
+        };
+        (self.names.is_tuple(def)).then(|| (object, at.to_string().into()))
+    }
+
     fn through_ref(&self, ty: TypeId) -> TypeId {
         match *self.typed.ty(ty) {
             Ty::Ref { to, .. } => to,

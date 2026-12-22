@@ -298,6 +298,7 @@ impl Prover<'_> {
         self.learn_ensured(def, value);
         self.learn_fields(def, Vec::new(), value);
         self.learn_made(def, Vec::new(), value);
+        self.learn_moved(def, &[], value);
         if let Expr::Array(values) = &self.ast.exprs[value]
             && matches!(self.typed.ty(self.typed.local(def)), Ty::Ref { to, .. }
                 if matches!(self.typed.ty(*to), Ty::Slice(_)))
@@ -354,18 +355,15 @@ impl Prover<'_> {
                 if self.all_hold(&needs) {
                     self.facts.assume(&is);
                 }
+                // `let t = id as usize` of a `u32`: still no more than a `u32` holds.
+                if matches!(self.ast.exprs[value], Expr::Cast { .. }) {
+                    self.learn_range(&local, value);
+                }
                 return;
             }
         }
         // `let at = y * 64 + x`, no sum of what it's made of: from what's known of each.
-        if let Some((least, most)) = self.range_of(value)
-            && Some((least, most)) != self.int_limits(value)
-        {
-            let at_least = Cond::compare(&local, Compare::GreaterOrEqual, &Value::number(least));
-            let at_most = Cond::compare(&local, Compare::LessOrEqual, &Value::number(most));
-            self.facts.assume(&at_least);
-            self.facts.assume(&at_most);
-        }
+        self.learn_range(&local, value);
         // `let mid = lo + (hi - lo) / 2`: at most `hi - 1`, and at least `lo`.
         for most in self.upper_bounds(value) {
             self.facts.assume(&Cond::compare(&local, Compare::LessOrEqual, &most));
@@ -374,6 +372,19 @@ impl Prover<'_> {
             self.facts.assume(&Cond::compare(&local, Compare::GreaterOrEqual, &least));
         }
         self.learn_remainder(Place::var(def), value);
+    }
+
+    /// `place` is `value`: from the least that can be to the most, where that's less than all its
+    /// type holds.
+    fn learn_range(&mut self, place: &Value<Place>, value: Id<Expr>) {
+        if let Some((least, most)) = self.range_of(value)
+            && Some((least, most)) != self.int_limits(value)
+        {
+            let at_least = Cond::compare(place, Compare::GreaterOrEqual, &Value::number(least));
+            let at_most = Cond::compare(place, Compare::LessOrEqual, &Value::number(most));
+            self.facts.assume(&at_least);
+            self.facts.assume(&at_most);
+        }
     }
 
     /// `slot = hash % capacity`: below `capacity`, which the check of its divisor has said
@@ -720,7 +731,8 @@ impl Prover<'_> {
         }
     }
 
-    /// `C { items, at: 0 }`: what's known of `items`, `items.len`, is known of `c.items`.
+    /// `C { items, at: 0 }`: what's known of `items`, `items.len`, is known of `c.items`. With no
+    /// `path`, `let b = a`: of `b` what was known of `a`.
     fn learn_moved(&mut self, root: DefId, path: &[Box<str>], value: Id<Expr>) {
         if self.is_integer(value) {
             return;
@@ -746,7 +758,7 @@ impl Prover<'_> {
     }
 
     /// The integer at `place` is made with `value`: what's known of it, exactly, or
-    /// `byte & 0xF`, from 0 to 15.
+    /// `byte & 0xF`, from 0 to 15, or `hash % size`, below `size`.
     pub(crate) fn learn_field(&mut self, place: Value<Place>, value: Id<Expr>) {
         if self.is_integer(value)
             && let Some(known) = self.known_value(value)
@@ -757,14 +769,14 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&place, Compare::Equal, &known));
         }
-        if let Some((least, most)) = self.range_of(value)
-            && Some((least, most)) != self.int_limits(value)
-        {
-            let at_least = Cond::compare(&place, Compare::GreaterOrEqual, &Value::number(least));
-            let at_most = Cond::compare(&place, Compare::LessOrEqual, &Value::number(most));
-            self.facts.assume(&at_least);
-            self.facts.assume(&at_most);
+        self.learn_range(&place, value);
+        for most in self.upper_bounds(value) {
+            self.facts.assume(&Cond::compare(&place, Compare::LessOrEqual, &most));
         }
+        for least in self.lower_bounds(value) {
+            self.facts.assume(&Cond::compare(&place, Compare::GreaterOrEqual, &least));
+        }
+        self.learn_remainder(place.term_place().clone(), value);
     }
 
     /// `for i in a..b`: `a <= i` and `i < b`, each time round; `i <= b` for `a..=b`. Not of

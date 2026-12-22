@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// A `u32` read as a `usize` still fits a `u32`, whether it's in a variable, a field or a tuple.
+struct Hit { id: u32 }
+
+fn kept(id: u32, hit: Hit, pair: (u32, bool)) -> u32 {
+    let a = id as usize
+    let b = hit.id as usize
+    let c = pair[0] as usize
+    let x: u32 = a
+    let y: u32 = b
+    let z: u32 = c
+    x ^ y ^ z
+}
+
+assert(kept(1, Hit { id: 2 }, (4, true)) == 7)

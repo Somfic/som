@@ -1653,3 +1653,11 @@ False errors (safe, but rejected):
 
 - [ ] **An array can't be taken apart by a pattern**: `let [x, y, z] = place` with `place: [f64; 3]`, and `for [t, x, y] in ROWS`, are "expected identifier, found `[`",
       where a tuple's `let (x, y) = …` works. The length is in the type, so it can be checked. Written as `row[0]`, `row[1]` (`~/tria/packages/orbit/tests.som`).
+
+### Found porting ssa's `relief` (2026-12-22)
+
+- [x] **What's known of a value is lost through a tuple**: `let (k1, k2) = ((k + 1) % 3, (k + 2) % 3)`, then `axes[k1]` of a `[f64; 3]` was "nothing is known about `k1`
+      here". Fixed (2026-12-22): `pair[0]` and `size.w` are places to the prover as a struct's fields are, a field knows `hash % size` is below `size`, and `let b = a` of
+      a struct knows of `b` what's known of `a`.
+- [x] **`som format` wrote `Dual { v, g } * weight` as `Dual { v, g } *weight`.** Fixed (2026-12-22): after a `}`, an operator with a space after it stays one.
+- The C compiler fuses `a * b + c` where the processor can (an M1 does, a plain x86-64 doesn't), so a last digit can differ between machines. Kept: it's faster.

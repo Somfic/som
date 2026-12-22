@@ -161,3 +161,9 @@ fn the_calls_of_a_chain_on_lines_of_their_own_stay_there_indented() {
     let source = "impl P {\n    fn f(self) {\n        let a = P { x: 1 }\n            .up()\n            .down()\n        .shake()\n    }\n}\n";
     check(source, source);
 }
+
+#[test]
+fn an_operator_after_a_brace_stays_one() {
+    let kept = "fn f(w: D, p: &mut D) {\n    let a = D { v: 2.0 } * w\n    let b = D { v: 2.0 } - w\n    let c = D { v: 2 } & w\n    if done { return }\n    *p = a\n    let d = if done { 1 } else { -1 }\n}\n";
+    check(kept, kept);
+}

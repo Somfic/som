@@ -158,6 +158,14 @@ impl Prover<'_> {
                 }
                 self.var_value(def)?
             }
+            Expr::Field { .. } | Expr::Index { .. }
+                if let Some((tuple, name)) = self.tuple_part(expr) =>
+            {
+                let (base, _) = self.value_of(tuple, subst)?;
+                let (root, mut path) = base.into_path()?;
+                path.push(name);
+                Value::place(Place::Path { root, path })
+            }
             Expr::Field { object, ref field } => self.field_value(expr, object, field, subst)?,
             Expr::Deref(inner) => return self.value_of(inner, subst),
             // `each .places`: the place standing for any one of them.

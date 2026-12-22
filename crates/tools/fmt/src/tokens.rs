@@ -242,6 +242,11 @@ fn roles(toks: &mut [Tok]) {
                 || matches!(toks[b].kind, TokenKind::Primitive(_))
         });
         let tok = &toks[i];
+        // `D { v } * w`: spaced as an operator between two values is, or tight on both sides.
+        // `if done { … } *p = 1` isn't.
+        let after_brace = before.is_some_and(|b| toks[b].kind == TokenKind::CloseBrace);
+        let value_before = value_before
+            || after_brace && (tok.spaced_after || !tok.spaced && tok.newlines == 0);
         let prefix_too = matches!(
             tok.kind,
             TokenKind::Minus | TokenKind::Star | TokenKind::Ampersand | TokenKind::AndAnd
