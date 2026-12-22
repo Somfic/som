@@ -1632,3 +1632,9 @@ False errors (safe, but rejected):
 - [ ] **`a < 6 && b > (c + 0usize)` is parsed as a call with type arguments** ("missing `>`: expected a closing angle bracket for type arguments"): a `<` earlier in the condition makes a later `b > (…)` look like the end of `a<…>(…)`. Expected a comparison. Workaround: parenthesise each comparison, `a < 6 && (b > (c + 0usize))`.
 - [ ] **A self-assignment `v = v` makes the prover forget what it knew of `v`**: `if v < xs.len { v = v; acc += xs[v] }` is "possibly out of bounds". Harmless, but an assignment of the same value should keep the facts about it.
 - [ ] **A plain `-` that goes below 0 is no prover error, only a stop while running** (`let s = a - b` of two `usize` parameters checks): fine as designed, but it means a generated program with one such `-` stops at its first bad input, and `--check-proofs` only says so where the prover had shown the `-` fits.
+
+### Found adding hints and the hover (2026-12-22)
+
+- [ ] **`let mut x = frame *% 2654435761 +% (salt as u64) *% 40503` has a `*%` that can't wrap** (`~/tria/magic.som:39`, `~/hiraeth/raid/enemy.som:178`): the `needless wrap` hint finds `*% 40503` of a `u64` below `2^16`. Left as it is, since the line is a hash written with `*%` and `+%` throughout; the hint is right that the plain `*` would do, and wrong that it's worth changing there. A hint that stays quiet where every other operator of the line wraps is one way to say it.
+- [ ] **The fix for `%` of a divisor that's always 0 offers "check it first"**, which can never help: the error should say the divisor is always 0 and offer nothing.
+- [ ] **The hover's "known here" is only of integer variables and fields**, and only what `range_of` and the facts' bounds say of them: not a `bool`, an optional (`x` is `some` inside `if x`), a length of an array held in a field, or what a `@contract` says of a struct. `Analysis::known` is worked out only when `Options::knowledge` is set, which the editor does.

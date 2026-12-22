@@ -63,10 +63,29 @@ pub(crate) fn hover_markdown(a: &Analysis, file: &str, offset: usize) -> Option<
         NodeRef::Stmt(id) => (stmt_hover(a, id), None),
     };
     let text = text.filter(|t| !t.contains("{unknown}"))?;
-    Some(match doc {
-        Some(doc) => format!("```som\n{text}\n```\n\n{doc}"),
-        None => format!("```som\n{text}\n```"),
-    })
+    let known = match node {
+        NodeRef::Expr(id) => known_here(a, id),
+        _ => None,
+    };
+    let mut shown = format!("```som\n{text}\n```");
+    if let Some(doc) = doc {
+        shown.push_str(&format!("\n\n{doc}"));
+    }
+    if let Some(known) = known {
+        shown.push_str(&format!("\n\n{known}"));
+    }
+    Some(shown)
+}
+
+/// What the prover knows of the variable at `id`, where it's used, if it was asked to say.
+fn known_here(a: &Analysis, id: Id<Expr>) -> Option<String> {
+    let name = a.ast.exprs.span(id).get_text().to_string();
+    let said = a.known.get(&id)?.say(&name);
+    if said.is_empty() {
+        return None;
+    }
+    let said: Vec<String> = said.into_iter().map(|s| format!("`{s}`")).collect();
+    Some(format!("known here: {}", said.join(", ")))
 }
 
 /// The alias whose name, where it's declared, is at `offset`.
@@ -255,6 +274,24 @@ fn imported_summary(module: &som_ast::Module, path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_says_what_the_prover_knows_of_a_variable_there() {
+        let source = "fn pick(xs: &[i32], i: usize, n: u8) -> i32 {\n    \
+                      if i < xs.len && n > 0 {\n        let k = n - 1\n        return xs[i] + k as i32\n    }\n    0\n}\n\n\
+                      fn main() -> i32 = pick(&[1, 2], 1, 3)\n";
+        let (_dir, file, a) = crate::test_support::analyzed(source);
+        let hover = |needle: &str| hover_markdown(&a, &file, source.find(needle).unwrap()).unwrap();
+        // Where it's used inside the `if`, not where it's declared or compared.
+        let used = hover("i] + k");
+        assert!(used.contains("known here: `i < xs.len`"), "{used}");
+        let counted = hover("n - 1");
+        assert!(counted.contains("`1 <= n <= 255`"), "{counted}");
+        assert!(counted.contains("`n is never 0`"), "{counted}");
+        // Where nothing is known, there's nothing said.
+        let before = hover("i < xs.len");
+        assert!(!before.contains("known here"), "{before}");
+    }
 
     #[test]
     fn out_parameters_show_as_out() {

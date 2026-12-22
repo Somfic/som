@@ -116,6 +116,9 @@ pub struct Options {
     /// Check the standard library and the program's libraries again, rather than reading them
     /// as they were saved: and save them anew.
     pub no_cache: bool,
+    /// Note what the prover knows of each integer variable where it's used, for an editor's
+    /// hover: `Analysis::known`.
+    pub knowledge: bool,
 }
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own
@@ -252,6 +255,8 @@ pub struct Analysis {
     pub mir: Option<Mir>,
     pub errors: Vec<Error>,
     pub warnings: Vec<Warning>,
+    /// What the prover knows of each integer variable where it's used, when `Options::knowledge`.
+    pub known: HashMap<som_ast::Id<som_ast::Expr>, som_prove::knowledge::Knowledge>,
 }
 
 /// Loads `path` and runs as many passes as possible. Loading, name resolution and
@@ -341,5 +346,6 @@ fn analyze_loaded(
         mir,
         errors: passes.errors,
         warnings: passes.warnings,
+        known: passes.known,
     }
 }

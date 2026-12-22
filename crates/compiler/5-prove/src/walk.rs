@@ -912,6 +912,7 @@ impl Prover<'_> {
         self.expr_unconverted(id);
         self.check_int_conversion(id);
         self.note_needless_cast(id);
+        self.note_known(id);
     }
 
     fn expr_unconverted(&mut self, id: Id<Expr>) {

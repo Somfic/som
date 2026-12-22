@@ -19,6 +19,7 @@ pub mod facts;
 pub mod findings;
 mod index;
 mod invariants;
+pub mod knowledge;
 mod overflow;
 mod values;
 mod walk;
@@ -53,13 +54,27 @@ pub struct Proven {
     /// What else is found: an operation that always stops the program, a range with nothing
     /// in it, a `@require` that never holds or always does, an `else` that never runs.
     pub found: Vec<findings::Found>,
+    /// What's known of each integer variable where it's used, when asked for.
+    pub known: HashMap<Id<Expr>, knowledge::Knowledge>,
 }
 
 /// `prove`, with what else it finds. With `precompiled_too`, the standard library's
 /// functions are gone through as well, for which of their `+`s fit: where it wasn't
 /// precompiled with them worked out. What's wrong in them was said when it was checked.
 pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool) -> Proven {
+    prove_all_knowing(ast, names, typed, precompiled_too, false)
+}
+
+/// `prove_all`, with `knowing`: also what's known of each integer variable where it's used.
+pub fn prove_all_knowing(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    precompiled_too: bool,
+    knowing: bool,
+) -> Proven {
     let mut prover = Prover::new(ast, names, typed, HashMap::new());
+    prover.knowing = knowing;
     // The standard library was proven when it was checked on its own.
     let own = |id: Id<Func>| !ast.is_precompiled(names.def(names.func(id)).module);
     for (id, _) in ast.funcs.iter() {
@@ -126,6 +141,7 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
     Proven {
         settled: prover.settled(),
         found: prover.findings(),
+        known: std::mem::take(&mut prover.known),
         errors: prover.errors,
         needless_casts: needless,
         fits,
@@ -312,6 +328,9 @@ struct Prover<'a> {
     /// marked with an attribute, or proven for each instance, is proven here with stand-ins
     /// (an enum with no variants), which say nothing of what it does for a real one.
     quiet: bool,
+    /// Whether to note what's known of each variable where it's used (`note_known`).
+    knowing: bool,
+    known: HashMap<Id<Expr>, knowledge::Knowledge>,
     /// Going through a loop's body only to try what holds each time round it: nothing's found.
     trying: usize,
     /// Each plain `+`, `-` and `*` gone through → whether it went past an end of its type, every
@@ -392,6 +411,8 @@ impl<'a> Prover<'a> {
             conditions: HashMap::new(),
             judging: 0,
             quiet: false,
+            knowing: false,
+            known: HashMap::new(),
             each_time: false,
             trying: 0,
             stops: HashMap::new(),
