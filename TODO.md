@@ -908,14 +908,6 @@ they may come from that.
 
 ### Found writing packages/dessert (2026-12-05, by a subagent)
 
-- [ ] **Cross-module enum construction panics:** a library's `@for (k, v) in T { k => v(b) }` in an
-  attribute impl, used on an enum in the user's program, panics at `6-lower/src/expr.rs:354`
-  ("checked programs are fully resolved"); the same code in one module works. Enum `Deserialize`
-  by derive therefore only works for enums in the library's own module; program enums need a
-  hand-written impl.
-- [ ] **A named variant built by `v(b)` becomes a bare `Rect { w: b__w }`** ("cannot find struct
-  Rect"), then panics in lowering (`rvalue.rs:244`); `T::v(b)` in a generic fn is rejected
-  ("cannot find variable T::Linux"). So enums with named variants can't be read by derive.
 - [x] **`fail Error { message, .. }` panics when `Error` holds a `List<X>` for a user `X` or `u8`**
   (`mir/lib.rs:135`, "no copy of struct … for type arguments"); `List<string>` is fine.
   No longer happens (2026-12-06).

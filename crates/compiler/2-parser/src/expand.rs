@@ -1540,8 +1540,14 @@ fn write_copies(
     let mut written = Vec::new();
     for (i, pattern) in elements.iter().enumerate() {
         let shape = arms.then(|| variant_shape(ast, r, s, i));
-        // The names `v(b)` binds what the variant holds to, in this copy.
-        let mut binders: Vec<Box<str>> = Vec::new();
+        // The names what the variant holds is bound to, by a `v(b) =>`, or that a `v(b)` makes it
+        // of: known from the start, as `let b.f = …` comes before the `v(b)` made of it.
+        let binders: Vec<Box<str>> = (0..body.len())
+            .filter(|&k| shape.is_some() && body[k].kind == TokenKind::Ident && *body[k].text == *element.name)
+            .filter_map(|k| Some(binder_after(body, k + 1)?.0))
+            .collect();
+        // Where the variant is: its name alone is nothing, or another's, in a module that isn't the enum's.
+        let itself = ast.structs[s].is_enum().then(|| VariantAt { unit: s.unit(), strukt: s.index() as u32, index: i as u32 });
         let mut at = 0;
         while at < body.len() {
             let token = &body[at];
@@ -1562,14 +1568,18 @@ fn write_copies(
                 at = close + 1;
                 continue;
             }
-            // `v(b)`: the variant, what it holds bound to `b.f` for each field `f`.
+            // `v(b)`: the variant, what it holds bound to `b.f` for each field `f`, or after a
+            // `=>`, made of them.
             if let Some(shape) = &shape
                 && token.kind == TokenKind::Ident
                 && *token.text == *element.name
                 && let Some((binder, close)) = binder_after(&body, at)
             {
-                written.extend(retokened(&shape.bound(&binder), &token.span));
-                binders.push(binder);
+                let mut bound: Vec<Token> = retokened(&shape.bound(&binder), &token.span).into_iter().collect();
+                if let Some(name) = bound.first_mut() {
+                    name.variant = itself;
+                }
+                written.extend(bound);
                 at = close + 1;
                 continue;
             }
@@ -1627,7 +1637,7 @@ fn write_copies(
                         text: variant.name.name.to_string().into(),
                         span: token.span.clone(),
                         layout: token.layout.clone(),
-                        variant: Some(VariantAt { unit: s.unit(), strukt: s.index() as u32, index: i as u32 }),
+                        variant: itself,
                     });
                     continue;
                 }

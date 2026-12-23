@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `v(b)` after a `=>` makes the variant of what each `b.f` is, whichever way it holds it, in another module than the
+/// enum's: its `Linux` is this one, not `som::Os`'s.
+use read
+@Read
+enum Own { Linux(i32, f32), Rect { w: i32, h: f32 }, Mac }
+fn size(own: Own?) -> i32 = match own {
+    Linux(a, b) => a + b as i32
+    Rect { w, h } => w * 10 + h as i32
+    Mac => 100
+    none => 1000
+}
+fn main() -> i32 {
+    if size(read::nth(0, 4)) == 6 && size(read::nth(1, 4)) == 42 && size(read::nth(2, 4)) == 100 && size(read::nth(3, 4)) == 1000 0 else 1
+}

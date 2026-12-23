@@ -1,0 +1,18 @@
+pub trait Read { pub fn read(at: usize, b: i32) -> Self? }
+pub attribute Read
+impl Read for i32 { fn read(at: usize, b: i32) -> i32? = b }
+impl Read for f32 { fn read(at: usize, b: i32) -> f32? = b as f32 * 0.5 }
+@for T in @attribute(Read) {
+    impl Read for T where T: @fields Read {
+        fn read(at: usize, b: i32) -> T? = match at {
+            @for (k, v) in T {
+                k => {
+                    @for f in v { let b.f = Read::read(0, b)? }
+                    v(b)
+                }
+            }
+            _ => none
+        }
+    }
+}
+pub fn nth<T: Read>(at: usize, b: i32) -> T? = T::read(at, b)

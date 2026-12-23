@@ -747,7 +747,9 @@ pub attribute Eq
   with what it holds bound, `Circle(b__0)`, `Rect { w: b__w, h: b__h }`, and `@for f in v {
   … b.f … }` goes through its fields, `b.f` written as the binding. Over a generic `T`, a
   struct is written out too, as the one variant it has: `v(b)` binds all of it, and `b.f`
-  stays a field. So one body serves both. An arm written by reflection that some copies
+  stays a field. So one body serves both. After a `=>`, `v(b)` makes the variant instead, of
+  what each `b.f` is: `k => { @for f in v { let b.f = Read::read()? } v(b) }`, tuple or named,
+  in whichever module the enum is (`traits/variants_made_of_values_in_another_module`). An arm written by reflection that some copies
   never reach isn't an error (`Ast::reflected_bodies`): `_ => false` above, for a struct.
 - **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
   what a reference refers to, since a binding of a field that doesn't copy is one.
