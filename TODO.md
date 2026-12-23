@@ -279,6 +279,10 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] Captured variables as uniforms (`gpu::fragment((frag) => … g.pos …)`) would remove the uniforms structs altogether.
 - [ ] `i32` has no `min`/`max`/`clamp`.
 
+### Found making tria's tavern example (2026-12-23)
+
+- [ ] **The fix for `-> void!` doesn't compile.** `fn room(kit: &mut Kit) -> void!{` says to remove `-> void`, which leaves `fn room(kit: &mut Kit) !{`, and that is "missing `{`: expected an opening brace for the block". A function that gives nothing and can fail is `-> !{`: the fix should remove only `void`, and the second error (`missing {`, at the `!`) shouldn't be there with the first.
+
 ### Found making `@draft` (2026-12-23)
 
 - [ ] Dropping a long chain of `Rc`s, each holding the next, overflows the stack: 100,000 nodes are fine on the main
