@@ -117,8 +117,8 @@ fn package_text(file: &Path, options: &Options) -> Result<String, Failed> {
     };
     let folder = file.parent().unwrap_or(Path::new("."));
     let Some(library) = Session::std_only(folder, options) else {
-        let (_, errors) = load::load_std(&options.toolchain);
-        return Err(failed(errors.into_iter().map(Error::Load).collect()));
+        // The standard library's own errors: there's no reading a `@package.som` without it.
+        return Err(Session::check(options).err().unwrap_or_else(|| failed(Vec::new())));
     };
     let (ast, errors) =
         load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay);

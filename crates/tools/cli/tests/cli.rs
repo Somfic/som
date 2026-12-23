@@ -1172,3 +1172,35 @@ fn a_draft_says_what_it_leaves_and_strict_proves_it() {
         assert!(!ok && text.contains("due to 3 errors"), "{command}: {text}");
     }
 }
+
+#[test]
+fn a_package_file_read_with_a_std_that_does_not_check_shows_its_errors() {
+    let dir = project();
+    std::fs::write(dir.path().join("@package.som"), "Package { name: \"x\" }\n").unwrap();
+    let std = dir.path().join("std");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std");
+    let mut folders = vec![(from, std.clone())];
+    while let Some((from, to)) = folders.pop() {
+        std::fs::create_dir_all(&to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(entry.file_name());
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), to).unwrap();
+            } else if entry.file_name() != ".build" {
+                folders.push((entry.path(), to));
+            }
+        }
+    }
+    let math = std.join("math.som");
+    let text = std::fs::read_to_string(&math).unwrap() + "\nfn broken() -> i32 { \"no\" }\n";
+    std::fs::write(&math, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_som"))
+        .current_dir(dir.path())
+        .env("SOM_STD", &std)
+        .args(["check", "."])
+        .output()
+        .expect("som runs");
+    let said = String::from_utf8_lossy(&output.stderr).into_owned() + &stdout(&output);
+    assert!(said.contains("due to 1 error"), "{said}");
+    assert!(said.contains("math.som"), "{said}");
+}
