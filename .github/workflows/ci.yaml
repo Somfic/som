@@ -17,21 +17,13 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  # On a push, the code is first laid out the one way and given every suggested fix, hints'
-  # too, and what's tested is that: committed back by the bot only once it passes, so a fix
-  # that changes what a program does fails the run instead of being committed (the change it
-  # made is kept as an artifact, to see which). A pull request is tested as it is: a fork's
-  # can't be pushed to. A push with the job's own token starts no new run, so the commit
-  # doesn't come back here.
+  # Everything is built once, here, and the tests run on machines of their own, `test`, with what's built.
+  # On a push the code is also laid out the one way and given every suggested fix, hints' too, `tidy`.
   build:
     name: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      # What's laid out and fixed: not tests/corpus, whose programs are written as they are
-      # on purpose.
-      TIDY: std example
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,52 +40,8 @@ jobs:
       - uses: ./.github/actions/cargo
         id: cargo
 
-      # The test programs are built meanwhile, which reads nothing that's tidied.
-      - name: Tidy, and build the tests
-        run: |
-          cargo build -p som-cli
-          som=./target/debug/som
-          cargo test --no-run --message-format=json-render-diagnostics \
-            > "$RUNNER_TEMP/built.json" 2> "$RUNNER_TEMP/build.log" &
-          tests=$!
-          dirs=()
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            "$som" format $TIDY
-            dirs=(std example/*/)
-          fi
-          # The first lines of what checking said, as one annotation's text.
-          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
-          # Each program on its own, std first. One that doesn't check here (a C library this
-          # runner hasn't) is left as it is: a fix for an error could be a guess. One that
-          # stops checking once fixed is a fix that's wrong: the run fails.
-          broken=0
-          for dir in "${dirs[@]}"; do
-            dir=${dir%/}
-            [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
-            if ! out=$("$som" check "$dir" 2>&1); then
-              echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
-              continue
-            fi
-            "$som" check --hints --fix "$dir" > /dev/null 2>&1 || true
-            "$som" format "$dir" > /dev/null 2>&1 || true
-            if ! out=$("$som" check "$dir" 2>&1); then
-              echo "::error title=$dir doesn't check once fixed::$(why "$out")"
-              broken=1
-            fi
-          done
-          wait "$tests" || broken=1
-          cat "$RUNNER_TEMP/build.log"
-          git diff -- $TIDY > tidy.diff
-          exit $broken
-
-      # What tidying changed: for the tests to be of that, for the release to commit, and to see what
-      # broke a run that failed.
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && github.event_name == 'push' }}
-        with:
-          name: tidy-diff
-          path: tidy.diff
-          if-no-files-found: ignore
+      - name: Build the tests
+        run: cargo test --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built.json"
 
       # The test programs, and the som they run, for the machines that run them: at the same place there.
       - name: Pack the tests
@@ -103,7 +51,7 @@ jobs:
             | [(.manifest_path | rtrimstr("/Cargo.toml")), .target.name, .executable] | @tsv' \
             "$RUNNER_TEMP/built.json" > tests.list
           cut -f 3 tests.list | sed "s|^$PWD/||" \
-            | tar --use-compress-program zstdmt -cf tests.tar.zst -T - target/debug/som tests.list tidy.diff
+            | tar --use-compress-program zstdmt -cf tests.tar.zst -T - target/debug/som tests.list
           ls -l tests.tar.zst
 
       - uses: actions/upload-artifact@v4
@@ -161,9 +109,7 @@ jobs:
           name: tests
 
       - name: Unpack the tests
-        run: |
-          tar --use-compress-program unzstd -xf tests.tar.zst
-          if [ -s tidy.diff ]; then git apply tidy.diff; fi
+        run: tar --use-compress-program unzstd -xf tests.tar.zst
 
       # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
       # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
@@ -195,6 +141,86 @@ jobs:
         with:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+
+  # Beside the tests, which are of the code as it was pushed. What changes is committed by the bot, in `release`,
+  # only once everything passes: std is tested again as changed, so a fix that changes what it does fails the
+  # run instead (the change is kept as an artifact, to see which). A pull request is left as it is: a
+  # fork's can't be pushed to. A push with the job's own token starts no new run, so the commit doesn't
+  # come back here.
+  tidy:
+    name: tidy
+    needs: [build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # What's laid out and fixed: not tests/corpus, whose programs are written as they are
+      # on purpose.
+      TIDY: std example
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-key: tidy
+          cache-size-limit: 1024
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+
+      - name: Unpack the tests
+        run: tar --use-compress-program unzstd -xf tests.tar.zst
+
+      - name: Tidy
+        run: |
+          som=./target/debug/som
+          "$som" format $TIDY
+          # The first lines of what checking said, as one annotation's text.
+          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
+          # Each program on its own, std first. One that doesn't check here (a C library this
+          # runner hasn't) is left as it is: a fix for an error could be a guess. One that
+          # stops checking once fixed is a fix that's wrong: the run fails.
+          broken=0
+          for dir in std example/*/; do
+            dir=${dir%/}
+            [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
+              continue
+            fi
+            "$som" check --hints --fix "$dir" > /dev/null 2>&1 || true
+            "$som" format "$dir" > /dev/null 2>&1 || true
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::error title=$dir doesn't check once fixed::$(why "$out")"
+              broken=1
+            fi
+          done
+          git diff -- $TIDY > tidy.diff
+          exit $broken
+
+      # The other machines test std as it was, so one that changed is tested here.
+      - name: Test the std that changed
+        run: |
+          if git diff --quiet -- std; then
+            echo "std is as it was."
+            exit 0
+          fi
+          failed=0
+          for part in corpus tools rest; do .github/run-tests.sh tests.list "$part" || failed=1; done
+          exit $failed
+        env:
+          SOM_CHECK_PROOFS: 1
+
+      # For the release to commit, and to see what broke a run that failed.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tidy-diff
+          path: tidy.diff
+          if-no-files-found: ignore
 
   # What a pull request changes in what std lets others use, compared with the code of the
   # branch it's into, as a comment on it and in the job summary.
@@ -285,7 +311,7 @@ jobs:
   # It's a draft until `publish`, so the latest release always has its binaries.
   release:
     name: release
-    needs: [test]
+    needs: [test, tidy]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
