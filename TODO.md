@@ -1691,6 +1691,7 @@ False errors (safe, but rejected):
 
 ### Found drawing a planet in tria (2026-12-22)
 
+- [ ] **A `List` of texture arrays in a struct crashes the compiler**: `type Stack = gpu::TextureArray<Color<Translucent>, gpu::Byte>` and `struct Room { stacks: List<Stack> }`, pushed to, panics in `Mir::struct_def` ("no copy of struct … for type arguments"), from `show_ty` as `Lowerer::struct_instance` names the list before the array it's of is made. A struct that holds the array, in a list, is fine.
 - [ ] **A folder of a package can't be tested alone once it uses another of the package's**: `som test packages/rndr/water`, whose `foam.som` says `use rndr::sunk`, is "`height` is only usable in module ``" of its own `mod` functions: the folder is there twice, as the program and as `rndr::water` (2026-12-23). Running the package's tests does it.
 - [ ] **`som test std` fails `blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise`**: the blue picture's averages "spread by inf, white noise's by 0", though every number is from 0 to 1 (2026-12-23, `27e463d0`). `box_spread` gives it, called three times with a closure each.
 - [ ] `extern "c" { fn dlsym(…) }` in std: a call of it is "defined in module `extern::c`", and the fix offered, `extern::c::dlsym(…)`, doesn't parse ("expected an expression").
