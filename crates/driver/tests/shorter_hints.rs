@@ -134,7 +134,8 @@ fn main() -> i32 = count(&[1, 5])
 
 #[test]
 fn guarded_jump() {
-    // Not with an `else`, nor with more than the jump. On a line with more after it, the
+    // Not with an `else`, nor with more than the jump, nor after `@variant`, which goes before an
+    // `if`. On a line with more after it, the
     // jump takes the `;` the `}` stood for.
     let source = "\
 fn first(xs: &[i32]) -> i32 {
@@ -155,7 +156,11 @@ fn first(xs: &[i32]) -> i32 {
 fn say(n: i32) {
     if n == 0 { return }
 }
-fn main() -> i32 { say(1)\n first(&[1, 5]) }
+fn half(n: i32) -> i32 {
+    @variant if n == 7 { return 1 }
+    2
+}
+fn main() -> i32 { say(1)\n first(&[1, 5]) + half(3) }
 ";
     let main = [("main.som", source)];
     assert_eq!(

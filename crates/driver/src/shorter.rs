@@ -657,6 +657,10 @@ impl Cx<'_> {
             return None;
         }
         let text = whole.source.content();
+        // `@variant if c { return x }`: the `@variant` goes before the `if`.
+        if text[..whole.start_offset].trim_end().ends_with(som_lang::Builtin::Variant.name()) {
+            return None;
+        }
         let jump_text = jump_span.get_text();
         let jump_text = jump_text.trim_end().trim_end_matches(';').trim_end();
         let condition_text = condition.get_text();
