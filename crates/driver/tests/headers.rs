@@ -876,3 +876,33 @@ fn a_header_in_its_own_folder_brings_in_the_constants_of_the_folder() {
         Some(42)
     );
 }
+
+#[test]
+fn a_plain_extern_of_the_c_library_is_declared_to_c_as_it_is_there() {
+    let dir = project();
+    let main = write(
+        dir.path(),
+        "extern { fn puts(s: cstr); fn malloc(size: i32) -> * } fn main() { puts(\"x\"); let _ = malloc(4) }",
+    );
+    let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let types: Vec<(String, Option<String>)> = (checked.mir.funcs.iter())
+        .filter_map(|f| Some((f.link_name.clone()?, f.c_type.clone())))
+        .filter(|(name, _)| name == "puts" || name == "malloc")
+        .collect();
+    assert_eq!(types.len(), 2, "{types:?}");
+    for (name, c_type) in types {
+        let c_type = c_type.unwrap_or_else(|| panic!("`{name}` has no type of C's"));
+        assert!(!c_type.starts_with("void ("), "{name}: {c_type}");
+    }
+}
+
+#[test]
+fn a_plain_extern_c_cannot_convert_is_an_error() {
+    let dir = project();
+    let main = write(
+        dir.path(),
+        "extern { fn free(p: *) -> i32; fn malloc(size: *) -> *; fn abs(n: i32) -> cstr } fn main() {}",
+    );
+    let found = kinds(check(&main, &Options::default()));
+    assert_eq!(found, ["HeaderMismatch", "HeaderMismatch", "HeaderMismatch"]);
+}

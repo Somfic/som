@@ -2,7 +2,7 @@
 //! imported from.
 
 use serde_json::Value;
-use som_ast::{Ast, Extern, Func, Item};
+use som_ast::{Ast, Extern, Func, Id, Item};
 use som_base::diagnostics::snake_case;
 use som_base::message::{self as m, Message};
 use som_base::msg;
@@ -195,12 +195,8 @@ fn identical(
     all.then_some(used)
 }
 
-/// Compares hand-written `extern { … }` declarations, which link to the C library, with
-/// what its headers say, as imported into module `c`. Only how the function is called is
-/// compared: a variadic function called as if it weren't (or the other way round) gets
-/// its arguments in the wrong places, without any error. Types are left alone, as C
-/// converts between its integers and pointers where they're passed.
-fn check_libc_declarations(ast: &Ast) -> Vec<LibraryError> {
+/// The C library's functions, as imported into module `c`, by the name they link to.
+fn libc_functions(ast: &Ast) -> HashMap<&str, &Func> {
     let mut libc: HashMap<&str, &Func> = HashMap::new();
     for item in ast.modules.iter().flat_map(|m| &m.items) {
         if let Item::Extern(block) = item
@@ -213,34 +209,84 @@ fn check_libc_declarations(ast: &Ast) -> Vec<LibraryError> {
             }
         }
     }
-    let mut errors = Vec::new();
-    for item in ast.modules.iter().flat_map(|m| &m.items) {
-        let Item::Extern(block) = item else { continue };
-        if block.library.is_some() || block.header.is_some() {
-            continue;
-        }
-        for &id in &block.funcs {
+    libc
+}
+
+/// Each hand-written `extern { … }` declaration of a function the C library has, with how that declares it.
+fn written_by_hand(ast: &Ast) -> Vec<(Id<Func>, &Func)> {
+    let libc = libc_functions(ast);
+    (ast.modules.iter().flat_map(|m| &m.items))
+        .filter_map(|item| match item {
+            Item::Extern(block) if block.library.is_none() && block.header.is_none() => Some(&block.funcs),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|&id| {
             let func = &ast.funcs[id];
             let symbol = func.link_name.as_deref().unwrap_or(&func.name.name);
-            let Some(expected) = libc.get(symbol) else {
-                continue;
-            };
-            let n = expected.params.len();
-            let problem = match variadic_mismatch(expected.variadic, func.variadic) {
-                Some(problem) => problem,
-                None if func.params.len() != n => parameter_count(n, func.params.len()),
-                None => continue,
-            };
-            errors.push(LibraryError::HeaderMismatch {
-                function: func.name.name.to_string(),
-                header: "libc".into(),
-                declared_there: func_text(ast, expected),
-                problem,
-                span: func.name.span.clone(),
-            });
-        }
+            Some((id, *libc.get(symbol)?))
+        })
+        .collect()
+}
+
+/// C's own type of each of them that's written without it. Declared to the C compiler as that, what's given and
+/// what's returned is converted where it's called: a `malloc(size: i32)` is given a `size_t`. On the web a
+/// function has to be called as exactly the type it has.
+pub(crate) fn libc_types(ast: &Ast) -> Vec<(Id<Func>, Box<str>)> {
+    (written_by_hand(ast).into_iter())
+        .filter(|(id, _)| ast.funcs[*id].c_type.is_none())
+        .filter_map(|(id, theirs)| Some((id, theirs.c_type.clone()?)))
+        .collect()
+}
+
+/// Compares hand-written `extern { … }` declarations, which link to the C library, with
+/// what its headers say. A variadic function called as if it weren't (or the other way round) gets
+/// its arguments in the wrong places, without any error. Types are compared only for what C doesn't
+/// convert, as it does between its numbers and between its pointers (see `libc_types`).
+fn check_libc_declarations(ast: &Ast) -> Vec<LibraryError> {
+    let mut errors = Vec::new();
+    for (id, expected) in written_by_hand(ast) {
+        let func = &ast.funcs[id];
+        let n = expected.params.len();
+        let problem = (variadic_mismatch(expected.variadic, func.variadic))
+            .or_else(|| (func.params.len() != n).then(|| parameter_count(n, func.params.len())))
+            .or_else(|| not_converted(ast, func, expected));
+        let Some(problem) = problem else { continue };
+        errors.push(LibraryError::HeaderMismatch {
+            function: func.name.name.to_string(),
+            header: "libc".into(),
+            declared_there: func_text(ast, expected),
+            problem,
+            span: func.name.span.clone(),
+        });
     }
     errors
+}
+
+/// A number where C has a pointer, or the other way round, or a value from a function that returns none.
+fn not_converted(ast: &Ast, func: &Func, expected: &Func) -> Option<Message> {
+    #[derive(PartialEq)]
+    enum Kind {
+        Number,
+        Pointer,
+    }
+    let kind = |text: &str| {
+        if text == CSTR || ["*", "&", "fn("].iter().any(|start| text.starts_with(start)) {
+            return Some(Kind::Pointer);
+        }
+        let digits = text.strip_prefix(['i', 'u', 'f']).unwrap_or("");
+        let number = matches!(text, "bool" | "usize" | "isize") || digits.parse::<u16>().is_ok();
+        number.then_some(Kind::Number)
+    };
+    let differ = |a: &str, b: &str| kind(a).zip(kind(b)).is_some_and(|(a, b)| a != b);
+    for (ours, theirs) in func.params.iter().zip(&expected.params) {
+        let (written, there) = (param_text(ast, ours), param_text(ast, theirs));
+        if differ(&written, &there) {
+            return Some(parameter_type(&ours.name.name, &there, &written));
+        }
+    }
+    let (written, there) = (return_text(ast, func), return_text(ast, expected));
+    ((there == UNIT && written != UNIT) || differ(&written, &there)).then(|| returns_type(&there, &written))
 }
 
 /// `fn name(a: i32, ...) -> i32`, of a declaration.
@@ -272,6 +318,17 @@ fn parameter_count(expected: usize, written: usize) -> Message {
     )]
 }
 
+fn parameter_type(name: &str, there: &str, written: &str) -> Message {
+    msg!["parameter ", m::var(name), " is ", m::ty(there), " there, not ", m::ty(written)]
+}
+
+fn returns_type(there: &str, written: &str) -> Message {
+    match there == UNIT {
+        true => msg!["returns nothing there"],
+        false => msg!["returns ", m::ty(there), " there, not ", m::ty(written)],
+    }
+}
+
 fn variadic_mismatch(expected: bool, written: bool) -> Option<Message> {
     match (expected, written) {
         (true, false) => Some(msg!["takes extra arguments (", m::code("..."), ") there"]),
@@ -289,14 +346,7 @@ fn mismatch(ast: &Ast, func: &Func, expected: &Signature, structs: &Structs) -> 
     }
     for (written, (name, ty)) in types.iter().zip(&expected.params) {
         if !compatible(written, ty) {
-            return Some(msg![
-                "parameter ",
-                m::var(name),
-                " is ",
-                m::ty(ty),
-                " there, not ",
-                m::ty(written)
-            ]);
+            return Some(parameter_type(name, ty, written));
         }
     }
     if let Some(problem) = variadic_mismatch(expected.variadic, func.variadic) {
@@ -304,16 +354,7 @@ fn mismatch(ast: &Ast, func: &Func, expected: &Signature, structs: &Structs) -> 
     }
     let returns = return_text(ast, func);
     if !compatible(&returns, &expected.returns) {
-        return Some(if expected.returns == UNIT {
-            msg!["returns nothing there"]
-        } else {
-            msg![
-                "returns ",
-                m::ty(&expected.returns),
-                " there, not ",
-                m::ty(&returns)
-            ]
-        });
+        return Some(returns_type(&expected.returns, &returns));
     }
     None
 }

@@ -125,7 +125,6 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
   }
   ```
   Fixed (2026-12-11): a call given a `&C` was taken to maybe store something through it, because `c` holds the `&mut` of a reference it was reborrowed from, so the shared loan went to `.c` and lived as long as `c`. Only an argument with a `&mut` in it can be written through (`has_mut_ref`, `7-borrowcheck/src/lib.rs`). Test: `borrow_check/shared_reborrow_given_to_a_call_ends_with_it`.
-- [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
 

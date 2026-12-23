@@ -452,6 +452,9 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
     for (func, path) in linked_from {
         ast.funcs.copied_mut(func).library = Some(path);
     }
+    for (func, c_type) in crate::headers::libc_types(ast) {
+        ast.funcs.copied_mut(func).c_type = Some(c_type);
+    }
     drop_generated_duplicates(&mut errors);
     (found, errors)
 }

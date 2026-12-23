@@ -36,6 +36,7 @@ mod values;
 
 pub use cache::origins;
 pub use check::check_declarations;
+pub(crate) use check::libc_types;
 
 /// `extern "c";`: the C standard library, whose functions go in module `c`. It's always
 /// linked, so there's no library file to find, and its functions are spread over several
