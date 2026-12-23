@@ -580,6 +580,42 @@ fn a_build_that_fails_says_what_it_printed() {
 }
 
 #[test]
+fn the_c_a_build_makes_is_compiled_in_the_same_build() {
+    let (dir, app) = c_package(&[("answer.h", "int demo_answer(void);\n")], "");
+    let commit = dir.path().join("cache/git/example.invalid/me/libs/0123456789abcdef0123456789abcdef01234567");
+    let package = |makes: &str| {
+        let text = format!(
+            "Package {{ name: \"app\"\n    uses: [Dependency::Extern {{ url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", header: \"answer.h\", sources: [\"gen/*.c\"], glue: [\"glue.c\"] }}]\n    build: [run(\"sh\", [\"make.sh\"])] }}\n"
+        );
+        std::fs::write(app.join("@package.som"), text).unwrap();
+        std::fs::write(app.join("make.sh"), makes).unwrap();
+    };
+    std::fs::write(app.join("main.som"), "use demo\n\nfn main() -> i32 = demo::demo_answer()\n").unwrap();
+
+    // What isn't there once it ran is said, and which.
+    package("true\n");
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("cannot find file `glue.c`"), "{printed}");
+    assert!(printed.contains("no file matches `gen/*.c`"), "{printed}");
+
+    // Both a file beside the package and one in the repository.
+    package(&format!(
+        "mkdir -p '{0}/gen'\necho 'int glue(void); int demo_answer(void) {{ return glue() + 2; }}' > '{0}/gen/answer.c'\necho 'int glue(void) {{ return 40; }}' > glue.c\n",
+        commit.display()
+    ));
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(42), "{printed}");
+
+    // The plan is in the order it's run.
+    let out = som_with_cache(&dir, &app, &["build", "--plan", "."]);
+    let plan = String::from_utf8_lossy(&out.stdout);
+    let at = |verb: &str| plan.find(verb).unwrap_or_else(|| panic!("no `{verb}` in {plan}"));
+    assert!(at("runs  ") < at("compiles  "), "{plan}");
+}
+
+#[test]
 fn what_a_package_runs_is_shown_and_not_run_until_it_is_trusted() {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {

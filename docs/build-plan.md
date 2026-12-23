@@ -36,14 +36,14 @@ This runs code of 2 packages you haven't said you trust.
               1 file with zig cc -c -O2 -fPIC -ffunction-sections -fdata-sections -w -Irepo0/. -Ipackage package/stb.c
 
   protos  github.com/owner/protos at 9c1e2f70, used by app
+    runs      sh generate.sh at 9c1e2f70
+              reads /home/me/.cache/som/git/github.com/owner/protos/9c1e2f70/generate.sh
     patches   github.com/owner/proto-c at 77ab01c2 with fix-endian.patch, which is 5e1c309d
               /home/me/.cache/som/git/github.com/owner/protos/9c1e2f70/fix-endian.patch
     compiles  protos of github.com/owner/proto-c at 77ab01c2: gen/*.c
               14 files, each with zig cc -c -O2 … -std=c11 -fplugin=./x.so repo0/gen/a.c
     flags     of protos: -std=c11 -fplugin=./x.so
               ! -fplugin=./x.so isn't a flag known to be harmless: some have the C compiler run or read other files
-    runs      sh generate.sh at 9c1e2f70
-              reads /home/me/.cache/som/git/github.com/owner/protos/9c1e2f70/generate.sh
 
   1 package more is as you trusted before.
 

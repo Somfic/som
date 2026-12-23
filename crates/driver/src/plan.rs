@@ -111,13 +111,14 @@ impl Plan {
 fn planned(step: &Step, root: &Path, toolchain: &Toolchain) -> Option<Planned> {
     let folder = &step.found.folder;
     let commit = (step.found.git.as_ref()).map(|(repo, at)| crate::package::commit_at(root, repo, at));
-    let mut lines = extern_lines(step, root, toolchain);
-    // For another system no `build` is run.
-    if !toolchain.target.is_cross() {
-        lines.extend(
-            (step.package.build.iter()).map(|build| run_line(build, folder, commit.as_deref())),
-        );
-    }
+    // In the order it's run. For another system no `build` is.
+    let mut lines: Vec<Line> = match toolchain.target.is_cross() {
+        true => Vec::new(),
+        false => (step.package.build.iter())
+            .map(|build| run_line(build, folder, commit.as_deref()))
+            .collect(),
+    };
+    lines.extend(extern_lines(step, root, toolchain));
     if lines.is_empty() {
         return None;
     }

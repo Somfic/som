@@ -57,7 +57,8 @@ pub(crate) struct Problem {
 /// Gets the C code `package`, in `folder`, is built with, and links it where its library is made:
 /// each repository at the commit the `@package.lock` in `root` says, with its patches applied.
 /// What's wrong with it, as it's found: that a file the package says it has isn't there, that a
-/// pattern matches nothing in what's fetched, and why something can't be.
+/// pattern matches nothing in what's fetched, and why something can't be. What the package's `build` may make is
+/// looked for once that ran, by `compile`.
 pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Problem> {
     let mut problems = Vec::new();
     for (name, parts) in libraries(package) {
@@ -95,8 +96,12 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
                 find: vec![part.url.clone(), value.to_string()],
                 message,
             };
+            let mut missing = missing_patches(folder, part);
+            if package.build.is_empty() {
+                missing.extend(missing_glue(folder, part));
+            }
             problems.extend(
-                missing_files(folder, part)
+                missing
                     .into_iter()
                     .map(|(value, message)| about(&value, message)),
             );
@@ -131,11 +136,13 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
                     continue;
                 }
             };
-            problems.extend(
-                missing_in(&place, part)
-                    .into_iter()
-                    .map(|(value, message)| about(&value, message)),
-            );
+            if package.build.is_empty() {
+                problems.extend(
+                    missing_in(&place, part)
+                        .into_iter()
+                        .map(|(value, message)| about(&value, message)),
+                );
+            }
             if let Err(message) = link(&dir.join(format!("repo{i}")), &place) {
                 problems.push(here(message));
             }
@@ -144,10 +151,9 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
     problems
 }
 
-/// What the package says is in it, and isn't: its glue, and its patches.
-pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
-    let glue = part
-        .glue
+/// The glue the package says is in it, and isn't.
+pub(crate) fn missing_glue(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
+    part.glue
         .iter()
         .filter(|g| !folder.join(g).is_file())
         .map(|g| {
@@ -155,9 +161,13 @@ pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, St
                 g.clone(),
                 format!("cannot find file `{g}`: glue is C or C++ beside the `@package.som`"),
             )
-        });
-    let patches = part
-        .patches
+        })
+        .collect()
+}
+
+/// The patches the package says are in it, and aren't.
+pub(crate) fn missing_patches(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
+    part.patches
         .iter()
         .filter(|p| !folder.join(p).is_file())
         .map(|p| {
@@ -166,8 +176,8 @@ pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, St
                 shown.clone(),
                 format!("cannot find patch `{shown}`: relative to the `@package.som`"),
             )
-        });
-    glue.chain(patches).collect()
+        })
+        .collect()
 }
 
 /// What the entry says is in the repository `place`, and isn't: files its `sources` patterns
@@ -250,11 +260,35 @@ pub(crate) fn compile(
     toolchain: &Toolchain,
 ) -> Result<(), Failure> {
     for (name, parts) in libraries(package) {
+        if !package.build.is_empty() {
+            made_by_build(folder, name, &parts)?;
+        }
         crate::timings::time_in(Some(&group_of(name)), "build", || {
             compile_library(folder, name, &parts, toolchain)
         })?;
     }
     Ok(())
+}
+
+/// Whether the files library `name` is of are there, once the `build` of its package has made what it makes.
+fn made_by_build(folder: &Path, name: &str, parts: &[&ExternCode]) -> Result<(), Failure> {
+    let dir = folder_of(folder, name);
+    let missing: Vec<String> = (parts.iter().enumerate())
+        .flat_map(|(i, part)| {
+            let mut missing = missing_glue(folder, part);
+            missing.extend(missing_in(&dir.join(format!("repo{i}")), part));
+            missing
+        })
+        .map(|(_, message)| message)
+        .collect();
+    match missing.is_empty() {
+        true => Ok(()),
+        false => Err(Failure {
+            command: format!("compiling {name}"),
+            status: "a file isn't there, nor made by `build`".into(),
+            output: missing.join("\n"),
+        }),
+    }
 }
 
 /// The line of library `name` in the build's progress: its `clone`, `patch` and `build` are steps

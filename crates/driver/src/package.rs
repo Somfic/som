@@ -566,19 +566,11 @@ pub(crate) fn commit_at(root: &Path, repo: &str, at: &str) -> String {
     locked(root, repo, at).unwrap_or_else(|| at.to_ascii_lowercase())
 }
 
-/// Compiles the C code of each package in `order` and runs its `build`, a package's after those of the ones it uses:
-/// the `extern` pass of the build. For another system the C code is compiled, but no `build` is run: what one makes
+/// Runs the `build` of each package in `order` and compiles its C code, which that may have made, a package's after
+/// those of the ones it uses: the `extern` pass of the build. For another system the C code is compiled, but no `build` is run: what one makes
 /// is for the system som runs on.
 pub(crate) fn run_steps(order: &[Step], toolchain: &crate::Toolchain) -> Result<(), Vec<Error>> {
     for Step { found, package, .. } in order {
-        if let Err(failure) = crate::extern_code::compile(&found.folder, package, toolchain) {
-            return Err(vec![Error::Load(crate::LoadError::BuildFailed {
-                file: found.folder.join(som_lang::PACKAGE_FILE),
-                command: failure.command,
-                status: failure.status,
-                output: failure.output,
-            })]);
-        }
         let steps = match toolchain.target.is_cross() {
             true => &[][..],
             false => &package.build[..],
@@ -605,6 +597,14 @@ pub(crate) fn run_steps(order: &[Step], toolchain: &crate::Toolchain) -> Result<
                 command: shown(step),
                 status,
                 output: text,
+            })]);
+        }
+        if let Err(failure) = crate::extern_code::compile(&found.folder, package, toolchain) {
+            return Err(vec![Error::Load(crate::LoadError::BuildFailed {
+                file: found.folder.join(som_lang::PACKAGE_FILE),
+                command: failure.command,
+                status: failure.status,
+                output: failure.output,
             })]);
         }
     }
@@ -1747,9 +1747,13 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
                     };
                     say(find, message);
                 }
-                let mut missing = crate::extern_code::missing_files(folder, code);
-                if let Some(place) = cached_checkout(&code.url, &code.at, folder) {
-                    missing.extend(crate::extern_code::missing_in(&place, code));
+                let mut missing = crate::extern_code::missing_patches(folder, code);
+                // The others may be what its `build` makes.
+                if package.build.is_empty() {
+                    missing.extend(crate::extern_code::missing_glue(folder, code));
+                    if let Some(place) = cached_checkout(&code.url, &code.at, folder) {
+                        missing.extend(crate::extern_code::missing_in(&place, code));
+                    }
                 }
                 for (value, message) in missing {
                     say(vec![code.url.clone(), value], message);

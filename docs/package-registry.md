@@ -185,6 +185,8 @@ Package {
 - **None of it is run until it's trusted**, nor is C code compiled: `som build` shows what it would run and asks, and
   `som build --trust` says yes beforehand, for a script or CI. It's asked about again only when it changes
   (`docs/build-plan.md`).
+- **C files it makes** needn't be there before: a `sources` pattern or `glue` file that isn't there is an error once
+  `build` ran.
 - **A failure** shows what the program printed.
 
 ### `@package.lock`
