@@ -198,6 +198,13 @@ pub fn show() {
     }
 }
 
+/// Leaves out of how long the build took the time it waited for an answer.
+pub fn waited(waited: Duration) {
+    if let Some(build) = BUILD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        build.state.lock().unwrap_or_else(|e| e.into_inner()).started += waited;
+    }
+}
+
 /// The build's done: how long it took, if it worked, which is remembered for the next.
 pub fn finish(worked: bool) -> Option<Took> {
     let build = BUILD.lock().unwrap_or_else(|e| e.into_inner()).take()?;

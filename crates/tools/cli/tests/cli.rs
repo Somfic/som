@@ -8,6 +8,7 @@ const PROGRAM: &str = "fn main() -> i32 {\n    let x = 40;\n    x + 2\n}\n";
 fn som(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_som"))
         .current_dir(dir)
+        .env("SOM_ACCEPTED", dir.join(".accepted"))
         .args(args)
         .output()
         .expect("som runs")
@@ -554,7 +555,13 @@ fn a_package_builds_what_its_package_file_says_before_the_program_is_built() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(!log.exists());
 
+    // Nor does building, until what it runs is accepted, the program's own too.
     let out = som(&dir.path().join("app"), &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("runs      sh -c \"echo app"), "{printed}");
+    assert!(!log.exists());
+
+    let out = som(&dir.path().join("app"), &["run", "--accept", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "shapes\ntwo words\napp\n");
 }
@@ -568,53 +575,102 @@ fn a_build_that_fails_says_what_it_printed() {
         "Package { name: \"app\"\n    build: [run(\"sh\", [\"-c\", \"echo no compiler >&2; exit 3\"])] }\n",
     )
     .unwrap();
-    let out = som(dir.path(), &["run", "."]);
+    let out = som(dir.path(), &["run", "--accept", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{printed}");
     assert!(printed.contains("failed (exit status: 3)") && printed.contains("no compiler"), "{printed}");
 }
 
 #[test]
-fn a_git_package_builds_only_when_asked() {
+fn what_a_package_runs_is_shown_and_not_run_until_it_is_accepted() {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    let commit = "0123456789abcdef0123456789abcdef01234567";
-    let fetched = format!("cache/git/example.invalid/me/libs/{commit}/shapes");
-    write(&format!("{fetched}/shapes.som"), "pub fn area(w: i32, h: i32) -> i32 = w * h\n");
-    write(
-        &format!("{fetched}/@package.som"),
-        "Package { name: \"shapes\"\n    build: [run(\"touch\", [\"built\"])] }\n",
-    );
-    write(
-        "app/@package.som",
-        "Package { name: \"app\"\n    uses: [git(\"example.invalid/me/libs/shapes\", \"main\")] }\n",
-    );
+    let commits = ["0123456789abcdef0123456789abcdef01234567", "123456789abcdef0123456789abcdef012345678"];
+    let fetched = |n: usize| format!("cache/git/example.invalid/me/libs/{}/shapes", commits[n]);
+    for n in 0..2 {
+        write(&format!("{}/shapes.som", fetched(n)), "pub fn area(w: i32, h: i32) -> i32 = w * h\n");
+        write(&format!("{}/@package.som", fetched(n)), "Package { name: \"shapes\"\n    build: [run(\"touch\", [\"built\"])] }\n");
+    }
+    let built = |n: usize| dir.path().join(fetched(n)).join("built").exists();
+    let at = |n: usize| write("app/@package.lock", &format!("example.invalid/me/libs main {}\n", commits[n]));
+    write("app/@package.som", "Package { name: \"app\"\n    uses: [git(\"example.invalid/me/libs/shapes\", \"main\")] }\n");
     write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::area(6, 7)\n");
-    write("app/@package.lock", &format!("example.invalid/me/libs main {commit}\n"));
-    let som = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_som"))
-            .current_dir(dir.path().join("app"))
-            .env("SOM_CACHE", dir.path().join("cache"))
-            .args(args)
-            .output()
-            .expect("som runs")
+    at(0);
+    let app = dir.path().join("app");
+    let refused = |with: &[&str]| {
+        let out = som_with_cache(&dir, &app, &["run", "."]);
+        let printed = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{printed}");
+        for with in with {
+            assert!(printed.contains(with), "no `{with}` in {printed}");
+        }
     };
-    // Said, not stopped by: what it builds is used if it's there.
-    let out = som(&["run", "."]);
-    let printed = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(42), "{printed}");
-    assert!(printed.contains("--allow-build"), "{printed}");
-    assert!(!dir.path().join(&fetched).join("built").exists());
+    let runs = |args: &[&str]| {
+        let out = som_with_cache(&dir, &app, args);
+        assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    refused(&["shapes  example.invalid/me/libs/shapes at 01234567, used by app", "runs      touch built at 01234567", "`som run --accept`"]);
+    let plan = stdout(&som_with_cache(&dir, &app, &["build", "--plan"]));
+    assert!(plan.contains("touch built") && !plan.contains("(accepted)"), "{plan}");
+    assert!(!built(0));
 
-    let out = som(&["run", ".", "--allow-build"]);
-    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(dir.path().join(&fetched).join("built").exists());
+    runs(&["run", "--accept", "."]);
+    assert!(built(0));
+    // It's kept, for the next time.
+    runs(&["run", "."]);
+    let plan = stdout(&som_with_cache(&dir, &app, &["build", "--plan"]));
+    assert!(plan.contains("(accepted)"), "{plan}");
+
+    // The same command can do something else at another commit.
+    at(1);
+    refused(&["- runs      touch built at 01234567", "+ runs      touch built at 12345678"]);
+    assert!(!built(1));
+    runs(&["run", "--accept", "."]);
+    // Both are accepted: two programs can use two of them.
+    at(0);
+    runs(&["run", "."]);
 }
 
+#[test]
+fn a_package_that_only_compiles_c_is_asked_about_when_how_it_does_changes() {
+    let (dir, app) = c_package(&ANSWER, "git(\"example.invalid/me/wrap\", \"main\")");
+    let wrap = |n: usize, flags: &str| {
+        let commit = format!("{n:040}");
+        let folder = dir.path().join(format!("cache/git/example.invalid/me/wrap/{commit}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let code = format!("Dependency::Extern {{ url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", header: \"answer.h\", sources: [\"answer.c\"], flags: [{flags}] }}");
+        std::fs::write(folder.join("@package.som"), format!("Package {{ name: \"wrap\"\n    uses: [{code}] }}\n")).unwrap();
+        std::fs::write(folder.join("wrap.som"), "use demo\n\npub fn answer() -> i32 = demo::demo_answer()\n").unwrap();
+        let libs = "example.invalid/me/libs main 0123456789abcdef0123456789abcdef01234567";
+        std::fs::write(app.join("@package.lock"), format!("{libs}\nexample.invalid/me/wrap main {commit}\n")).unwrap();
+    };
+    std::fs::write(app.join("main.som"), "use wrap\n\nfn main() -> i32 = wrap::answer()\n").unwrap();
+    let run = |args: &[&str]| {
+        let out = som_with_cache(&dir, &app, args);
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    wrap(1, "\"-O2\"");
+    let (code, printed) = run(&["run", "."]);
+    assert!(code == Some(1) && printed.contains("compiles  demo of example.invalid/me/libs at 01234567: answer.c"), "{printed}");
+    assert!(printed.contains("1 file with ") && !printed.contains("! "), "{printed}");
+    let (code, printed) = run(&["run", "--accept", "."]);
+    assert_eq!(code, Some(42), "{printed}");
+
+    // Another commit of the package that compiles the same, the same way.
+    wrap(2, "\"-O2\"");
+    let (code, printed) = run(&["run", "."]);
+    assert_eq!(code, Some(42), "{printed}");
+
+    wrap(3, "\"-O2\", \"-fplugin=./x.so\"");
+    let (code, printed) = run(&["run", "."]);
+    assert!(code == Some(1) && printed.contains("- flags     of demo: -O2\n"), "{printed}");
+    assert!(printed.contains("+ flags     of demo: -O2 -fplugin=./x.so") && printed.contains("! -fplugin=./x.so"), "{printed}");
+    assert!(!printed.contains("compiles"), "only what changed is shown: {printed}");
+}
 
 #[test]
 fn a_library_that_has_to_be_installed_is_said_by_the_package_that_uses_it() {
@@ -811,10 +867,20 @@ fn c_package(files: &[(&str, &str)], uses: &str) -> (tempfile::TempDir, std::pat
     (dir, app)
 }
 
+/// `som` with what it runs accepted, but where that's what is tested.
 fn run_with_cache(dir: &tempfile::TempDir, app: &Path, args: &[&str]) -> Output {
+    let mut args = args.to_vec();
+    if matches!(args[0], "run" | "build") {
+        args.insert(1, "--accept");
+    }
+    som_with_cache(dir, app, &args)
+}
+
+fn som_with_cache(dir: &tempfile::TempDir, app: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_som"))
         .current_dir(app)
         .env("SOM_CACHE", dir.path().join("cache"))
+        .env("SOM_ACCEPTED", dir.path().join("accepted"))
         .args(args)
         .output()
         .expect("som runs")

@@ -182,11 +182,10 @@ Package {
 - **Left to the program it runs:** som doesn't know what's up to date. `make` does, and a build
   that has nothing to do is quick.
 - **Another system:** nothing is run for `--platform` of another: the libraries here aren't its.
-- **A git package's** `build` is code from elsewhere, so it's run only with `--allow-build`;
-  without it, it's skipped with a warning saying which package asked for what. If what it builds
-  is there already, it's used as it is; if not, the missing library is an error of its own, as ever.
+- **None of it is run until it's accepted**, nor is C code compiled: `som build` shows what it would run and asks, and
+  `som build --accept` says yes beforehand, for a script or CI. It's asked about again only when it changes
+  (`docs/build-plan.md`).
 - **A failure** shows what the program printed.
-- `docs/build-plan.md` is how all of this is to be shown before any of it runs.
 
 ### `@package.lock`
 

@@ -132,12 +132,6 @@ pub enum Warning {
     /// Code with a shorter form that means the same: `for … if c`, `return x if c`, `.x`,
     /// `x?`. Said with `--hints`.
     Shorter(crate::shorter::Shorter),
-    /// A git package's `build`, which isn't run unless it's asked for: what it builds may be
-    /// missing, or as it was.
-    BuildSkipped {
-        package: String,
-        command: String,
-    },
 }
 
 impl Warning {
@@ -160,7 +154,6 @@ impl Warning {
             Warning::Suspicious(s) => format!("{:?}", s.kind),
             Warning::Signature(h) => format!("{:?}", h.kind),
             Warning::Shorter(s) => format!("{:?}", s.kind),
-            Warning::BuildSkipped { .. } => "BuildSkipped".to_string(),
         };
         variant_name(&debug)
     }
@@ -217,18 +210,6 @@ impl Warning {
             Warning::Suspicious(s) => s.to_diagnostic(),
             Warning::Signature(h) => h.to_diagnostic(),
             Warning::Shorter(s) => s.to_diagnostic(),
-            Warning::BuildSkipped { package, command } => Diagnostic::warning(msg![
-                "the git package ",
-                som_base::message::module(package),
-                " builds with ",
-                som_base::message::command(command),
-                ", which wasn't run"
-            ])
-            .with_hint(msg![
-                "its code is from elsewhere, so it's run only if you say so, with ",
-                som_base::message::command("--allow-build"),
-                "; what it builds is used as it is, if it's there"
-            ]),
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])

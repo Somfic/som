@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use som_base::{message as m, msg};
 
 use crate::toolchain::Os;
-use crate::{Error, Failed, Options, Session, Warning, check_loaded_on, load};
+use crate::{Error, Failed, Options, Session, check_loaded_on, load};
 
 /// What a package's `@package.som` says it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -500,28 +500,44 @@ fn releases(root: &Path) -> Vec<Locked> {
         .collect()
 }
 
+/// A package to build.
+pub(crate) struct Step {
+    pub found: Found,
+    pub package: Package,
+    /// The packages that use it, the program's by its name too: none for the program itself.
+    pub used_by: Vec<String>,
+}
+
 /// The packages the program at `path` uses, and its own, in the order they're built: each after
 /// the ones it uses.
-fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)>, Vec<Error>> {
+pub(crate) fn in_build_order(root: &Path, options: &Options) -> Result<Vec<Step>, Vec<Error>> {
+    use std::collections::HashMap;
     fn visit(
         found: Found,
         root: &Path,
         options: &Options,
-        seen: &mut Vec<PathBuf>,
-        order: &mut Vec<(Found, Package)>,
+        users: &mut HashMap<PathBuf, Vec<String>>,
+        order: &mut Vec<Step>,
     ) -> Result<(), Vec<Error>> {
-        if seen.contains(&found.folder) {
-            return Ok(());
-        }
-        seen.push(found.folder.clone());
         let Some(file) = package_file(&found.folder) else {
             return Ok(());
         };
-        for used in dependencies(&found.folder, root, options)? {
-            visit(used, root, options, seen, order)?;
-        }
         let package = cached(&file, options)?;
-        order.push((found, package));
+        for used in dependencies(&found.folder, root, options)? {
+            let seen = users.contains_key(&used.folder);
+            users
+                .entry(used.folder.clone())
+                .or_default()
+                .push(package.name.clone());
+            if !seen {
+                visit(used, root, options, users, order)?;
+            }
+        }
+        order.push(Step {
+            found,
+            package,
+            used_by: Vec::new(),
+        });
         Ok(())
     }
     let program = Found {
@@ -530,49 +546,26 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
         git: None,
     };
     let mut order = Vec::new();
+    let mut users = HashMap::from([(program.folder.clone(), Vec::new())]);
     settle(root, root, options);
-    visit(program, root, options, &mut Vec::new(), &mut order)?;
+    visit(program, root, options, &mut users, &mut order)?;
+    for step in &mut order {
+        step.used_by = users.remove(&step.found.folder).unwrap_or_default();
+    }
     Ok(order)
 }
 
-/// Runs what builds the C libraries of the program at `path` and the packages it uses, the
-/// `build` of each `@package.som`, a package's after those of the ones it uses (the C code they're made of is
-/// fetched already, by loading, and each library is compiled first). A git package's `build` is run only with `allow_git`, as
-/// fetching one shouldn't be running its code: it's said as a warning instead. For another system
-/// the C code is compiled, but no `build` is run: what one makes is for the system som runs on. It's the `extern` pass of the build, when
-/// there's anything to run.
-pub fn build_packages(
-    path: &Path,
-    options: &Options,
-    allow_git: bool,
-) -> Result<Vec<Warning>, Vec<Error>> {
-    let root = load::program_folder(path);
-    let order = in_build_order(&root, options)?;
-    if order
-        .iter()
-        .all(|(_, package)| package.build.is_empty() && !has_extern(package))
-    {
-        return Ok(Vec::new());
-    }
-    run_steps(&order, allow_git, &options.toolchain)
+/// The commit `repo` is used at where a package says `at`: what the `@package.lock` in `root` says, or
+/// `at` itself, which is one then.
+pub(crate) fn commit_at(root: &Path, repo: &str, at: &str) -> String {
+    locked(root, repo, at).unwrap_or_else(|| at.to_ascii_lowercase())
 }
 
-/// Whether `package` is built with C code of a git repository.
-fn has_extern(package: &Package) -> bool {
-    package
-        .uses
-        .iter()
-        .any(|used| matches!(used, Dependency::Extern(_)))
-}
-
-/// Runs the `build` of each package in `order`.
-fn run_steps(
-    order: &[(Found, Package)],
-    allow_git: bool,
-    toolchain: &crate::Toolchain,
-) -> Result<Vec<Warning>, Vec<Error>> {
-    let mut skipped = Vec::new();
-    for (found, package) in order {
+/// Compiles the C code of each package in `order` and runs its `build`, a package's after those of the ones it uses:
+/// the `extern` pass of the build. For another system the C code is compiled, but no `build` is run: what one makes
+/// is for the system som runs on.
+pub(crate) fn run_steps(order: &[Step], toolchain: &crate::Toolchain) -> Result<(), Vec<Error>> {
+    for Step { found, package, .. } in order {
         if let Err(failure) = crate::extern_code::compile(&found.folder, package, toolchain) {
             return Err(vec![Error::Load(crate::LoadError::BuildFailed {
                 file: found.folder.join(som_lang::PACKAGE_FILE),
@@ -586,14 +579,6 @@ fn run_steps(
             false => &package.build[..],
         };
         for step in steps {
-            let shown = shown(step);
-            if found.git.is_some() && !allow_git {
-                skipped.push(Warning::BuildSkipped {
-                    package: package.name.clone(),
-                    command: shown,
-                });
-                continue;
-            }
             let group = crate::extern_code::group_of(&package.name);
             let output = crate::timings::time_in(Some(&group), "run", || {
                 std::process::Command::new(&step.program)
@@ -612,13 +597,13 @@ fn run_steps(
             };
             return Err(vec![Error::Load(crate::LoadError::BuildFailed {
                 file: found.folder.join(som_lang::PACKAGE_FILE),
-                command: shown,
+                command: shown(step),
                 status,
                 output: text,
             })]);
         }
     }
-    Ok(skipped)
+    Ok(())
 }
 
 /// Runs what fetches, as a pass of the build: `fetch` for a package, or `clone` on the line of the
@@ -928,7 +913,7 @@ pub(crate) fn fetch_in(
 }
 
 /// Where `commit` of `repo` is fetched to.
-fn checkout_of(repo: &str, commit: &str) -> PathBuf {
+pub(crate) fn checkout_of(repo: &str, commit: &str) -> PathBuf {
     let clean = |s: &str| s.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
     git_cache()
         .join(repo.split('/').map(clean).collect::<Vec<_>>().join("/"))
@@ -1447,7 +1432,7 @@ fn says(locked: &Locked) -> String {
 }
 
 /// `host/owner/repo` of a git `url`, which may go on to a folder in it.
-fn repo_of(url: &str) -> Option<String> {
+pub(crate) fn repo_of(url: &str) -> Option<String> {
     let bare = url
         .split_once("://")
         .map_or(url, |(_, rest)| rest)

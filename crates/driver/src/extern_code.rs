@@ -37,7 +37,7 @@ pub(crate) fn folder_of(package: &Path, name: &str) -> PathBuf {
 
 /// The C code `package` says it's built with, a library for each name: what it's of, in the order
 /// it's written.
-fn libraries(package: &Package) -> BTreeMap<&str, Vec<&ExternCode>> {
+pub(crate) fn libraries(package: &Package) -> BTreeMap<&str, Vec<&ExternCode>> {
     let mut found: BTreeMap<&str, Vec<&ExternCode>> = BTreeMap::new();
     for used in &package.uses {
         if let Dependency::Extern(code) = used {
@@ -263,6 +263,51 @@ pub(crate) fn group_of(name: &str) -> String {
     format!("{}{name}", crate::timings::EXTERN)
 }
 
+/// How many files library `name`, of `parts`, of the package in `folder` is compiled from, and the command for
+/// one of them, with what's in the library's folder named from there.
+pub(crate) fn preview(
+    folder: &Path,
+    name: &str,
+    parts: &[&ExternCode],
+    toolchain: &Toolchain,
+) -> Option<(usize, String)> {
+    let dir = folder_of(folder, name);
+    let jobs = jobs_of(&dir, parts).ok()?;
+    let command = typed(&command_of(toolchain, jobs.first()?, &includes_of(&dir, parts)));
+    let file = jobs.first()?.file.display().to_string();
+    let command = format!("{command} {file}").replace(&format!("{}/", dir.display()), "");
+    Some((jobs.len(), command))
+}
+
+/// Where `#include` looks for the library in `dir`: what each repository says, `.` if it says nothing, and the
+/// package's, for the glue.
+fn includes_of(dir: &Path, parts: &[&ExternCode]) -> Vec<PathBuf> {
+    (parts.iter().enumerate())
+        .flat_map(|(i, part)| {
+            let place = dir.join(format!("repo{i}"));
+            part.include.iter().map(move |include| place.join(include))
+        })
+        .chain([dir.join("package"), dir.join("package").join("include")])
+        .filter(|dir| dir.is_dir())
+        .collect()
+}
+
+/// The files the library in `dir` is compiled from.
+fn jobs_of<'a>(dir: &Path, parts: &[&'a ExternCode]) -> Result<Vec<Job<'a>>, Failure> {
+    let mut jobs = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let place = dir.join(format!("repo{i}"));
+        let mut files = expand(&place, &part.sources, &part.skip).map_err(|message| Failure {
+            command: format!("sources of {}", part.url),
+            status: "failed".into(),
+            output: message,
+        })?;
+        files.extend(part.glue.iter().map(|glue| dir.join("package").join(glue)));
+        jobs.extend(files.into_iter().map(|file| Job { file, part: *part }));
+    }
+    Ok(jobs)
+}
+
 /// Compiles library `name`, of `parts`, of the package in `folder`.
 fn compile_library(
     folder: &Path,
@@ -273,28 +318,8 @@ fn compile_library(
     {
         let dir = folder_of(folder, name);
         let made = crate::extern_dir::made_in(&dir, &toolchain.target);
-        let mut jobs = Vec::new();
-        // Where `#include` looks: what each repository says, `.` if it says nothing, and the
-        // package's, for the glue.
-        let includes: Vec<PathBuf> = (parts.iter().enumerate())
-            .flat_map(|(i, part)| {
-                let place = dir.join(format!("repo{i}"));
-                part.include.iter().map(move |include| place.join(include))
-            })
-            .chain([dir.join("package"), dir.join("package").join("include")])
-            .filter(|dir| dir.is_dir())
-            .collect();
-        for (i, part) in parts.iter().enumerate() {
-            let place = dir.join(format!("repo{i}"));
-            let mut files =
-                expand(&place, &part.sources, &part.skip).map_err(|message| Failure {
-                    command: format!("sources of {}", part.url),
-                    status: "failed".into(),
-                    output: message,
-                })?;
-            files.extend(part.glue.iter().map(|glue| dir.join("package").join(glue)));
-            jobs.extend(files.into_iter().map(|file| Job { file, part: *part }));
-        }
+        let includes = includes_of(&dir, parts);
+        let jobs = jobs_of(&dir, parts)?;
         let objects = (jobs.iter())
             .map(|job| object_of(&dir, &made, &job.file))
             .collect::<Vec<PathBuf>>();
@@ -384,14 +409,8 @@ fn run_jobs(
     }
 }
 
-/// Compiles one file, unless its object is newer than it and every file it read, and was made
-/// the same way: whether it did.
-fn compile_one(
-    toolchain: &Toolchain,
-    job: &Job,
-    object: &Path,
-    includes: &[PathBuf],
-) -> Result<bool, Failure> {
+/// What compiles `job`, but for the names of the file and what it makes.
+fn command_of(toolchain: &Toolchain, job: &Job, includes: &[PathBuf]) -> Command {
     let mut cmd = match is_cxx(&job.file) {
         true => toolchain.cxx_command(),
         false => toolchain.c_command(),
@@ -407,6 +426,18 @@ fn compile_one(
     cmd.args(includes.iter().map(|dir| format!("-I{}", dir.display())));
     cmd.args(job.part.defines.iter().map(|define| format!("-D{define}")));
     cmd.args(&job.part.flags);
+    cmd
+}
+
+/// Compiles one file, unless its object is newer than it and every file it read, and was made
+/// the same way: whether it did.
+fn compile_one(
+    toolchain: &Toolchain,
+    job: &Job,
+    object: &Path,
+    includes: &[PathBuf],
+) -> Result<bool, Failure> {
+    let mut cmd = command_of(toolchain, job, includes);
     let depfile = object.with_extension("d");
     cmd.arg("-MMD")
         .arg("-MF")

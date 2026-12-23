@@ -1,5 +1,6 @@
 mod fix;
 mod format;
+mod plan;
 mod profile;
 mod progress;
 mod serve;
@@ -159,10 +160,14 @@ struct BuildArgs {
     #[arg(short, long)]
     verbose: bool,
 
-    /// Run the `build` of the git packages it uses too: it's their code that runs, so it's
-    /// only done when asked (a `local` package's always is)
+    /// Accept what the build runs besides som, the C code and commands of its packages, and build. It's
+    /// asked about again only when that changes
     #[arg(long)]
-    allow_build: bool,
+    accept: bool,
+
+    /// Show everything the build runs besides som, and build nothing
+    #[arg(long, conflicts_with = "accept")]
+    plan: bool,
 
     /// How much the C compiler optimizes: 0 (none), 1, 2, 3 (most), s (small), z (smallest)
     #[arg(
@@ -507,6 +512,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
 
     match cli.command {
+        Command::Run { path, build, .. } | Command::Test { path, build, .. } if build.plan => {
+            show_plan(&[path], &build, &targets(&build.check))
+        }
         Command::Run { path, build, args } => run(&path, &build, &args, false),
         Command::Test { path, build, filter } => {
             if let Some(filter) = filter {
@@ -555,6 +563,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                     format!(" has {} packages to build", found.len()),
                 ]);
                 return ExitCode::FAILURE;
+            }
+            if build.plan {
+                return show_plan(&found, &build, &targets);
             }
             let mut ok = true;
             for target in &targets {
@@ -1343,28 +1354,45 @@ fn report(path: &Path, failed: Failed) {
     ui::tally();
 }
 
-/// Runs what builds the C libraries of the package at `path` and the packages it uses, their
-/// `@package.som`'s `build`: whether it could.
-fn build_extern(path: &Path, build: &BuildArgs, target: &Target) -> bool {
-    let options = options(&build.check, target, false);
-    match som_driver::build_packages(path, &options, build.allow_build) {
-        Ok(warnings) => {
-            for warning in &warnings {
-                ui::warning(warning);
+/// Compiles the C code of the package at `path` and the packages it uses, and runs their `build`s, once that's
+/// accepted: whether it could. `command` is what was typed.
+fn build_extern(path: &Path, build: &BuildArgs, target: &Target, command: &str) -> bool {
+    let planned = match som_driver::Plan::of(path, &options(&build.check, target, false)) {
+        Ok(plan) if !plan::accepted(&plan, build.accept, command, path) => return false,
+        Ok(plan) => plan.run(),
+        Err(errors) => Err(errors),
+    };
+    planned.map_err(|errors| report_errors(path, errors)).is_ok()
+}
+
+/// `--plan`: shows what building each of `paths` for each of `targets` runs.
+fn show_plan(paths: &[PathBuf], build: &BuildArgs, targets: &[Target]) -> ExitCode {
+    let mut code = ExitCode::SUCCESS;
+    for target in targets {
+        for path in paths {
+            if paths.len() * targets.len() > 1 {
+                println!("== {} {}", path.display(), target.triple().map_or("", |t| t.name()));
             }
-            true
-        }
-        Err(errors) => {
-            report(
-                path,
-                Failed {
-                    errors,
-                    warnings: Vec::new(),
-                },
-            );
-            false
+            match som_driver::Plan::of(path, &options(&build.check, target, false)) {
+                Ok(plan) => plan::show(&plan),
+                Err(errors) => {
+                    report_errors(path, errors);
+                    code = ExitCode::FAILURE;
+                }
+            }
         }
     }
+    code
+}
+
+fn report_errors(path: &Path, errors: Vec<som_driver::Error>) {
+    report(
+        path,
+        Failed {
+            errors,
+            warnings: Vec::new(),
+        },
+    );
 }
 
 /// Where a program's executable goes by default: in the build folder next to its
@@ -1382,7 +1410,7 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
     let started = std::time::SystemTime::now();
-    let extern_built = build_extern(path, build, target);
+    let extern_built = build_extern(path, build, target, "som build");
     let key = fresh_key(path, build, target);
     let exe = target.executable(&output);
     // Nothing's changed since it was built: building it again would make the same.
@@ -1502,7 +1530,7 @@ fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
     );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
-    if !build_extern(folder, build, target) {
+    if !build_extern(folder, build, target, "som build") {
         progress::finish(false);
         return false;
     }
@@ -1671,7 +1699,8 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     };
     let output = default_output(path, target);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let checked = build_extern(path, build, target)
+    let command = if test { "som test" } else { "som run" };
+    let checked = build_extern(path, build, target, command)
         .then(|| compile(path, &build.check, target, &output, test))
         .flatten();
     let Some(checked) = checked else {
