@@ -616,6 +616,109 @@ fn a_git_package_builds_only_when_asked() {
 }
 
 
+/// A registry, in a git repository of its own, with `packages/<name>` as each of `files` says.
+fn registry(dir: &Path, files: &[(&str, &str)]) {
+    let git = |args: &[&str]| {
+        let done = Command::new("git").current_dir(dir).args(args).output().expect("git runs");
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    };
+    std::fs::create_dir_all(dir.join("packages")).unwrap();
+    git(&["init", "--quiet", "-b", "main"]);
+    for (name, text) in files {
+        std::fs::write(dir.join("packages").join(name), text).unwrap();
+    }
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "index"]);
+}
+
+#[test]
+fn a_package_of_the_registry_is_the_lowest_version_that_does_for_all_that_use_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commit = |n: usize| format!("{n:040}");
+    // Fetched before, each version of `shapes` with another answer: the host can't be reached.
+    for n in 1..=4 {
+        let at = format!("cache/git/example.invalid/me/shapes/{}", commit(n));
+        write(&format!("{at}/@package.som"), "Package { name: \"shapes\" }\n");
+        write(&format!("{at}/shapes.som"), &format!("pub fn sides() -> i32 = {n}\n"));
+    }
+    let lines = format!("cache/git/example.invalid/me/lines/{}", commit(9));
+    write(&format!("{lines}/@package.som"), "Package { name: \"lines\"\n    uses: [package(\"shapes\", \"0.1.1\")] }\n");
+    write(&format!("{lines}/lines.som"), "use shapes\n\npub fn twice() -> i32 = shapes::sides() * 10\n");
+    let shapes = |to: usize| {
+        let versions = ["0.1.0", "0.1.1", "0.1.2", "0.2.0"];
+        let all = versions.iter().enumerate().filter(|(i, _)| *i < to || *i == 3);
+        let all: String = all.map(|(i, v)| format!("{v} {}\n", commit(i + 1))).collect();
+        format!("repository example.invalid/me/shapes\n{all}")
+    };
+    let index = dir.path().join("index");
+    let of_lines = format!("repository example.invalid/me/lines\n0.1.0 {}\n", commit(9));
+    registry(&index, &[("shapes", &shapes(2)), ("lines", &of_lines)]);
+
+    let uses = |uses: &str| write("app/@package.som", &format!("Package {{ name: \"app\"\n    uses: [{uses}] }}\n"));
+    let som = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .env("SOM_REGISTRY", &index)
+            .args(args)
+            .output()
+            .expect("som runs")
+    };
+    let runs = |gives: i32| {
+        let out = som(&["run", "."]);
+        assert_eq!(out.status.code(), Some(gives), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    let fails = |args: &[&str], with: &str| {
+        let out = som(args);
+        let printed = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && printed.contains(with), "{printed}");
+    };
+
+    uses("package(\"shapes\", \"0.1\")");
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::sides()\n");
+    runs(1);
+
+    // `lines` needs a newer one, and is found after it: both get that.
+    uses("package(\"shapes\", \"0.1\"), package(\"lines\", \"0.1\")");
+    write("app/main.som", "use shapes\nuse lines\n\nfn main() -> i32 = lines::twice() + shapes::sides()\n");
+    runs(22);
+    let lock = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
+    assert!(lock.contains(&format!("example.invalid/me/shapes v0.1.1 {} shapes\n", commit(2))), "{lock}");
+    assert!(!lock.contains("v0.1.0 0000000000000000000000000000000000000001"), "{lock}");
+
+    // A newer version is used once asked for, but not one that may break the program.
+    registry(&index, &[("shapes", &shapes(3))]);
+    runs(22);
+    let out = som(&["package", "update"]);
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && printed.contains("shapes: 0.1.1 -> 0.1.2"), "{printed}");
+    runs(33);
+    let out = som(&["package"]);
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(printed.contains("uses shapes 0.1 (0.1.2)"), "{printed}");
+
+    // Without the registry, what's locked is all it needs.
+    std::fs::remove_dir_all(dir.path().join("cache/registry")).unwrap();
+    std::fs::rename(&index, dir.path().join("away")).unwrap();
+    runs(33);
+    std::fs::rename(dir.path().join("away"), &index).unwrap();
+
+    uses("package(\"shapes\", \"0.2\"), package(\"lines\", \"0.1\")");
+    fails(&["check", "."], "a program has one version of a package");
+    uses("package(\"shape\", \"0.1\")");
+    fails(&["check", "."], "the registry has no package `shape`");
+    fails(&["check", "."], "━━━━━━━ did you mean `shapes`?");
+    fails(&["check", "."], "./@package.som:2:20");
+    uses("package(\"shapes\", \"0.3\")");
+    std::fs::remove_file(dir.path().join("app/@package.lock")).unwrap();
+    fails(&["check", "."], "━━━━━ the newest is 0.2.0");
+}
+
 /// A fetched repository of C, in the cache where a lock that says its commit finds it: a host that
 /// can't be reached shows nothing is fetched again.
 fn c_package(files: &[(&str, &str)], uses: &str) -> (tempfile::TempDir, std::path::PathBuf) {

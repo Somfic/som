@@ -130,6 +130,8 @@ impl LoadError {
                         "a package says what it uses in its ",
                         m::code(som_lang::PACKAGE_FILE),
                         ": ",
+                        m::code("uses: [package(\"name\", \"0.1\")]"),
+                        ", ",
                         m::code("uses: [local(\"path\")]"),
                         " or ",
                         m::code("uses: [git(\"github.com/owner/repo\", \"v1\")]")
@@ -783,6 +785,7 @@ impl Loader {
         self.roots.insert(module);
         let unit = self.ast.modules[module].unit.to_string();
         let folder = self.ast.modules[module].path.clone();
+        crate::package::settle(&folder, &self.root, &self.package_options());
         self.declare_dependencies(&unit, &folder);
     }
 

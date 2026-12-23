@@ -42,6 +42,8 @@ pub enum Dependency {
     Local { path: string }
     /// A package in a git repository, at a tag, branch or commit: `github.com/Somfic/som-libs`, `v1`.
     Git { url: string, at: string }
+    /// A package of the registry, by its name, at the lowest version that can take the place of `version`: `wgpu`, `0.1`.
+    Registry { name: string, version: string }
     /// C or C++ code of a git repository, compiled with the package and linked into whatever uses it, as
     /// `use <name>`. Fetched at the commit `@package.lock` says, as a `Git` one is.
     Extern {
@@ -85,6 +87,9 @@ pub fn local(path: string) -> Dependency = Dependency::Local { path }
 /// `git("github.com/Somfic/som-libs", "v1")`.
 pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at }
 
+/// The registry's package `name`, at `version` or a later one that breaks nothing: `package("wgpu", "0.1")`.
+pub fn package(name: string, version: string) -> Dependency = Dependency::Registry { name, version }
+
 /// `program` run with `args`, from the package's folder: `run("make", ["-C", "libs/cui"])`.
 pub fn run(program: string, args: List<string>) -> Command = Command { program, args }
 
@@ -98,6 +103,7 @@ impl Package {
             out += match &.uses[i] {
                 Local { path } => "local {word(path)}\n"
                 Git { url, at } => "git {word(url)} {word(at)}\n"
+                Registry { name, version } => "registry {word(name)} {word(version)}\n"
                 Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
                     let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n"
                     c += words("sources", sources)

@@ -59,6 +59,8 @@ pub enum Dependency {
     Local(PathBuf),
     /// A git repository, at a tag, branch or commit.
     Git { url: String, at: String },
+    /// A package of the registry, at the lowest version that does for `version`.
+    Registry { name: String, version: String },
     /// C code of a git repository, compiled with the package.
     Extern(ExternCode),
 }
@@ -136,6 +138,10 @@ fn read(text: &str) -> Option<Package> {
             "about" => package.about = word()?,
             "license" => package.license = word()?,
             "local" => package.uses.push(Dependency::Local(PathBuf::from(word()?))),
+            "registry" => package.uses.push(Dependency::Registry {
+                name: word()?,
+                version: word()?,
+            }),
             "git" => package.uses.push(Dependency::Git {
                 url: word()?,
                 at: word()?,
@@ -285,6 +291,25 @@ pub(crate) fn dependencies(
                         }),
                 }
             }
+            Dependency::Registry { name, version } => {
+                find = vec![name.clone()];
+                let chosen = chosen(name, version, root).inspect_err(|message| {
+                    if crate::registry::blames_version(message) {
+                        find.push(version.clone());
+                    }
+                });
+                chosen.and_then(|l| match linked(&l.repo, root) {
+                    Some(place) => place,
+                    None => {
+                        let place = checkout_of(&l.repo, &l.commit);
+                        if !place.is_dir() {
+                            clone(&format!("https://{}", l.repo), &l.commit, &place)?;
+                        }
+                        git = Some((l.repo, l.at));
+                        Ok(place)
+                    }
+                })
+            }
         };
         let place = match place {
             Ok(place) => place,
@@ -322,6 +347,60 @@ pub(crate) fn dependencies(
     }
 }
 
+/// The version of the registry's package `name` the program in `root` has, for one that asks for
+/// `wanted`: the one its `@package.lock` says if that does, or else the lowest that does, said there from
+/// then on.
+fn chosen(name: &str, wanted: &str, root: &Path) -> Result<Locked, String> {
+    use crate::registry::{Version, lowest};
+    let locked = read_lock(root).into_iter().find(|l| l.is(name));
+    let has = locked.as_ref().and_then(Locked::version);
+    if let (Some(locked), Some(has), Some(asked)) = (locked, has, Version::read(wanted)) {
+        if has.does_for(asked) {
+            return Ok(locked);
+        }
+        // An older one is taken for a newer, if that breaks nothing.
+        if !asked.does_for(has) {
+            return Err(format!(
+                "`{name}` is wanted at both {has} and {wanted}: a program has one version of a package, and neither does for the other"
+            ));
+        }
+    }
+    let locked = Locked::release(name, lowest(name, wanted)?);
+    lock_release(root, &locked)?;
+    Ok(locked)
+}
+
+/// Has the `@package.lock` in `root` say one version of each of the registry's packages that does for
+/// everything that uses it: a package found late can ask for a newer version of one found
+/// before, and that one's own packages are then others. `folder` is the program's. What's wrong is said when its packages are loaded.
+pub(crate) fn settle(folder: &Path, root: &Path, options: &Options) {
+    loop {
+        let before = releases(root);
+        let mut folders = vec![folder.to_path_buf()];
+        let mut seen: Vec<PathBuf> = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for found in dependencies(&folder, root, options).unwrap_or_default() {
+                if !seen.contains(&found.folder) {
+                    seen.push(found.folder.clone());
+                    folders.push(found.folder);
+                }
+            }
+        }
+        // One it had is another version: what that uses is to be found again. Versions only go up.
+        let after = releases(root);
+        if before.iter().all(|l| after.contains(l)) {
+            return;
+        }
+    }
+}
+
+/// The registry's packages in the `@package.lock` in `root`.
+fn releases(root: &Path) -> Vec<Locked> {
+    (read_lock(root).into_iter())
+        .filter(|l| l.name.is_some())
+        .collect()
+}
+
 /// The packages the program at `path` uses, and its own, in the order they're built: each after
 /// the ones it uses.
 fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)>, Vec<Error>> {
@@ -352,6 +431,7 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
         git: None,
     };
     let mut order = Vec::new();
+    settle(root, root, options);
     visit(program, root, options, &mut Vec::new(), &mut order)?;
     Ok(order)
 }
@@ -757,20 +837,24 @@ fn checkout_of(repo: &str, commit: &str) -> PathBuf {
 
 /// Where fetched repositories are kept: `$SOM_CACHE/git`, or `~/.cache/som/git`.
 fn git_cache() -> PathBuf {
+    cache().join("git")
+}
+
+/// Where what's fetched is kept: `$SOM_CACHE`, or `~/.cache/som`.
+pub(crate) fn cache() -> PathBuf {
     match std::env::var_os("SOM_CACHE") {
-        Some(cache) => PathBuf::from(cache).join("git"),
+        Some(cache) => PathBuf::from(cache),
         None => {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
             PathBuf::from(home.unwrap_or_default())
                 .join(".cache")
                 .join("som")
-                .join("git")
         }
     }
 }
 
 /// Runs git with `args`, in `dir` if there's one: what it printed, or why it couldn't.
-fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
+pub(crate) fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
     git_within(args, dir, std::time::Duration::from_secs(10 * 60))
 }
 
@@ -969,6 +1053,28 @@ pub struct Locked {
     /// The tag or branch the packages from it are used at, or the commit.
     pub at: String,
     pub commit: String,
+    /// The registry's package this is a version of, at the tag of that version.
+    pub name: Option<String>,
+}
+
+impl Locked {
+    fn release(name: &str, release: crate::registry::Release) -> Locked {
+        Locked {
+            repo: release.repo,
+            at: format!("v{}", release.version),
+            commit: release.commit,
+            name: Some(name.to_string()),
+        }
+    }
+
+    /// Whether it's the registry's package `name`.
+    fn is(&self, name: &str) -> bool {
+        self.name.as_deref() == Some(name)
+    }
+
+    fn version(&self) -> Option<crate::registry::Version> {
+        crate::registry::Version::read(self.at.strip_prefix('v')?)
+    }
 }
 
 /// What the `@package.lock` in `root` says: empty if there's none.
@@ -982,6 +1088,7 @@ pub fn read_lock(root: &Path) -> Vec<Locked> {
                 repo: words.next()?,
                 at: words.next()?,
                 commit: words.next()?,
+                name: words.next(),
             })
         })
         .collect()
@@ -995,10 +1102,11 @@ fn written_lock(locked: &[Locked]) -> String {
     );
     for l in locked {
         text.push_str(&format!(
-            "{} {} {}\n",
+            "{} {} {}{}\n",
             escaped(&l.repo),
             escaped(&l.at),
-            escaped(&l.commit)
+            escaped(&l.commit),
+            (l.name.as_ref()).map_or(String::new(), |name| format!(" {}", escaped(name)))
         ));
     }
     text
@@ -1065,9 +1173,20 @@ fn locked(root: &Path, repo: &str, at: &str) -> Option<String> {
         .map(|l| l.commit)
 }
 
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Says in the `@package.lock` in `root` that the program has `release`, and no other version of it.
+fn lock_release(root: &Path, release: &Locked) -> Result<(), String> {
+    let _writing = WRITING.lock();
+    let mut locked = read_lock(root);
+    locked.retain(|l| l.name != release.name);
+    locked.push(release.clone());
+    locked.sort_by(|a, b| (&a.repo, &a.at).cmp(&(&b.repo, &b.at)));
+    write_lock(root, &locked)
+}
+
 /// Says in the `@package.lock` in `root` that `repo` is at `commit` for `at`.
 fn lock(root: &Path, repo: &str, at: &str, commit: &str) -> Result<(), String> {
-    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _writing = WRITING.lock();
     let mut locked = read_lock(root);
     if locked.iter().any(|l| l.repo == repo && l.at == at) {
@@ -1077,6 +1196,7 @@ fn lock(root: &Path, repo: &str, at: &str, commit: &str) -> Result<(), String> {
         repo: repo.to_string(),
         at: at.to_string(),
         commit: commit.to_string(),
+        name: None,
     });
     locked.sort_by(|a, b| (&a.repo, &a.at).cmp(&(&b.repo, &b.at)));
     write_lock(root, &locked)
@@ -1093,8 +1213,9 @@ fn escaped(text: &str) -> String {
 /// nothing uses it any more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Updated {
-    pub repo: String,
-    pub at: String,
+    /// Its repository and the tag or branch, or the registry's package.
+    pub what: String,
+    /// The commit, as short as it's shown, or the version.
     pub from: Option<String>,
     pub to: Option<String>,
 }
@@ -1129,6 +1250,16 @@ pub fn update(
                 .collect()
         }
     };
+    // The registry's go to the newest version that breaks nothing, not back to the lowest.
+    let mut kept = kept;
+    let left: Vec<&Locked> = before.iter().filter(|l| !kept.contains(l)).collect();
+    for l in left {
+        if let (Some(name), Some(version)) = (&l.name, l.version()) {
+            let newest = crate::registry::newest(name, version);
+            let newest = newest.map_err(|message| vec![bad(&root, message)])?;
+            kept.push(Locked::release(name, newest));
+        }
+    }
     let _ = std::fs::remove_file(root.join(som_lang::LOCK_FILE));
     if !kept.is_empty() {
         write_lock(&root, &kept).map_err(|message| vec![bad(&root, message)])?;
@@ -1149,28 +1280,56 @@ pub fn update(
         }
         return Err(failed);
     }
-    let after = read_lock(&root);
+    let mut after = read_lock(&root);
+    if names.is_empty() {
+        let options = Options {
+            toolchain: toolchain.clone(),
+            ..Default::default()
+        };
+        let used = all_used(&root, &options)?;
+        after.retain(|l| {
+            let is = |(repo, at): &(String, String)| *repo == l.repo && *at == l.at;
+            l.name.is_none()
+                || linked(&l.repo, &root).is_some()
+                || used.iter().filter_map(|u| u.git.as_ref()).any(is)
+        });
+        write_lock(&root, &after).map_err(|message| vec![bad(&root, message)])?;
+    }
+    // A version of the registry's says which it is, where a commit of a branch says nothing else.
     let commit = |locks: &[Locked], l: &Locked| {
         (locks.iter())
-            .find(|o| o.repo == l.repo && o.at == l.at)
-            .map(|o| o.commit.clone())
+            .find(|o| match &l.name {
+                Some(name) => o.is(name),
+                None => o.name.is_none() && o.repo == l.repo && o.at == l.at,
+            })
+            .map(says)
     };
     let changed = (after.iter())
-        .map(|l| (l, commit(&before, l), Some(l.commit.clone())))
+        .map(|l| (l, commit(&before, l), Some(says(l))))
         .chain(
             before
                 .iter()
                 .filter(|l| commit(&after, l).is_none())
-                .map(|l| (l, Some(l.commit.clone()), None)),
+                .map(|l| (l, Some(says(l)), None)),
         )
         .filter(|(_, from, to)| from != to)
         .map(|(l, from, to)| Updated {
-            repo: l.repo.clone(),
-            at: l.at.clone(),
+            what: match &l.name {
+                Some(name) => name.clone(),
+                None => format!("{} {}", l.repo, l.at),
+            },
             from,
             to,
         });
     Ok(changed.collect())
+}
+
+/// Which version `locked` is of the registry's package, or which commit.
+fn says(locked: &Locked) -> String {
+    match locked.version() {
+        Some(version) if locked.name.is_some() => version.to_string(),
+        _ => locked.commit[..locked.commit.len().min(10)].to_string(),
+    }
 }
 
 /// `host/owner/repo` of a git `url`, which may go on to a folder in it.
@@ -1192,21 +1351,13 @@ fn repo_name(url: &str) -> String {
         .to_string()
 }
 
-/// The repositories and tags or branches the packages `names` are from: each one the
-/// program in `root` uses, or its packages do.
-fn updated_by_name(
-    root: &Path,
-    toolchain: &crate::Toolchain,
-    names: &[String],
-) -> Result<Vec<(String, String)>, Vec<Error>> {
-    let options = Options {
-        toolchain: toolchain.clone(),
-        ..Default::default()
-    };
+/// Every package the program in `root` uses, those its packages use too, and the C code they're
+/// built with.
+fn all_used(root: &Path, options: &Options) -> Result<Vec<Found>, Vec<Error>> {
     let mut used: Vec<Found> = Vec::new();
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        for found in dependencies(&folder, root, &options)? {
+        for found in dependencies(&folder, root, options)? {
             if !used.iter().any(|u| u.folder == found.folder) {
                 folders.push(found.folder.clone());
                 used.push(found);
@@ -1215,7 +1366,7 @@ fn updated_by_name(
         // The C code a package is built with is asked for by its library's name, `stb`: with no
         // folder, as it isn't a package a program could find.
         if let Some(file) = package_file(&folder) {
-            for used_code in cached(&file, &options)?.uses {
+            for used_code in cached(&file, options)?.uses {
                 let Dependency::Extern(code) = used_code else {
                     continue;
                 };
@@ -1229,6 +1380,21 @@ fn updated_by_name(
             }
         }
     }
+    Ok(used)
+}
+
+/// The repositories and tags or branches the packages `names` are from: each one the
+/// program in `root` uses, or its packages do.
+fn updated_by_name(
+    root: &Path,
+    toolchain: &crate::Toolchain,
+    names: &[String],
+) -> Result<Vec<(String, String)>, Vec<Error>> {
+    let options = Options {
+        toolchain: toolchain.clone(),
+        ..Default::default()
+    };
+    let used = all_used(root, &options)?;
     let mut asked = Vec::new();
     let mut errors = Vec::new();
     for name in names {
@@ -1268,6 +1434,14 @@ fn bad(root: &Path, message: String) -> Error {
         message,
         span: None,
     })
+}
+
+/// The version of the registry's package `name` the program in `root` has, as its `@package.lock` says,
+/// and whether it's been fetched.
+pub fn version_of(name: &str, root: &Path) -> Option<(String, bool)> {
+    let locked = read_lock(root).into_iter().find(|l| l.is(name))?;
+    let fetched = checkout_of(&locked.repo, &locked.commit).is_dir();
+    Some((says(&locked), fetched))
 }
 
 /// Where a git package the program in `root` uses is: the commit its `@package.lock` says
@@ -1352,6 +1526,15 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
                         vec![url.clone(), at.clone()]
                     } else {
                         vec![url.clone()]
+                    };
+                    say(find, message);
+                }
+            }
+            Dependency::Registry { name, version } => {
+                if let Err(message) = crate::registry::lowest(name, version) {
+                    let find = match crate::registry::blames_version(&message) {
+                        true => vec![name.clone(), version.clone()],
+                        false => vec![name.clone()],
                     };
                     say(find, message);
                 }

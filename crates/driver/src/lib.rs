@@ -14,6 +14,7 @@ mod load;
 mod loops;
 mod package;
 mod pipeline;
+mod registry;
 mod session;
 mod signatures;
 pub mod stdlib;
@@ -47,7 +48,7 @@ pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
 pub use load::{LoadError, load};
 pub use package::{
     BuildStep, Dependency, ExternCode, Locked, Package, Updated, build_packages, is_package_file, linked,
-    package, package_file, pinned, read_lock, update,
+    package, package_file, pinned, read_lock, update, version_of,
 };
 pub use session::{Built, Session, this_build};
 pub use som_lexer::highlight;

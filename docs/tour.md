@@ -799,11 +799,11 @@ A package is a module somewhere else, a folder of `.som` files, and the program'
 ```som
 Package {
     name: "game"
-    uses: [local("../shapes"), git("github.com/som-language/json", "main")]
+    uses: [package("json", "0.1"), local("../shapes")]
 }
 ```
 
-After that every file in the program, and the modules in its folders, say `use json`. The name is the one the package's own `@package.som` gives, or else its folder's; `use json as js` calls it `js` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. A git package is fetched once, at the commit `@package.lock` says; `som package update` fetches it anew.
+After that every file in the program, and the modules in its folders, say `use json`. The name is the one the package's own `@package.som` gives, or else its folder's; `use json as js` calls it `js` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. `package("json", "0.1")` is json 0.1.0 of [the registry](https://github.com/som-language/registry), or a later version that breaks nothing; `git("github.com/owner/repo", "main")` is one in any git repository, at a tag, branch or commit. Both are fetched once, at the commit `@package.lock` says; `som package update` goes to the newest.
 
 Who sees a name is said in front of it, four ways:
 

@@ -698,15 +698,14 @@ fn package_update(path: &Path, names: &[String], args: &CheckArgs) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let short = |commit: &str| commit[..commit.len().min(10)].to_string();
     for u in &updated {
         let change = match (&u.from, &u.to) {
-            (Some(from), Some(to)) => format!("{} -> {}", short(from), short(to)),
-            (None, Some(to)) => format!("at {}", short(to)),
+            (Some(from), Some(to)) => format!("{from} -> {to}"),
+            (None, Some(to)) => format!("at {to}"),
             (Some(_), None) => "no longer used".to_string(),
             (None, None) => continue,
         };
-        println!("{} {}: {change}", u.repo, u.at);
+        println!("{}: {change}", u.what);
     }
     match updated.is_empty() {
         true => ui::success("up to date", message::path(path.display())),
@@ -756,6 +755,15 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
                         if fetched { "" } else { ", not fetched yet" }
                     ),
                     (None, None) => println!("uses {url} at {at} (not locked yet)"),
+                }
+            }
+            som_driver::Dependency::Registry { name, version } => {
+                match som_driver::version_of(name, folder) {
+                    Some((has, fetched)) => println!(
+                        "uses {name} {version} ({has}{})",
+                        if fetched { "" } else { ", not fetched yet" }
+                    ),
+                    None => println!("uses {name} {version} (not locked yet)"),
                 }
             }
             som_driver::Dependency::Extern(code) => match som_driver::pinned(&code.url, &code.at, folder) {

@@ -1,8 +1,8 @@
 # Package registry
 
-*Status (2026-12-13): `@package.som` is read and its `uses` are what the program and its
-libraries find packages by (`som package` prints it), at the commits `@package.lock` says; the registry is an idea. Builds on `som api` and on separate compilation
-(`docs/compilation-units.md`).*
+*Status (2026-12-23): `@package.som`, `@package.lock` and versions worked out by `som release` are there,
+and so is the registry, [som-language/registry](https://github.com/som-language/registry), which a program
+names packages from by `package("wgpu", "0.1")`. "Still to do" under Hosting says what isn't.*
 
 Every package on the registry follows semver, and not because its author promises to:
 the version is computed from the package's API, and the registry checks it. Hosting is
@@ -43,6 +43,8 @@ The packages in `uses` are what `use name` finds, in the program and in each lib
 `@package.som` of its own (`crates/driver/src/package.rs`, declared where the loader declares
 a unit's libraries):
 
+- **`package("wgpu", "0.1")`** is the registry's `wgpu`, at 0.1.0 or a later version that breaks nothing
+  (0.1.x; from 1.0 on, 1.x). "Resolving dependencies" below says which.
 - **`local("../anim")`** is the folder, relative to the `@package.som`.
 - **`git("github.com/som-language/json", "main")`** is the commit `@package.lock` says.
   The url is `host/owner/repo`, then the folder in it if the repository holds several
@@ -157,6 +159,7 @@ Package {
   without it, it's skipped with a warning saying which package asked for what. If what it builds
   is there already, it's used as it is; if not, the missing library is an error of its own, as ever.
 - **A failure** shows what the program printed.
+- `docs/build-plan.md` is how all of this is to be shown before any of it runs.
 
 ### `@package.lock`
 
@@ -170,6 +173,8 @@ github.com/som-language/json main 0123456789abcdef0123456789abcdef01234567
 
 - One for the program covers every package it uses, its packages' packages too: a library's
   own lock isn't read.
+- A package of the registry has its name after the commit, and its version's tag as what it's at:
+  `github.com/som-language/wgpu v0.1.0 2b920d09… wgpu`. There's one version of each.
 - A tag or branch it doesn't name yet is asked of the repository (`git ls-remote`) and
   added. One it names is used without asking, so a program builds the same each time and
   without the network once fetched. A whole commit needs no line.
@@ -266,27 +271,37 @@ to publish it.
 1. **Packages live in their authors' own git repos.** A version is a tag, but the
    registry records the commit and a hash of the source tree, never just the tag: tags
    can be moved or deleted.
-2. **The index is one git repo**, one append-only file per package. Each line has the
-   version, repo url, commit, tree hash, API hash and dependencies. Its history is an
-   audit log of every publish; signed commits make it tamper-evident, most of what Go's
-   checksum database gives.
-3. **Publishing is a pull request to the index**, opened by `som release`. CI on the
-   index repo checks it: clone at the commit and check the tree hash, run the front end
-   with the pinned compiler, diff the API against the previous version, check the bump,
-   names, licence and that the dependencies resolve. If it all passes, CI merges it.
-4. **Sources are mirrored**, so a deleted repo breaks nothing: on merge, CI pushes the
-   commit to a repo the registry owns (one per package, or a store of tarballs keyed by
-   tree hash). Clients fetch from the mirror and fall back to the author's repo. Versions
-   are yanked (no longer picked for new resolutions), never deleted.
-5. **Later: precompiled `.sompkg`s per version and target**, built by the same CI. The API
-   hash can double as the interface key for separate compilation.
+2. **The index is one git repo**, one append-only file per package, `packages/<name>`: its repository, then
+   a line for each version with its commit. Its history is an audit log of every publish.
+3. **A package is added once**, by a pull request with a file that has only its `repository` line. After that
+   its releases are found: the registry's workflow (`update.py`) asks each
+   repository for its tags, and adds a version if `som release` saved an API with it that says that version, and the
+   `@package.som` has the package's name. It runs when a package's
+   release starts it, with the organization's `REGISTRY_TOKEN`, and every quarter of an hour, for a package that hasn't the token.
+4. **som reads it with git** (`crates/driver/src/registry.rs`), fetched into `~/.cache/som/registry`, and only when
+   what's there hasn't a version that will do. `$SOM_REGISTRY` is another registry, a url or a folder.
+
+Still to do:
+
+- **Checking the version.** `update.py` goes by what `som release` worked out in the package's own CI. The
+  registry is to work out the API itself and refuse a version that's too small, which needs what the package is
+  built with, SDL3 or wgpu-native, where that runs.
+- **Mirrors**, so a deleted repo breaks nothing: the commit pushed to a repo the registry owns, or a store of
+  tarballs keyed by tree hash. Clients fetch from the mirror and fall back to the author's repo.
+- **Yanking**: a version no longer picked for new programs, never deleted.
+- **The API's hash and the dependencies** in a version's line. The hash can double as the interface key for
+  separate compilation; the dependencies would save fetching a version only to find a newer one is needed.
+- **Precompiled `.sompkg`s** per version and target.
 
 ### Resolving dependencies
 
-With semver guaranteed, minimal version selection (Go) is enough: take the lowest
-version every constraint allows. It's deterministic and needs no solver. Majors are
-separate packages and can be in one build together. The lock file records commit, tree
-hash and API hash.
+A program has one version of each package: the lowest that will do for everything in it that uses the package
+(minimal version selection, Go's). It's deterministic, needs no solver, and as versions are only ever added
+it's the same with an old copy of the registry as with a new one. A package found late can ask for a newer
+version of one found before; the packages are then found again with that (`settle` in
+`crates/driver/src/package.rs`), and as versions only go up, that ends.
+
+`som package update` goes to the newest version that breaks nothing. Two that can't take each other's place, 0.1 and 0.2, are an error.
 
 ## It doesn't rebuild the world
 
