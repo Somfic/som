@@ -1664,8 +1664,6 @@ False errors (safe, but rejected):
 
 ### Found porting ssa's `orbit` (2026-12-22)
 
-- [ ] **An array can't be taken apart by a pattern**: `let [x, y, z] = place` with `place: [f64; 3]`, and `for [t, x, y] in ROWS`, are "expected identifier, found `[`",
-      where a tuple's `let (x, y) = …` works. The length is in the type, so it can be checked. Written as `row[0]`, `row[1]` (`~/tria/packages/orbit/tests.som`).
 
 ### Found porting ssa's `relief` (2026-12-22)
 

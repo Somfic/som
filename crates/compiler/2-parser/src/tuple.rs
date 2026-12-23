@@ -155,6 +155,8 @@ pub(crate) enum LetNames {
         names: Vec<(Option<Ident>, LetNames)>,
         span: Span,
     },
+    /// `[x, y, _]`: an array's.
+    Array { names: Vec<LetNames>, span: Span },
 }
 
 impl Parser<'_> {
@@ -162,6 +164,20 @@ impl Parser<'_> {
     /// `let mut (…)`, every name is.
     pub(crate) fn parse_let_names(&mut self, all_mutable: bool) -> Option<LetNames> {
         let start = self.current_span();
+        if self.eat(TokenKind::OpenBracket) {
+            let mut names = Vec::new();
+            while !self.at(TokenKind::CloseBracket) && !self.at_eof() {
+                names.push(self.parse_let_name(all_mutable)?);
+                if !self.list_continues(TokenKind::CloseBracket) {
+                    break;
+                }
+            }
+            self.expect(TokenKind::CloseBracket, "`]` after the names")?;
+            return Some(LetNames::Array {
+                names,
+                span: self.span_from(&start),
+            });
+        }
         self.expect(TokenKind::OpenParen, "the names")?;
         let named = self.at(TokenKind::Ident) && self.peek_nth(1) == TokenKind::Colon;
         let mut names = Vec::new();
@@ -178,17 +194,7 @@ impl Parser<'_> {
                 }
                 false => None,
             };
-            let name = match self.at(TokenKind::OpenParen) {
-                true => self.parse_let_names(all_mutable)?,
-                false => {
-                    let mutable = self.eat(TokenKind::Mut) || all_mutable;
-                    let name = self.parse_ident("a variable name")?;
-                    match &*name.name {
-                        WILDCARD => LetNames::Skip,
-                        _ => LetNames::Name { name, mutable },
-                    }
-                }
-            };
+            let name = self.parse_let_name(all_mutable)?;
             names.push((field, name));
             if !self.list_continues(TokenKind::CloseParen) {
                 break;
@@ -201,6 +207,19 @@ impl Parser<'_> {
         Some(LetNames::Tuple {
             names,
             span: self.span_from(&start),
+        })
+    }
+
+    /// One of the names: `a`, `mut b`, `_`, or what takes a value apart in turn.
+    fn parse_let_name(&mut self, all_mutable: bool) -> Option<LetNames> {
+        if self.at(TokenKind::OpenParen) || self.at(TokenKind::OpenBracket) {
+            return self.parse_let_names(all_mutable);
+        }
+        let mutable = self.eat(TokenKind::Mut) || all_mutable;
+        let name = self.parse_ident("a variable name")?;
+        Some(match &*name.name {
+            WILDCARD => LetNames::Skip,
+            _ => LetNames::Name { name, mutable },
         })
     }
 
@@ -224,6 +243,33 @@ impl Parser<'_> {
                     value,
                 };
                 stmts.push(self.ast.stmts.alloc(stmt, span.clone()));
+            }
+            // `let hidden: [_; 3] = value`, and each name from its place in it.
+            LetNames::Array { names, span: at } => {
+                let hidden = Ident {
+                    name: format!(" let{}", stmts.len()).into(),
+                    span: at.clone(),
+                };
+                let element = self.ast.types.alloc(TypeExpr::Infer, at.clone());
+                let len = self.ast.types.alloc(TypeExpr::Int(names.len() as u128), at.clone());
+                let ty = self.ast.types.alloc(TypeExpr::Array { element, len }, at.clone());
+                let stmt = Stmt::Let {
+                    name: hidden.clone(),
+                    mutable: false,
+                    ty: Some(ty),
+                    value,
+                };
+                stmts.push(self.ast.stmts.alloc(stmt, span.clone()));
+                for (i, names) in names.into_iter().enumerate() {
+                    let object = Expr::Var(Path {
+                        segments: vec![hidden.clone()],
+                        variant: None,
+                    });
+                    let object = self.ast.exprs.alloc(object, at.clone());
+                    let index = self.ast.exprs.alloc(Expr::Int(i as i128), at.clone());
+                    let value = self.ast.exprs.alloc(Expr::Index { object, index }, at.clone());
+                    self.destructure(names, value, span, stmts);
+                }
             }
             LetNames::Tuple { names, span: at } => {
                 let hidden = Ident {

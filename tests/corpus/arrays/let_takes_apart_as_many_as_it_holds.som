@@ -1,0 +1,7 @@
+// expect: error Mismatch
+
+fn main() -> i32 {
+    let place: [i32; 4] = [7, 8, 9, 10]
+    let [x, y, z] = place
+    x + y + z
+}

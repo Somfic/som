@@ -155,7 +155,10 @@ impl Checker<'_> {
                     self.hints.expected = Some(expected);
                     let found = self.infer(value);
                     if let Ty::Ref { to, .. } = *self.u.shallow_ty(found) {
-                        let _ = self.u.unify(to, expected);
+                        // An array of another length; a tuple's is said by what reads its values.
+                        if self.u.unify(to, expected).is_err() && matches!(self.u.shallow_ty(expected), Ty::Array { .. }) {
+                            self.mismatch_at(value, expected, to, Some(from));
+                        }
                         self.give_up_on_tuple(expected, to);
                         self.finish_let(id, found, value);
                         return;
@@ -201,6 +204,11 @@ impl Checker<'_> {
     /// the names' types, which only it would decide, are errors, already said, rather than
     /// said to need annotating. Through nested tuples.
     fn give_up_on_tuple(&mut self, expected: TypeId, found: TypeId) {
+        if let (Ty::Array { .. }, found) = (self.u.shallow_ty(expected), self.u.shallow_ty(found))
+            && !matches!(found, Ty::Array { .. })
+        {
+            return self.u.poison(expected);
+        }
         let Ty::Struct(def, values) = self.u.shallow_ty(expected).clone() else {
             return;
         };

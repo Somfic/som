@@ -165,7 +165,7 @@ impl Parser<'_> {
             return self.let_else(start);
         }
         // `let (w, h) = (size.x, size.y);`: several at once.
-        if self.at(TokenKind::OpenParen) {
+        if self.at(TokenKind::OpenParen) || self.at(TokenKind::OpenBracket) {
             return self.parse_lets(start, mutable);
         }
         let name = self.parse_ident("a variable name")?;
@@ -200,13 +200,13 @@ impl Parser<'_> {
         self.parse_let_value(start, mutable, name, ty)
     }
 
-    /// `let (a, mut b) = pair;`, at its `(`: a variable for each of a tuple's values, as many
-    /// as it holds. `_` names none, and `(b, c)` takes one apart in turn. The tuple is worked
+    /// `let (a, mut b) = pair;`, at its `(`, or `let [x, y] = place`, at its `[`: a variable for each of a tuple's or
+    /// an array's values, as many as it holds. `_` names none, and `(b, c)` takes one apart in turn. The tuple is worked
     /// out before any is named, so `let (a, b) = (b, a);` swaps them. The first `let` is given
     /// back; the rest follow it.
     fn parse_lets(&mut self, start: Span, all_mutable: bool) -> Option<Id<Stmt>> {
         let names = self.parse_let_names(all_mutable)?;
-        self.expect(TokenKind::Equals, "the tuple to take apart")?;
+        self.expect(TokenKind::Equals, "what to take apart")?;
         let Some(value) = self.parse_expr() else {
             self.error_missing("missing expression", "an expression after `=`");
             return None;
@@ -379,7 +379,7 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect(TokenKind::For, "a for loop")?;
         // `for (i, v) in pairs`: each value a tuple, taken apart.
-        if self.at(TokenKind::OpenParen) && self.in_after_parens() {
+        if self.at(TokenKind::OpenBracket) || self.at(TokenKind::OpenParen) && self.in_after_parens() {
             return self.parse_tuple_for(start);
         }
         // `for (int i = 0; i < n; i++)`: C's loop, reported and read as the range it counts.

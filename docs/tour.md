@@ -203,6 +203,7 @@ fn sum(numbers: &[i32]) -> i32 {
 let mut numbers = [1, 2, 3, 4, 5]
 numbers[0] = 10                         // the index is known to be in range
 let zeros = [0; 3]                      // three zeros
+let [first, _, third] = [7, 8, 9]       // a variable for each of its values; `_` skips one
 
 // Each with its place, which is always in range. Numbers are copied out as their turn comes,
 // so the loop may change the array it goes through.
@@ -230,7 +231,7 @@ if age { println("{name} is {*age}") }
 // Each with its position.
 for x in list.with_index() { println("{x.index}: {x.value}") }
 
-println("{sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
+println("{first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
 ```
 
 ## 7. Structs and methods
