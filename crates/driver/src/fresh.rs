@@ -4,7 +4,7 @@
 //!
 //! What it was built from is written beside it once it's built, `.build/level.inputs`: every
 //! source file of every unit (the standard library's, its packages', its own), the `.som`
-//! files each of their folders had, the C headers its imports were made from, the libraries
+//! files each of their folders had, what compile-time code opened, the C headers its imports were made from, the libraries
 //! it links, which packages it's given (`@package.lock` and `@package.local`), and the executable
 //! itself. Each file is known by its size and time, and a source
 //! file by its contents too, so one that's only touched, or checked out again as it was,
@@ -15,10 +15,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::session::Opened;
 use crate::{Checked, Options};
 
 /// Changed whenever what's written changes, or what it has to cover.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// How a program is built, all that isn't in its files: this compiler, the options, and what
 /// else is asked for, `extra` (`-O2`). Two builds with the same key from the same files make
@@ -127,6 +128,7 @@ fn inputs(checked: &Checked, exe: &Path) -> Option<Vec<Input>> {
     for file in headers.iter().chain(&checked.libraries) {
         inputs.push(Input::file(file, None)?);
     }
+    inputs.extend(checked.opened.iter().map(|o| Input::Opened(o.clone())));
     let program = checked.ast.modules.iter().find(|m| m.unit.is_empty());
     if let Some(program) = program {
         inputs.push(Input::packages(&program.path));
@@ -150,6 +152,8 @@ enum Input {
     /// What the `@package.lock` and `@package.local` that go for the program in the folder say, as
     /// a hash: which commit or folder each git package is.
     Packages { path: PathBuf, said: u64 },
+    /// What compile-time code opened, there or not.
+    Opened(Opened),
 }
 
 impl Input {
@@ -206,6 +210,7 @@ impl Input {
             },
             Input::Folder { path, sources } => sources_in(path) == Some(*sources),
             Input::Packages { path, said } => packages_said(path) == *said,
+            Input::Opened(opened) => opened.unchanged(),
         }
     }
 
@@ -227,6 +232,10 @@ impl Input {
             }
             Input::Folder { path: p, sources } => format!("d\t{sources:016x}\t{}", path(p)?),
             Input::Packages { path: p, said } => format!("p\t{said:016x}\t{}", path(p)?),
+            Input::Opened(opened) => {
+                let held = opened.held.map_or("-".to_string(), |h| format!("{h:016x}"));
+                format!("o\t{held}\t{}", path(&opened.path)?)
+            }
         })
     }
 
@@ -257,6 +266,14 @@ impl Input {
                 let said = u64::from_str_radix(parts.next()?, 16).ok()?;
                 let path = PathBuf::from(parts.next()?);
                 Some(Input::Packages { path, said })
+            }
+            "o" => {
+                let held = match parts.next()? {
+                    "-" => None,
+                    h => Some(u64::from_str_radix(h, 16).ok()?),
+                };
+                let path = PathBuf::from(parts.next()?);
+                Some(Input::Opened(Opened { path, held }))
             }
             _ => None,
         }

@@ -657,3 +657,44 @@ fn packages_using_each_other_are_an_error_naming_them() {
         "{errors:#?}"
     );
 }
+
+/// A package's stamp covers its own files, and what its compile-time code opened besides them.
+#[test]
+fn a_package_is_checked_again_only_for_what_it_is_made_of() {
+    package(
+        "reads_outside",
+        &[],
+        &[(
+            "lib.som",
+            "use som::io;\n\
+             fn count() -> usize {\n    \
+                 let text = io::File::read(\"../outside.txt\") else e => @fail \"{e}\";\n    \
+                 text.len\n}\n\
+             pub @const COUNT: usize = count();\n",
+        )],
+    );
+    package("uses_reader", &["reads_outside"], &[("lib.som", "use reads_outside;\npub @const TWICE: usize = reads_outside::COUNT * 2;\n")]);
+    let outside = packages().join("outside.txt");
+    std::fs::write(&outside, "four").unwrap();
+    let (dir, main) = program(&["uses_reader"], "use uses_reader;\nfn main() -> i32 { if uses_reader::TWICE == 8 { return 8 }\n if uses_reader::TWICE == 14 { return 14 }\n 1 }\n");
+    assert_eq!(exit_code(&main), 8);
+
+    let part = |name: &str| {
+        let path = build_dir(dir.path(), &Target::new(None, None)).join(format!("{name}.sompkg"));
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    };
+    let first = part("reads_outside");
+    // Another package's folder in its own, and a hidden one, aren't what it's made of.
+    for folder in ["inner", ".hidden"] {
+        let folder = packages().join("reads_outside").join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("@package.som"), manifest("inner", &[])).unwrap();
+        std::fs::write(folder.join("lib.som"), "pub fn f() {}\n").unwrap();
+    }
+    assert_eq!(exit_code(&main), 8);
+    assert_eq!(part("reads_outside"), first);
+    // What it opened is, and what the packages that use it are made of too.
+    std::fs::write(&outside, "seven..").unwrap();
+    assert_eq!(exit_code(&main), 14);
+    assert_ne!(part("reads_outside"), first);
+}

@@ -23,7 +23,7 @@ use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 use som_base::Span;
 use som_mir::layout;
 use som_mir::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{CString, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -139,8 +139,18 @@ fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
     }
 }
 
-/// Whether a `ty` is the same in C on every system: no pointers or `usize` in it, which
-/// are the compiler's width in C here, but the target's in the interpreter.
+/// The files and folders compile-time code gave C a path of, in this process.
+fn paths() -> &'static Mutex<BTreeSet<PathBuf>> {
+    static PATHS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    &PATHS
+}
+
+/// Every file and folder compile-time code opened or asked about so far, there or not: what a
+/// value it worked out may depend on, besides the program's sources.
+pub fn opened() -> Vec<PathBuf> {
+    paths().lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+}
+
 /// Whether C function `name`'s argument `i` is a path: one a relative path is made from.
 fn takes_path(name: &str, i: usize) -> bool {
     match name {
@@ -151,6 +161,8 @@ fn takes_path(name: &str, i: usize) -> bool {
     }
 }
 
+/// Whether a `ty` is the same in C on every system: no pointers or `usize` in it, which
+/// are the compiler's width in C here, but the target's in the interpreter.
 fn width_free(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Ty::Unit | Ty::Bool | Ty::Char | Ty::Float(_) => true,
@@ -353,9 +365,11 @@ impl Machine<'_, '_> {
         let started = self.frames.first().map_or(span, |f| &mir.funcs[f.func].span);
         let file = self.state.origin.as_deref().or(started.source.path());
         let dir = file.and_then(|file| file.parent());
+        let full = dir.map_or_else(|| PathBuf::from(path), |dir| dir.join(path));
+        paths().lock().unwrap_or_else(|e| e.into_inner()).insert(full.clone());
         Ok(match dir {
-            Some(dir) if Path::new(path).is_relative() => {
-                CString::new(dir.join(path).into_os_string().into_encoded_bytes()).ok()
+            Some(_) if Path::new(path).is_relative() => {
+                CString::new(full.into_os_string().into_encoded_bytes()).ok()
             }
             _ => None,
         })

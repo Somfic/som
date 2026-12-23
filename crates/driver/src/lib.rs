@@ -85,6 +85,8 @@ pub struct Checked {
     pub unproven: LeftUnproven,
     /// Each shader, compiled for the GPU, in the order they're written.
     pub shaders: Vec<Shader>,
+    /// What compile-time code opened, its packages' too, as it was.
+    pub opened: Vec<session::Opened>,
 }
 
 /// How much the program's own `@draft`s leave to be checked as it runs.
@@ -261,7 +263,14 @@ fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Chec
     let libraries = (front.libraries.into_iter())
         .filter(|l| used.contains(l))
         .collect();
+    let mut opened = passes.library.map_or(Vec::new(), |l| l.opened.clone());
+    for path in som_comptime::opened() {
+        if !opened.iter().any(|o| o.path() == path) {
+            opened.push(session::Opened::now(path));
+        }
+    }
     Ok(Checked {
+        opened,
         ast: front.ast,
         names: front.names,
         typed: front.typed,

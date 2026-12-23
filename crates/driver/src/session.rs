@@ -14,7 +14,7 @@ use som_ast::{Ast, UnitId};
 use som_base::renumbering::{self, Renumbering};
 use som_base::sources;
 use som_base::units::Units;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
 /// Changed whenever what's written changes in a way the compiler's own stamp wouldn't show.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 /// The standard library, and packages after it, loaded and checked for a system: a session
 /// of units, for programs checked after them ([`crate::check_on`]) without checking them
@@ -41,6 +41,9 @@ pub struct Session {
     /// What each library's check lowered, saved with it: what a program reaches of them is taken
     /// as it is, not lowered again (see `som_lower`'s `cache`). The standard library's isn't.
     pub(crate) lowered: Vec<Arc<som_lower::Saved>>,
+    /// What compile-time code of its packages opened, as it was: a package that opened one that
+    /// changed since is checked again, and so are those that use it.
+    pub(crate) opened: Vec<Opened>,
 }
 
 /// What's written of the standard library's [`Session`]: all but what's made again for the
@@ -114,6 +117,7 @@ impl Session {
             toolchain: options.toolchain.clone(),
             units: vec![som_ast::STD_UNIT.to_string()],
             lowered: Vec::new(),
+            opened: Vec::new(),
         })
     }
 
@@ -126,6 +130,7 @@ impl Session {
         options: &Options,
     ) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
+        let before: HashSet<PathBuf> = som_comptime::opened().into_iter().collect();
         let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
             crate::loops::written_out(Some(self), toolchain, |elements| {
                 load::load_unit_on(&self.ast, name, folder, root, toolchain, elements)
@@ -167,6 +172,8 @@ impl Session {
         typeck.mark_unproven(typed.unproven().clone());
         let mut all = self.lowered.clone();
         all.push(Arc::new(lowered));
+        let mut opened = self.opened.clone();
+        opened.extend((som_comptime::opened().into_iter()).filter(|p| !before.contains(p)).map(Opened::now));
         Ok(Session {
             ast,
             resolved,
@@ -175,6 +182,7 @@ impl Session {
             units,
             std_types: self.std_types,
             lowered: all,
+            opened,
         })
     }
 
@@ -198,7 +206,7 @@ impl Session {
             Ok::<_, bincode::Error>(body)
         });
         let mut bytes = codec
-            .serialize(&table)
+            .serialize(&(&self.opened, &table))
             .expect("a table of sources is written");
         bytes.extend(body.expect("a unit's part is written"));
         bytes
@@ -210,7 +218,13 @@ impl Session {
         use bincode::Options as _;
         let codec = bincode::DefaultOptions::new();
         let mut rest = bytes;
-        let table: Vec<sources::Written> = codec.deserialize_from(&mut rest).ok()?;
+        let (opened, table): (Vec<Opened>, Vec<sources::Written>) =
+            codec.deserialize_from(&mut rest).ok()?;
+        for file in opened {
+            if !self.opened.contains(&file) {
+                self.opened.push(file);
+            }
+        }
         sources::reading(table, || {
             let names: Vec<String> = codec.deserialize_from(&mut rest).ok()?;
             let (own, uses) = names.split_last()?;
@@ -265,7 +279,7 @@ impl Session {
         let chain = Chain::of(path, options)?;
         let stamp = chain.stamp(options);
         let mut shared = SHARED.lock().ok()?;
-        if let Some((_, library)) = shared.iter().find(|(s, _)| *s == stamp) {
+        if let Some((_, library)) = shared.iter().find(|(s, l)| *s == stamp && l.opened.iter().all(Opened::unchanged)) {
             return Some(library.clone());
         }
         let library = Arc::new(chain.saved_or_check(options)?);
@@ -440,7 +454,7 @@ impl Chain {
                 std
             }
         };
-        let mut session = std.clone();
+        let mut session = timings::time_in(Some("std"), "clone", || std.clone());
         // Each library's part, as it's taken in.
         let mut parts: HashMap<String, Vec<u8>> = HashMap::new();
         // Those before one being edited, which is checked with the program, as it is.
@@ -627,7 +641,9 @@ fn hash_files(dir: &Path, wanted: impl Fn(&Path) -> bool, h: &mut DefaultHasher)
     }
 }
 
-/// The files in `dir` and its folders that are `wanted`, but those in `.build/`.
+/// The files in `dir` and its folders that are `wanted`. Not those in a folder hidden with a `.`
+/// (`.build`, `.git`), nor another package's, in a folder with an `@package.som` of its own: if this
+/// one uses that, its stamp says so.
 fn collect_files(dir: &Path, wanted: &impl Fn(&Path) -> bool, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -635,7 +651,8 @@ fn collect_files(dir: &Path, wanted: &impl Fn(&Path) -> bool, files: &mut Vec<Pa
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|n| n != toolchain::BUILD_DIR) {
+            let hidden = path.file_name().is_none_or(|n| n.to_string_lossy().starts_with('.'));
+            if !hidden && !path.join(som_lang::PACKAGE_FILE).is_file() {
                 collect_files(&path, wanted, files);
             }
         } else if wanted(&path) {
@@ -677,12 +694,51 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Session> {
         toolchain: options.toolchain.clone(),
         units: vec![som_ast::STD_UNIT.to_string()],
         lowered: Vec::new(),
+        opened: Vec::new(),
     })
 }
 
 /// The library part saved at `path`, if it was saved with `stamp`.
 fn read_part(path: &Path, stamp: &str) -> Option<Vec<u8>> {
-    stamped(path, stamp)
+    use bincode::Options as _;
+    let bytes = stamped(path, stamp)?;
+    let opened: Vec<Opened> = bincode::DefaultOptions::new().deserialize_from(&mut &bytes[..]).ok()?;
+    opened.iter().all(Opened::unchanged).then_some(bytes)
+}
+
+/// A file or folder compile-time code opened, and what was in it: what it worked out may be
+/// something else once that is.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub(crate) path: PathBuf,
+    /// A hash of a file's contents, or of a folder's names: `None` if there was nothing there.
+    pub(crate) held: Option<u64>,
+}
+
+impl Opened {
+    pub(crate) fn now(path: PathBuf) -> Opened {
+        Opened { held: held(&path), path }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn unchanged(&self) -> bool {
+        held(&self.path) == self.held
+    }
+}
+
+fn held(path: &Path) -> Option<u64> {
+    let mut h = DefaultHasher::new();
+    if path.is_dir() {
+        let mut names: Vec<_> = std::fs::read_dir(path).ok()?.flatten().map(|e| e.file_name()).collect();
+        names.sort();
+        names.hash(&mut h);
+    } else {
+        std::fs::read(path).ok()?.hash(&mut h);
+    }
+    Some(h.finish())
 }
 
 /// Writes the standard library's `library` to `path`, whole or not at all.

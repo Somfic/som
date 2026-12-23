@@ -105,7 +105,7 @@ impl<'a> Passes<'a> {
             false => targets::Checking::Target(toolchain.target.os()),
         };
         // Whatever's found is about another system, but for a name no system has.
-        let left_out = targets::check_left_out(&ast, checking);
+        let left_out = time("left out", || targets::check_left_out(&ast, checking));
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
         let parens = som_parser::needless_parens(&ast);
@@ -133,8 +133,9 @@ impl<'a> Passes<'a> {
                 .map(Warning::NeedlessQualifier),
         );
         suggest_imports(&ast, &mut resolve_errors, self.options);
-        let inferred = targets::infer(&ast, &names);
-        let cant_run = targets::check_entries(&ast, &names, &inferred, checking);
+        let cant_run = time("systems", || {
+            targets::check_entries(&ast, &names, &targets::infer(&ast, &names), checking)
+        });
         if self.options.every_system {
             self.warnings
                 .extend(cant_run.into_iter().map(Warning::CantRun));
@@ -157,18 +158,18 @@ impl<'a> Passes<'a> {
         self.report(type_errors)?;
         // Only of a program without errors: one with them may not have been checked through.
         if self.errors.is_empty() {
-            let unseen = crate::unseen::Unseen::new(&ast, &typed);
-            let unused = crate::unused::find(&ast, &names, &typed, &unseen);
+            let unseen = time("unseen", || crate::unseen::Unseen::new(&ast, &typed));
+            let unused = time("unused", || crate::unused::find(&ast, &names, &typed, &unseen));
             self.warnings
                 .extend(unused.into_iter().map(Warning::Unused));
-            let suspicious = crate::suspicious::find(&ast, &names, &typed);
+            let suspicious = time("suspicious", || crate::suspicious::find(&ast, &names, &typed));
             self.warnings
                 .extend(suspicious.into_iter().map(Warning::Suspicious));
-            let shorter = crate::shorter::find(&ast, &names, &typed);
+            let shorter = time("shorter", || crate::shorter::find(&ast, &names, &typed));
             self.warnings
                 .extend(shorter.into_iter().map(Warning::Shorter));
-            self.warnings.extend(needless_froms(&ast, &typed));
-            let hints = crate::signatures::find(&ast, &names, &typed, &unseen);
+            self.warnings.extend(time("needless froms", || needless_froms(&ast, &typed)));
+            let hints = time("signatures", || crate::signatures::find(&ast, &names, &typed, &unseen));
             self.warnings
                 .extend(hints.into_iter().map(Warning::Signature));
         }
@@ -211,7 +212,7 @@ impl<'a> Passes<'a> {
         self.known = proven.known;
         // What's known in a function with a branch for another system, or another constant,
         // is only what's known here: `n` set only in `@if WINDOWS { n = 5 }` is always `0`.
-        let unseen = crate::unseen::Unseen::new(ast, typed);
+        let unseen = time("unseen", || crate::unseen::Unseen::new(ast, typed));
         let elsewhere = |span: &som_base::Span| {
             crate::unseen::function_around(ast, span).is_some_and(|f| unseen.any_in(&f))
         };
@@ -261,7 +262,7 @@ impl<'a> Passes<'a> {
             checks: proven.unproven.count(),
             functions: proven.drafts,
         };
-        let drafted = crate::drafted::find(ast, names, typed, &proven.unproven);
+        let drafted = time("drafted", || crate::drafted::find(ast, names, typed, &proven.unproven));
         self.warnings.extend(drafted.into_iter().map(Warning::Drafted));
         typed.mark_unproven(proven.unproven);
         self.report(proven.errors.into_iter().map(Error::Prove))?;
@@ -294,11 +295,11 @@ impl<'a> Passes<'a> {
         }
         if self.errors.is_empty() {
             self.warnings.extend(
-                (som_comptime::could_be_const(&mir).into_iter())
+                (time("could be const", || som_comptime::could_be_const(&mir)).into_iter())
                     .filter(|w| !elsewhere(&w.span))
                     .map(Warning::CouldBeConst),
             );
-            let named = crate::signatures::named_constants(ast, names, typed, scopes, &unseen);
+            let named = time("named constants", || crate::signatures::named_constants(ast, names, typed, scopes, &unseen));
             self.warnings
                 .extend(named.into_iter().map(Warning::Signature));
         }
