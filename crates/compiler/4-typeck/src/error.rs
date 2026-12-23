@@ -402,6 +402,13 @@ pub enum TypeError {
         form: String,
         span: Span,
     },
+    /// `Color { … }` of a `distinct` type, which has no fields given by name.
+    ConstructDistinct {
+        name: String,
+        /// Its functions that give one and take no `self`: `Color::of`.
+        made_by: Vec<String>,
+        span: Span,
+    },
     /// Values are made from its variants.
     ConstructEnum {
         name: String,
@@ -989,7 +996,8 @@ impl TypeError {
             | TypeError::UnreachableArm { .. }
             | TypeError::WrongVariantForm { .. }
             | TypeError::AmbiguousVariant { .. }
-            | TypeError::ConstructEnum { .. } => patterns::diagnostic(self),
+            | TypeError::ConstructEnum { .. }
+            | TypeError::ConstructDistinct { .. } => patterns::diagnostic(self),
             TypeError::FailInInfallible { .. }
             | TypeError::NotFailable { .. }
             | TypeError::FailureUnhandled { .. }

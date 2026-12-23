@@ -1,0 +1,7 @@
+// expect: error ConstructDistinct
+
+/// A distinct type isn't made as a struct is, even where what it's made like has fields of those names.
+fn main() -> i32 {
+    let red = Color { r: 1.0, g: 0.0, b: 0.0 }
+    red.r as i32
+}

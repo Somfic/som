@@ -184,6 +184,15 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 .with_hint(msg!["write which: ", which]);
             (fixes.iter()).fold(d, |d, option| d.with_fix(Fix::change_to(span.clone(), option.clone())))
         }
+        TypeError::ConstructDistinct { name, made_by, span } => {
+            let mut hint = msg!["convert what it's made like, ", code(format!("value as {name}"))];
+            for (i, function) in made_by.iter().take(4).enumerate() {
+                hint = msg![hint, if i == 0 { ", or call " } else { ", " }, code(function)];
+            }
+            Diagnostic::error(msg![struct_name(name), " is a distinct type, not a struct"])
+                .with_label(Label::primary(span.clone(), "it isn't made by its fields"))
+                .with_hint(hint)
+        }
         TypeError::ConstructEnum {
             name,
             example,

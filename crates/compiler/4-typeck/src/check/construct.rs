@@ -94,7 +94,29 @@ impl Checker<'_> {
         let (s, variant) = match self.names.def(def).kind {
             DefKind::Struct(s) => (s, None),
             DefKind::Variant { strukt, index } => (strukt, Some(index)),
-            _ => unreachable!("resolver only binds constructors to structs and variants"),
+            // `Color { r: 1.0 }`: it's made of what it's like, or by a function of its own.
+            DefKind::Distinct { .. } => {
+                self.infer_given(given);
+                base.map(|b| self.infer(b));
+                let made_by = (self.names.methods_of(def).into_iter())
+                    .filter(|&(_, method)| match self.names.def(method).kind {
+                        DefKind::Func(f) => {
+                            let func = &self.ast.funcs[f];
+                            let makes_it = matches!(self.u.shallow_ty(self.sigs[f].ret), Ty::Struct(made, _) if *made == def);
+                            makes_it && (func.params.first()).is_none_or(|p| &*p.name.name != som_lang::SELF_VALUE)
+                        }
+                        _ => false,
+                    })
+                    .map(|(name, _)| format!("{path}::{name}"))
+                    .collect();
+                self.errors.push(TypeError::ConstructDistinct {
+                    name: path.to_string(),
+                    made_by,
+                    span: path.span(),
+                });
+                return error;
+            }
+            _ => unreachable!("resolver only binds constructors to types and variants"),
         };
         let def = self.names.strukt(s);
         let args = self.construct_args(id, path, s, def, written);
