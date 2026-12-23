@@ -49,6 +49,38 @@ impl FnBuilder<'_, '_> {
         place
     }
 
+    /// The place of `expr`, lent as `&expr`: a constant's is there for as long as the program runs, so that
+    /// `words.get(1) else &""` can be kept.
+    pub(super) fn lent_place(&mut self, expr: Id<Expr>) -> Place {
+        let ast = self.l.ast;
+        let constant = match &ast.exprs[expr] {
+            Expr::Int(_) | Expr::Char(_) | Expr::Float(_) | Expr::Bool(_) | Expr::Str(_) | Expr::Neg(_) | Expr::InPlace(_) => true,
+            Expr::Var(_) => (self.typed.callee(expr, self.l.names))
+                .is_some_and(|def| matches!(self.l.names.def(def).kind, DefKind::Const(_))),
+            _ => false,
+        };
+        if !constant || self.typed.is_narrowed(expr) || self.typed.derefs(expr) > 0 {
+            return self.place(expr);
+        }
+        let operand = self.operand(expr);
+        let ty = self.expr_ty(expr);
+        match operand {
+            // What's dropped would be with each use of it. The text of a literal never is.
+            Operand::Const(ref c) if self.l.is_copy(ty) || matches!(c.kind, ConstKind::Str(_)) => {
+                let span = self.span(expr);
+                self.fixed_place(operand, ty, span)
+            }
+            _ => self.into_place(operand, expr),
+        }
+    }
+
+    /// Where `constant` is for as long as the program runs.
+    pub(super) fn fixed_place(&mut self, constant: Operand, ty: TypeId, span: som_ast::Span) -> Place {
+        let place = Place::local(self.new_fixed(ty, span.clone()));
+        self.assign(place.clone(), Rvalue::Use(constant), span);
+        place
+    }
+
     /// Stored in a temporary if it isn't a place already.
     pub(super) fn place_of(&mut self, expr: Id<Expr>) -> Place {
         // A part of a variable the closure being built captures.

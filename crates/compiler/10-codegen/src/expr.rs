@@ -457,7 +457,7 @@ impl Emitter<'_> {
         }
     }
 
-    fn constant(&self, c: &Const) -> String {
+    pub(crate) fn constant(&self, c: &Const) -> String {
         match &c.kind {
             // C gives a literal a type wide enough for its value, and converts it to
             // whatever it's combined with, so no cast is needed.

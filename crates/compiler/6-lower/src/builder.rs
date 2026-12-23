@@ -189,7 +189,15 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             name,
             mutable,
             span,
+            fixed: false,
         })
+    }
+
+    /// A temporary for a constant, there for as long as the program runs.
+    pub(super) fn new_fixed(&mut self, ty: TypeId, span: Span) -> Local {
+        let local = self.temp(ty, span);
+        self.locals[local].fixed = true;
+        local
     }
 
     pub(super) fn temp(&mut self, ty: TypeId, span: Span) -> Local {

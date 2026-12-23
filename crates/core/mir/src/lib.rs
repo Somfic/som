@@ -499,6 +499,9 @@ pub struct LocalDecl {
     pub name: Option<String>,
     pub mutable: bool,
     pub span: Span,
+    /// Holds the one constant it's assigned for as long as the program runs, so what's lent of it never dangles:
+    /// the `5` of `&5`.
+    pub fixed: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

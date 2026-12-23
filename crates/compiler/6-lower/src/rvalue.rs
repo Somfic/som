@@ -75,9 +75,13 @@ impl FnBuilder<'_, '_> {
             } => {
                 // Makes sure the reference type exists in MIR's table, even after substitution.
                 self.expr_ty(expr);
+                let place = match mutable {
+                    true => self.place(*inner),
+                    false => self.lent_place(*inner),
+                };
                 Rvalue::Ref {
                     mutable: *mutable,
-                    place: self.place(*inner),
+                    place,
                 }
             }
             Expr::Out(name) => self.out_arg(expr, name),

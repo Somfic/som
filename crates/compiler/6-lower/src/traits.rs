@@ -148,6 +148,7 @@ impl Lowerer<'_> {
                 name: name.map(str::to_string),
                 mutable: false,
                 span: span.clone(),
+                fixed: false,
             })
         };
         local(&mut locals, ret, None);
@@ -321,6 +322,7 @@ impl Lowerer<'_> {
                 name: name.map(str::to_string),
                 mutable: false,
                 span: span.clone(),
+                fixed: false,
             });
         }
         let referred = |i| Operand::Copy(Place::local(Id::new(i)).project(Projection::Deref));
@@ -410,6 +412,7 @@ impl Lowerer<'_> {
                 name: name.map(str::to_string),
                 mutable: false,
                 span: span.clone(),
+                fixed: false,
             })
         };
         local(bool, None);

@@ -116,6 +116,7 @@ fn measures(mir: &mut Mir) {
             name: None,
             mutable: false,
             span: span.clone(),
+            fixed: false,
         });
         let params = mir.funcs[func].params.clone();
         for &ty in &params {
@@ -124,6 +125,7 @@ fn measures(mir: &mut Mir) {
                 name: None,
                 mutable: false,
                 span: span.clone(),
+                fixed: false,
             });
         }
         let value = Const { kind, ty: ret };

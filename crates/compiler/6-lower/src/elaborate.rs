@@ -162,9 +162,17 @@ impl FnBuilder<'_, '_> {
     }
 
     pub(super) fn elaborate_drops(&mut self, body: &mut Body) {
+        // A constant that's there for as long as the program runs is never dropped.
+        let locals = &body.locals;
+        let fixed: Vec<Local> = (locals.iter_with_ids()).filter(|(_, decl)| decl.fixed).map(|(id, _)| id).collect();
+        if !fixed.is_empty() {
+            for block in body.blocks.iter_mut() {
+                (block.stmts).retain(|s| !matches!(&s.kind, StatementKind::Drop { place, .. } if fixed.contains(&place.local)));
+            }
+        }
         self.drop_temps_at_returns(body);
         let dropped = (body.locals.iter_with_ids())
-            .filter(|(_, decl)| self.l.drop_glue(decl.ty).is_some())
+            .filter(|(_, decl)| !decl.fixed && self.l.drop_glue(decl.ty).is_some())
             .map(|(id, _)| id)
             .collect();
         // Parameters are there on entry, and nothing else.
@@ -201,7 +209,7 @@ impl FnBuilder<'_, '_> {
     /// condition, say, which no statement ends.
     fn drop_temps_at_returns(&mut self, body: &mut Body) {
         let temps: Vec<Local> = (body.locals.iter_with_ids())
-            .filter(|(id, decl)| *id != RETURN && id.index() > body.arg_count && decl.name.is_none())
+            .filter(|(id, decl)| *id != RETURN && id.index() > body.arg_count && decl.name.is_none() && !decl.fixed)
             .map(|(id, _)| id)
             .collect();
         let returns: Vec<BlockId> = (body.blocks.iter_with_ids())
@@ -309,6 +317,7 @@ impl FnBuilder<'_, '_> {
             name: None,
             mutable: false,
             span: stmt.span.clone(),
+            fixed: false,
         });
         out.push(Statement {
             kind: StatementKind::Assign(Place::local(new), rvalue),
@@ -399,6 +408,7 @@ impl FnBuilder<'_, '_> {
                         name: None,
                         mutable: true,
                         span: span.clone(),
+                        fixed: false,
                     })
                 });
                 out.push(drop_statement(place.clone(), glue, Some(flag), span));
@@ -421,6 +431,7 @@ impl FnBuilder<'_, '_> {
                         name: None,
                         mutable: true,
                         span: span.clone(),
+                        fixed: false,
                     })
                 });
                 out.push(drop_statement(place.clone(), glue, Some(flag), span));

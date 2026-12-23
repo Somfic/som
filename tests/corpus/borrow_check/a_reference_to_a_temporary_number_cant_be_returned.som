@@ -1,0 +1,6 @@
+// expect: error TemporaryDropped
+
+/// The sum is worked out in the function, and ends with it.
+fn sum(a: i32) -> &i32 = &(a + 4)
+
+fn main() -> i32 = *sum(3)

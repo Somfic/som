@@ -59,6 +59,7 @@ impl Lowerer<'_> {
                 name: Some(CALLER.to_string()),
                 mutable: false,
                 span,
+                fixed: false,
             });
             let param = Id::new(body.arg_count + 1);
             body.swap_locals(added, param);

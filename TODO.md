@@ -1709,7 +1709,6 @@ False errors (safe, but rejected):
 
 ### Found giving the packages repositories of their own (2026-12-23)
 
-- [ ] **`let x = maybe else &""` is "temporary value dropped while still borrowed"**, five times in the registry's `update.som`: `words.get(1) else &""`, `value.get_str("status") else &""`. `""` never changes and is never freed, so a reference to it could live as long as the program, as `&"…"` given to a call does for the call. Worked round with a function that shares the text and gives a `string`.
 - [ ] `text.chars().all(c => c >= 'a')` is "cannot apply `>=` to `&char` and a character", though `c` is a `Copy` value of four bytes: comparing a reference to a `Copy` value with a value could look through it, as `*c` does.
 - [ ] A package and a C library in one `@package.som` can have the same `name`: `use demo` is then the library, and nothing says the package can't be used. It should be an error that says to rename the library.
 - [ ] **Two soms that fetch the same package at once break each other**: "could not open '….partial/.git/objects/pack/tmp_pack_…' for reading", then "module `sdl` not found". Seen checking four examples at a time just after a new `wgpu`. Each fetches into the same `<commit>.partial` in the cache (`crates/driver/src/package.rs`): a folder of its own for each, renamed into place by the first to finish, or a lock on it. Trying again works.

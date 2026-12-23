@@ -723,6 +723,7 @@ fn unreachable_body(func: &Function, span: &Span) -> Body {
             name: None,
             mutable: false,
             span: span.clone(),
+            fixed: false,
         });
     }
     let mut blocks = Arena::new();

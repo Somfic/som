@@ -347,6 +347,28 @@ impl<'a> FnChecker<'a> {
             self.at = (b, block.stmts.len());
             self.operand(state, condition, &block.terminator.span);
         }
+        if let TerminatorKind::Return = &block.terminator.kind {
+            self.returned(state, &block.terminator.span);
+        }
+    }
+
+    /// What's given back can't refer to a temporary, which ends with the function: a named variable's storage is
+    /// checked where it dies, and one that's dropped, there.
+    fn returned(&mut self, state: &mut State, span: &Span) {
+        let gone: Vec<LoanId> = (state.holds[RETURN.index()].iter().copied())
+            .filter(|&loan| {
+                let place = &self.loans[loan].place;
+                self.is_temp(place.local) && !place.projection.contains(&Projection::Deref)
+            })
+            .collect();
+        for loan in gone {
+            self.error(BorrowError::TemporaryDropped {
+                borrowed_at: self.loans[loan].span.clone(),
+                dropped_at: span.clone(),
+                returned: true,
+            });
+            state.forget(loan);
+        }
     }
 
     /// The loans that flow into its result. Operands not among `reads` are at `span`.
@@ -359,6 +381,10 @@ impl<'a> FnChecker<'a> {
         span: &Span,
     ) -> BTreeSet<LoanId> {
         if let Rvalue::Ref { place, .. } = rvalue {
+            // Never written again nor gone: nothing to watch.
+            if self.body.local(place.local).fixed {
+                return BTreeSet::new();
+            }
             let id = self.loan_at[&at];
             let flows = self.borrow(state, id, place, span);
             if self.loans[id].two_phase.is_some() {
@@ -608,6 +634,7 @@ impl<'a> FnChecker<'a> {
             self.error(BorrowError::TemporaryDropped {
                 borrowed_at: l.span.clone(),
                 dropped_at: span.clone(),
+                returned: false,
             });
             state.forget(loan);
         }

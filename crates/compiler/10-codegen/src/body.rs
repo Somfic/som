@@ -85,6 +85,10 @@ impl<'a> Emitter<'a> {
                 continue;
             }
             let (ty, name) = (self.ty(local.ty), &f.locals[id.index()]);
+            if local.fixed {
+                self.line(format!("    static {ty} {name} = {};", self.fixed_value(body, id)));
+                continue;
+            }
             let assign = format!("    {name} = ");
             if let Some(&line) = first.get(&id)
                 && code.get(line).is_some_and(|l| l.starts_with(&assign))
@@ -97,6 +101,16 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The constant `local`, a fixed one, is assigned.
+    fn fixed_value(&self, body: &Body, local: Local) -> String {
+        (body.blocks.iter().flat_map(|b| &b.stmts))
+            .find_map(|stmt| match &stmt.kind {
+                StatementKind::Assign(to, Rvalue::Use(Operand::Const(value))) if to.local == local => Some(self.constant(value)),
+                _ => None,
+            })
+            .expect("a fixed local is assigned a constant")
+    }
+
     fn block(&self, f: &mut FnState, block: &Block, code: &mut Vec<String>) {
         let mut returned: Returned = None;
         for stmt in &block.stmts {
@@ -105,6 +119,8 @@ impl<'a> Emitter<'a> {
                     self.drop(f, place, *glue, *flag, code);
                     returned = None;
                 }
+                // It has its value from the start.
+                StatementKind::Assign(dest, _) if f.body.local(dest.local).fixed => {}
                 StatementKind::Assign(dest, rvalue) => {
                     self.assign(f, dest, rvalue, code, &mut returned)
                 }

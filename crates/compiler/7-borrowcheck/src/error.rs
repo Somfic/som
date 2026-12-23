@@ -63,6 +63,8 @@ pub enum BorrowError {
     TemporaryDropped {
         borrowed_at: Span,
         dropped_at: Span,
+        /// It's given back by the function it ends with.
+        returned: bool,
     },
     MoveOutOfDrop {
         name: String,
@@ -265,9 +267,15 @@ impl BorrowError {
             ])
             .with_label(Label::primary(span.clone(), "read here"))
             .with_hint("callers pass a fresh variable, so it has no value until it's assigned"),
+            BorrowError::TemporaryDropped { borrowed_at, returned: true, .. } => {
+                Diagnostic::error("a reference to a temporary value can't be given back")
+                    .with_label(Label::primary(borrowed_at.clone(), "this value ends with the function"))
+                    .with_hint("give back the value itself, not a reference to it")
+            }
             BorrowError::TemporaryDropped {
                 borrowed_at,
                 dropped_at,
+                returned: false,
             } => Diagnostic::error("temporary value dropped while still borrowed")
                 .with_label(Label::primary(
                     borrowed_at.clone(),

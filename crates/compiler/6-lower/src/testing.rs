@@ -66,6 +66,7 @@ impl Lowerer<'_> {
                 name: name.map(str::to_string),
                 mutable,
                 span: span.clone(),
+                fixed: false,
             })
         };
         local(&mut b, ret, None, false);

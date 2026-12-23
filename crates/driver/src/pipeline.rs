@@ -369,6 +369,7 @@ fn gives_text(mir: &Mir, func: som_mir::FuncId, text: &str) -> som_mir::Body {
         name: name.map(str::to_string),
         mutable: false,
         span: span.clone(),
+        fixed: false,
     };
     locals.alloc(local(function.ret, None));
     for &param in &function.params {

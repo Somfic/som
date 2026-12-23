@@ -325,6 +325,7 @@ impl Glue {
             name: None,
             mutable: true,
             span: self.span.clone(),
+            fixed: false,
         })
     }
 

@@ -74,6 +74,7 @@ fn failed_body(
             name: name.map(str::to_string),
             mutable: false,
             span: span.clone(),
+            fixed: false,
         })
     };
     local(&mut locals, unit, None);
