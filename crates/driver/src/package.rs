@@ -406,7 +406,7 @@ fn chosen(name: &str, wanted: &str, root: &Path) -> Result<Locked, String> {
             return Ok(locked);
         }
         // An older one is taken for a newer, if that breaks nothing.
-        if !asked.does_for(has) {
+        if locked.conflicts(asked) {
             return Err(format!(
                 "`{name}` is wanted at both {has} and {wanted}: a program has one version of a package, and neither does for the other"
             ));
@@ -419,13 +419,24 @@ fn chosen(name: &str, wanted: &str, root: &Path) -> Result<Locked, String> {
 
 /// Has the `@package.lock` in `root` say one version of each of the registry's packages that does for
 /// everything that uses it: a package found late can ask for a newer version of one found
-/// before, and that one's own packages are then others. `folder` is the program's. What's wrong is said when its packages are loaded.
+/// before, and that one's own packages are then others. A version nothing asks for any more is forgotten if
+/// it's in the way of one that is. `folder` is the program's, or a package's of it, whose own say is not all
+/// there is. What's wrong is said when its packages are loaded.
 pub(crate) fn settle(folder: &Path, root: &Path, options: &Options) {
+    let whole = match (folder.canonicalize(), root.canonicalize()) {
+        (Ok(folder), Ok(root)) => folder == root,
+        _ => folder == root,
+    };
+    let first = read_lock(root);
+    // Each is forgotten once, so this ends.
+    let mut forgotten: Vec<Locked> = Vec::new();
     loop {
         let before = releases(root);
         let mut folders = vec![folder.to_path_buf()];
         let mut seen: Vec<PathBuf> = Vec::new();
+        let mut asked = Vec::new();
         while let Some(folder) = folders.pop() {
+            asked.extend(asked_by(&folder, options));
             for found in dependencies(&folder, root, options).unwrap_or_default() {
                 if !seen.contains(&found.folder) {
                     seen.push(found.folder.clone());
@@ -433,12 +444,53 @@ pub(crate) fn settle(folder: &Path, root: &Path, options: &Options) {
                 }
             }
         }
-        // One it had is another version: what that uses is to be found again. Versions only go up.
         let after = releases(root);
+        let stale: Vec<Locked> = (after.iter())
+            .filter(|l| whole && in_the_way(l, &asked) && !forgotten.contains(l))
+            .cloned()
+            .collect();
+        if !stale.is_empty() {
+            // Not being able to write it is said when the version is chosen.
+            let _ = forget(root, &stale);
+            forgotten.extend(stale);
+            continue;
+        }
+        // One it had is another version: what that uses is to be found again. Versions only go up.
         if before.iter().all(|l| after.contains(l)) {
+            // One that was forgotten is asked for after all, by a package that wasn't found until
+            // then: the program wants both, and what was locked stays as it was.
+            let both = after.iter().any(|l| asked.iter().any(|(name, v)| l.is(name) && l.conflicts(*v)));
+            if both && !forgotten.is_empty() {
+                let _writing = WRITING.lock();
+                let _ = write_lock(root, &first);
+            }
             return;
         }
     }
+}
+
+/// The registry's packages the `@package.som` in `folder` asks for, and the version of each.
+fn asked_by(folder: &Path, options: &Options) -> Vec<(String, crate::registry::Version)> {
+    let package = package_file(folder).and_then(|file| cached(&file, options).ok());
+    let uses = package.map(|package| package.uses).unwrap_or_default();
+    (uses.into_iter())
+        .filter_map(|used| match used {
+            Dependency::Registry { name, version } => {
+                Some((name, crate::registry::Version::read(&version)?))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `locked` is of a package that's `asked` for, but only at versions neither it nor a newer one that
+/// can take its place does for. If one of them is, the program does want both.
+fn in_the_way(locked: &Locked, asked: &[(String, crate::registry::Version)]) -> bool {
+    let mut wanted = (asked.iter())
+        .filter(|(name, _)| locked.is(name))
+        .map(|(_, version)| *version)
+        .peekable();
+    wanted.peek().is_some() && wanted.all(|v| locked.conflicts(v))
 }
 
 /// The registry's packages in the `@package.lock` in `root`.
@@ -1123,6 +1175,12 @@ impl Locked {
     fn version(&self) -> Option<crate::registry::Version> {
         crate::registry::Version::read(self.at.strip_prefix('v')?)
     }
+
+    /// Whether neither this version nor `asked` does for the other.
+    fn conflicts(&self, asked: crate::registry::Version) -> bool {
+        self.version()
+            .is_some_and(|has| !has.does_for(asked) && !asked.does_for(has))
+    }
 }
 
 /// What the `@package.lock` in `root` says: empty if there's none.
@@ -1230,6 +1288,14 @@ fn lock_release(root: &Path, release: &Locked) -> Result<(), String> {
     locked.retain(|l| l.name != release.name);
     locked.push(release.clone());
     locked.sort_by(|a, b| (&a.repo, &a.at).cmp(&(&b.repo, &b.at)));
+    write_lock(root, &locked)
+}
+
+/// Takes `stale` out of the `@package.lock` in `root`.
+fn forget(root: &Path, stale: &[Locked]) -> Result<(), String> {
+    let _writing = WRITING.lock();
+    let mut locked = read_lock(root);
+    locked.retain(|l| !stale.contains(l));
     write_lock(root, &locked)
 }
 
@@ -1524,6 +1590,7 @@ fn updated_by_name(
         toolchain: toolchain.clone(),
         ..Default::default()
     };
+    settle(root, root, &options);
     let used = all_used(root, &options)?;
     let mut asked = Vec::new();
     let mut errors = Vec::new();

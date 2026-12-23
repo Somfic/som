@@ -765,6 +765,24 @@ fn a_package_of_the_registry_is_the_lowest_version_that_does_for_all_that_use_it
 
     uses("package(\"shapes\", \"0.2\"), package(\"lines\", \"0.1\")");
     fails(&["check", "."], "a program has one version of a package");
+
+    // What's locked counts only while something asks for it, or for one it does for.
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::sides()\n");
+    let locked = |version: &str, n: usize| {
+        let lock = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
+        let of_shapes: Vec<&str> = lock.lines().filter(|l| l.ends_with(" shapes")).collect();
+        assert_eq!(of_shapes, [format!("example.invalid/me/shapes v{version} {} shapes", commit(n))], "{lock}");
+    };
+    uses("package(\"shapes\", \"0.1\")");
+    runs(3);
+    uses("package(\"shapes\", \"0.2\")");
+    runs(4);
+    locked("0.2.0", 4);
+    uses("package(\"shapes\", \"0.1.2\")");
+    let out = som(&["package", "update", "shapes"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    locked("0.1.2", 3);
+    runs(3);
     uses("package(\"shape\", \"0.1\")");
     fails(&["check", "."], "the registry has no package `shape`");
     fails(&["check", "."], "━━━━━━━ did you mean `shapes`?");

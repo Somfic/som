@@ -212,8 +212,10 @@ github.com/som-language/json main 0123456789abcdef0123456789abcdef01234567
   out those nothing uses any more; `som package update json` asks only for `json`'s. If one
   can't be fetched, the lock stays as it was.
 - `som package` prints each git package's commit, and whether it's been fetched yet.
-- Editing the program only adds lines: one left out of `@package.som` for a moment isn't
-  forgotten, and comes back at the commit it was.
+- One left out of `@package.som` for a moment isn't forgotten, and comes back at the commit it was.
+  A locked version of a registry's package gives way only when everything that uses the package asks for
+  versions it doesn't do for: with 0.2.0 locked, `package("sdl", "0.3")` is 0.3.0, unless something else in the program still
+  asks for 0.2, which is an error.
 
 The packages are in the GitHub organization [som-language](https://github.com/som-language), a repository each, which the examples name by `package(…)`.
 
