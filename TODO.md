@@ -1687,7 +1687,7 @@ False errors (safe, but rejected):
 - [ ] The importer of C headers skips a macro that names an enum's constant (`#define CLOCK_MONOTONIC _CLOCK_MONOTONIC`): `std/c/macos.som` has `CLOCK_MONOTONIC` and `CLOCK_REALTIME` written in by hand, which importing it again would lose.
 - [x] A generic struct marked `@Copy` moved in generic code that asks `P: Copy`: what stands in for `P` there wasn't seen as `P`.
 - [ ] `--profile`'s hint for `@variant` only sees `bool` uniforms: not `u.mode == RAYS`, nor a choice read from an array by a layer that differs per pixel, which is what sand's ripples in every ground pixel were.
-- [ ] `@variant` goes by whole numbers and `bool`s: an `enum` with no fields, and a comparison (`u.count > 4`), could pick a version too.
+- [ ] `@variant` goes by whole numbers and `bool`s. An `enum` with no fields could pick a version too, but is no uniform yet at all ("the host can't give the GPU `mode`"): it would be its number, a `u32`, in `each_uniform` and in the uniforms' struct. A comparison (`u.count > 4`) should make two versions, not one for each count: the `// variants:` line would say what's compared with (`5>4`), and `wgpu`'s `variants.som`, which reads it, work it out. Until then, a `bool` uniform set on the CPU.
 - [ ] 16-bit numbers in shaders (`f16`, WGSL's `enable f16`): measured on FSR 3's last step before building any. Half as wide was 0.257 ms against 0.251 as generated and 0.237 written by hand in 32 bits on an RTX 5070 Ti, and about 6.1 ms against 6.8 for all of FSR 3 on an M1. Not worth it for this; an AMD card, or an older one, wasn't tried.
 
 ### Found giving the packages repositories of their own (2026-12-23)
