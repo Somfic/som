@@ -62,13 +62,12 @@ inputs:
     default: ${{ github.token }}
   som-path:
     description: >-
-      The som to use. Needed while Somfic/som releases have no binaries to install: build one
-      in an earlier step and give its path
+      The som to use, if an earlier step has one. Empty installs the release `som-version` says
     default: ""
   som-version:
     description: >-
       The tag of the som release to install, such as `v0.4.0`, or `latest`. It's of the
-      Somfic/som repository, for Linux x64, macOS arm64 and Windows x64
+      Somfic/som repository, for Linux x64 and macOS arm64
     default: latest
 
 outputs:
@@ -108,9 +107,8 @@ runs:
         fi
 
         case "$RUNNER_OS-$RUNNER_ARCH" in
-          Linux-X64) target=x86_64-unknown-linux-gnu; ext=tar.gz; exe=som ;;
-          macOS-ARM64) target=aarch64-apple-darwin; ext=tar.gz; exe=som ;;
-          Windows-X64) target=x86_64-pc-windows-msvc; ext=zip; exe=som.exe ;;
+          Linux-X64) target=x86_64-unknown-linux-gnu ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
           *)
             echo "::error::there's no som release for $RUNNER_OS $RUNNER_ARCH: give som-path"
             exit 1
@@ -121,9 +119,9 @@ runs:
         mkdir -p "$dir"
         tag=()
         if [ "$SOM_VERSION" != latest ]; then tag=("$SOM_VERSION"); fi
-        gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.$ext" --dir "$dir"
-        (cd "$dir" && tar -xf som-*-"$target"."$ext")
-        echo "som=$(echo "$dir"/som-*-"$target")/$exe" >> "$GITHUB_OUTPUT"
+        gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.tar.gz" --dir "$dir"
+        (cd "$dir" && tar -xzf som-*-"$target".tar.gz)
+        echo "som=$(echo "$dir"/som-*-"$target")/bin/som" >> "$GITHUB_OUTPUT"
 
     - name: Work out the release
       id: release

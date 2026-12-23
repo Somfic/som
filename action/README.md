@@ -47,25 +47,8 @@ jobs:
 | `create-release` | `true` | Publish a GitHub release. `false` leaves that to you; stable releases are tagged anyway |
 | `draft` | `false` | Make the release a draft to look over and publish yourself. It's tagged right away |
 | `token` | `github.token` | Pushes the tag, the saved API and any changelog, publishes the release |
-| `som-path` | | The som to use. Needed while there are no binaries to install |
-| `som-version` | `latest` | A tag of the `Somfic/som` release to install, when it has binaries |
-
-Releases of `Somfic/som` don't have binaries attached at the moment, so there's nothing for the
-action to install: build som in an earlier step and give `som-path` (this repository's own workflow
-does it with `cargo build`). For example:
-
-```yaml
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install --git https://github.com/Somfic/som som-cli --locked
-      - uses: Somfic/som/action@main
-        with:
-          path: src
-          som-path: som
-```
-
-If releases get binaries (Linux x64, macOS arm64, Windows x64, named
-`som-<version>-<target>.tar.gz` or `.zip`), leaving `som-path` empty installs the latest one, or
-the tag in `som-version`.
+| `som-path` | | The som to use, if an earlier step has one. Empty installs `som-version` |
+| `som-version` | `latest` | A tag of the `Somfic/som` release to install, for Linux x64 or macOS arm64 |
 
 ## Outputs
 

@@ -32,8 +32,6 @@ jobs:
     permissions:
       contents: write
     env:
-      # Importing a C header reads it with clang, which the runner's gcc can't stand in for.
-      SOM_CC: clang
       # What's laid out and fixed: not tests/corpus, whose programs are written as they are
       # on purpose.
       TIDY: std packages example
@@ -42,8 +40,11 @@ jobs:
         with:
           fetch-depth: 0 # what changed since target/ was built is worked out from the history
 
-      - name: Install clang
-        run: command -v clang > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends clang; }
+      # What som compiles C with: it reads headers, which the runner's gcc can't, and has a C
+      # library for the web.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
 
       # Pull requests only read what was built; main and dev save it, even when tests fail.
       - uses: ./.github/actions/cargo
@@ -243,9 +244,9 @@ jobs:
             gh api "$comments/$PR/comments" -F body=@"$body" > /dev/null
           fi
 
-  # `main` releases stable versions, `dev` releases alphas of the next one, with no binaries
-  # attached. See ./action. Made from what the tests passed with, tidied: so the tidying is in
-  # this release, not the next.
+  # `main` releases stable versions, `dev` releases alphas of the next one. See ./action. Made
+  # from what the tests passed with, tidied: so the tidying is in this release, not the next.
+  # It's a draft until `publish`, so the latest release always has its binaries.
   release:
     name: release
     needs: [test]
@@ -253,6 +254,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      ref: ${{ steps.release.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -268,7 +274,69 @@ jobs:
       - run: chmod +x "$RUNNER_TEMP/som/som"
 
       - uses: ./action
+        id: release
         with:
           path: std
           prerelease-branch: dev
           som-path: ${{ runner.temp }}/som/som
+          draft: true
+
+  # som as it's installed, which is what the packages' own CI runs: `bin/som`, and the standard
+  # library where it looks for it, `lib/som/std`.
+  binary:
+    name: binary (${{ matrix.target }})
+    needs: [release]
+    if: needs.release.outputs.released == 'true'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      TAG: ${{ needs.release.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+
+      # What `som --version` says.
+      - run: sed -i.bak "s/^version = \".*\"/version = \"$VERSION\"/" crates/tools/cli/Cargo.toml
+
+      - run: cargo build --release -p som-cli
+
+      - name: Package
+        run: |
+          name="som-$VERSION-$TARGET"
+          mkdir -p "$name/bin" "$name/lib/som"
+          cp target/release/som "$name/bin/"
+          git archive HEAD std | tar -x -C "$name/lib/som"
+          "$name/bin/som" --version
+          tar -czf "$name.tar.gz" "$name"
+          gh release upload "$TAG" "$name.tar.gz" --clobber
+
+  # Once every binary is there. If one can't be built, the release stays a draft.
+  publish:
+    name: publish
+    needs: [release, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}

@@ -1698,3 +1698,10 @@ False errors (safe, but rejected):
 - [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).
 - [ ] `x.powf(0.45)` and `x.powi(3)` give "`f64` has no method", with no word of `pow`, which does both: a hint for the two names Rust has.
 - [ ] A generic struct that holds textures can't be a uniform: `struct Tables<T> { left: T, round: T }` as a `Tables<Texture<…>>` is "the host can't give the GPU `tables`", while the same struct with its types written out can. `tria/packages/air/tables.som` has one struct for the GPU, another for the CPU and a trait over both instead.
+
+### Found giving the packages repositories of their own (2026-12-23)
+
+- [ ] **som leaves an empty `a.o` in the folder it's run in** with `zig cc` (`som test .` in `dessert` and `wgpu`; `crates/driver/a.o` is one that got committed). `zig_header_flags` has the same with `null.o` and runs in the temporary folder for it. Expected: nothing is written outside `.build`. Deleted by hand.
+- [ ] **`som check .` of a fresh clone of `image` or `wgpu` is "cannot find library `stb`"**, and passes after `som test .` or `som build .`, which compile it. Expected: checking knows the library is one it would build from the `Dependency::Extern`. Worked round in the packages' CI by testing first.
+- [ ] **A git package can't be pointed at a folder of this computer for a while**: changing `wgpu` and a program that uses it together means editing its `@package.som` to `local(…)` and back, and a package that names it by git still gets the other copy.
+- [ ] som is only released when std's API changes, so a fix to the compiler alone gives no new binary, and the packages' CI goes on with the older som.

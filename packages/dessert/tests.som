@@ -743,7 +743,7 @@ fn binary_floats() {
     assert_eq(through_binary(&1.5), 1.5, "f64")
     assert_eq(through_binary(&(1.25 as f32)), 1.25, "f32")
     assert_eq(bytes_of(&(1.0 as f32)).len, 4, "f32 is four bytes")
-    assert_eq(bytes_of(&1.0).len, 8, "f64 is eight bytes")
+    assert_eq(bytes_of(&(1.0 as f64)).len, 8, "f64 is eight bytes")
     // -0.0 keeps its sign: it equals 0.0, so the bits say.
     assert_eq(bits64(through_binary(&-0.0)), bits64(-0.0), "f64 -0.0")
     assert(bits64(-0.0) != bits64(0.0), "-0.0 isn't 0.0 to the bits")
