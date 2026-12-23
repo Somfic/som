@@ -663,18 +663,16 @@ pub(crate) fn patched(
             Ok(())
         })
     });
+    let _alone = alone(&done);
+    // Another som did while this one waited.
+    if done.is_dir() {
+        return Ok(done);
+    }
     if let Err(e) = made {
         let _ = std::fs::remove_dir_all(&partial);
         return Err(e);
     }
-    match std::fs::rename(&partial, &done) {
-        // Made at the same time by another som.
-        Err(_) if done.is_dir() => {
-            let _ = std::fs::remove_dir_all(&partial);
-            Ok(done)
-        }
-        moved => moved.map(|()| done).map_err(|e| e.to_string()),
-    }
+    std::fs::rename(&partial, &done).map(|()| done).map_err(|e| e.to_string())
 }
 
 /// `from` and everything in it copied to `to`, but for a `.git`.
@@ -1107,10 +1105,25 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
                 &["fetch", "--quiet", "--depth", "1", remote, commit],
                 Some(&partial),
             )
+/// Waits until no other som is making `place`, and has any other wait for this one, until what's given back is dropped or
+/// this som ends, however it does. If the lock can't be made there's no waiting: what's made is what was going to be.
+pub(crate) fn alone(place: &Path) -> Option<std::fs::File> {
+    let lock = place.with_extension("lock");
+    std::fs::create_dir_all(lock.parent()?).ok()?;
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(lock).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
         })
         .and_then(|_| git(&["checkout", "--quiet", "FETCH_HEAD"], Some(&partial)));
     if alone.is_err() {
         let _ = std::fs::remove_dir_all(&partial);
+    let _alone = alone(into);
+    // Another som did while this one waited.
+    if into.is_dir() {
+        return Ok(());
+    }
         let whole = git(&["clone", "--quiet", remote, &target], None)
             .and_then(|_| git(&["checkout", "--quiet", commit], Some(&partial)));
         if let Err(e) = whole {
@@ -1125,14 +1138,7 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
             });
         }
     }
-    match std::fs::rename(&partial, into) {
-        // Fetched at the same time by another som.
-        Err(_) if into.is_dir() => {
-            let _ = std::fs::remove_dir_all(&partial);
-            Ok(())
-        }
-        done => done.map_err(|e| e.to_string()),
-    }
+    std::fs::rename(&partial, into).map_err(|e| e.to_string())
 }
 
 /// A git repository's commit, as `@package.lock` says it.

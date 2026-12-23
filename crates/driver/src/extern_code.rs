@@ -229,7 +229,12 @@ fn link(at: &Path, to: &Path) -> Result<(), String> {
     // From where the link is, not where som was started.
     let to = std::path::absolute(to).map_err(|e| format!("can't find `{}`: {e}", to.display()))?;
     let to = to.as_path();
+    if std::fs::read_link(at).is_ok_and(|was| was == to) {
+        return Ok(());
+    }
+    let _alone = crate::package::alone(&at.with_file_name("links"));
     match std::fs::read_link(at) {
+        // Another som made it while this one waited.
         Ok(was) if was == to => return Ok(()),
         Ok(_) => std::fs::remove_file(at)
             .map_err(|e| format!("can't replace `{}`: {e}", at.display()))?,
@@ -264,6 +269,8 @@ pub(crate) fn compile(
             made_by_build(folder, name, &parts)?;
         }
         crate::timings::time_in(Some(&group_of(name)), "build", || {
+            // A fetched package is shared by every program that uses it.
+            let _alone = crate::package::alone(&folder_of(folder, name).join("library"));
             compile_library(folder, name, &parts, toolchain)
         })?;
     }

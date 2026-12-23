@@ -137,6 +137,7 @@ fn refresh() -> Result<(), String> {
     }
     let from = std::env::var("SOM_REGISTRY").unwrap_or_else(|_| REGISTRY.to_string());
     let folder = folder();
+    let _alone = crate::package::alone(&folder);
     let made = std::fs::create_dir_all(&folder)
         .map_err(|e| e.to_string())
         .and_then(|()| git(&["init", "--quiet", "--bare"], Some(&folder)))
