@@ -284,6 +284,9 @@ pub mod sources {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    /// The sources spans are read as being of, by their places.
+    pub type Sources = Arc<[Arc<Source>]>;
+
     #[derive(Default)]
     struct Writing {
         places: HashMap<*const Source, u32>,
@@ -292,7 +295,7 @@ pub mod sources {
 
     thread_local! {
         static WRITING: RefCell<Option<Writing>> = const { RefCell::new(None) };
-        static READING: RefCell<Option<Vec<Arc<Source>>>> = const { RefCell::new(None) };
+        static READING: RefCell<Option<Sources>> = const { RefCell::new(None) };
     }
 
     /// A source, in the table: its path, if it has one, and its text.
@@ -319,12 +322,29 @@ pub mod sources {
 
     /// Runs `read`, in which spans and sources are read from `table`'s places.
     pub fn reading<T>(table: Vec<Written>, read: impl FnOnce() -> T) -> T {
-        let sources = (table.into_iter())
-            .map(|w| Arc::new(Source::new(w.path, w.content)))
-            .collect();
-        READING.with(|r| *r.borrow_mut() = Some(sources));
+        reading_from(&made(table), read)
+    }
+
+    /// The sources of `table`, for [`reading_from`].
+    pub fn made(table: Vec<Written>) -> Sources {
+        table.into_iter().map(|w| Arc::new(Source::new(w.path, w.content))).collect()
+    }
+
+    /// Runs `read`, in which spans and sources are read from places in `sources`: on each of the
+    /// threads that read parts of what was written together.
+    pub fn reading_from<T>(sources: &Sources, read: impl FnOnce() -> T) -> T {
+        reading_with(Some(sources.clone()), read)
+    }
+
+    /// What spans are read as being of now.
+    pub(crate) fn now() -> Option<Sources> {
+        READING.with(|r| r.borrow().clone())
+    }
+
+    pub(crate) fn reading_with<T>(sources: Option<Sources>, read: impl FnOnce() -> T) -> T {
+        let outer = READING.with(|r| r.replace(sources));
         let result = read();
-        READING.with(|r| *r.borrow_mut() = None);
+        READING.with(|r| *r.borrow_mut() = outer);
         result
     }
 

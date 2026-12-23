@@ -76,6 +76,7 @@ pub mod renumbering {
     use super::{Id, UnitId};
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::sync::Arc;
 
     /// How ids are read: each unit as which, and the ids of each kind, by its name, as which.
     #[derive(Default)]
@@ -93,12 +94,21 @@ pub mod renumbering {
     }
 
     thread_local! {
-        static NOW: RefCell<Option<Renumbering>> = const { RefCell::new(None) };
+        static NOW: RefCell<Option<Arc<Renumbering>>> = const { RefCell::new(None) };
     }
 
     /// Runs `read`, reading ids as `renumbering` says.
     pub fn reading<R>(renumbering: Renumbering, read: impl FnOnce() -> R) -> R {
-        let outer = NOW.with(|now| now.replace(Some(renumbering)));
+        reading_with(Some(Arc::new(renumbering)), read)
+    }
+
+    /// How ids are read now.
+    pub(crate) fn now() -> Option<Arc<Renumbering>> {
+        NOW.with(|now| now.borrow().clone())
+    }
+
+    pub(crate) fn reading_with<R>(renumbering: Option<Arc<Renumbering>>, read: impl FnOnce() -> R) -> R {
+        let outer = NOW.with(|now| now.replace(renumbering));
         let result = read();
         NOW.with(|now| *now.borrow_mut() = outer);
         result
@@ -326,6 +336,17 @@ impl<T> Arena<T> {
             (items.iter().enumerate())
                 .filter_map(move |(i, item)| Some((Id::in_unit(unit, i), item.as_ref()?)))
         })
+    }
+
+    /// Unit `unit`'s items, by index: `None` where one was removed.
+    pub fn items_of(&self, unit: UnitId) -> &[Option<T>] {
+        self.units.get(unit as usize).map_or(&[], |items| items.as_slice())
+    }
+
+    /// One with each unit's items as [`Arena::items_of`] gives them.
+    pub fn from_slots(units: Vec<Vec<Option<T>>>) -> Self {
+        let live = units.iter().flatten().flatten().count();
+        Self { units: units.into_iter().map(Arc::new).collect(), live }
     }
 
     /// The unit being compiled's items with their ids.

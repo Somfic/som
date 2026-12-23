@@ -668,13 +668,26 @@ fn is_wasm(data: &[u8]) -> bool {
         })
 }
 
-/// Sorted. Read once for each time the file changes: a process that builds a program again and
-/// again asks for the same ones.
+/// Each library's symbols, sorted, with its size and time when they were read.
+pub(crate) type SymbolsRead = BTreeMap<PathBuf, ((u64, SystemTime), Result<Vec<String>, String>)>;
+
+static READ: Mutex<SymbolsRead> = Mutex::new(BTreeMap::new());
+
+/// What's been read so far, for another process to go on from ([`symbols_were`]).
+pub(crate) fn symbols_read() -> SymbolsRead {
+    READ.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Takes in what an earlier process read. One whose file changed since is read again.
+pub(crate) fn symbols_were(read: SymbolsRead) {
+    READ.lock().unwrap_or_else(|e| e.into_inner()).extend(read);
+}
+
+/// Sorted. Read once for each time the file changes: a program that's built again asks for the same
+/// ones.
 pub(crate) fn read_symbols(path: &Path) -> Result<Vec<String>, String> {
-    type Read = ((u64, SystemTime), Result<Vec<String>, String>);
-    static READ: Mutex<BTreeMap<PathBuf, Read>> = Mutex::new(BTreeMap::new());
     let now = (std::fs::metadata(path).ok()).and_then(|m| Some((m.len(), m.modified().ok()?)));
-    let known = |read: &BTreeMap<PathBuf, Read>| {
+    let known = |read: &SymbolsRead| {
         let (when, symbols) = read.get(path)?;
         (Some(*when) == now).then(|| symbols.clone())
     };

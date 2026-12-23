@@ -20,6 +20,7 @@ mod plan;
 mod registry;
 mod session;
 mod signatures;
+mod snapshot;
 pub mod stdlib;
 pub use api::{api, sources};
 pub use api_diff::{
@@ -99,6 +100,7 @@ pub struct LeftUnproven {
 }
 
 /// A shader, compiled for the GPU: what a `gpu::vertex`, `gpu::fragment` or `gpu::compute` asks for.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Shader {
     /// The function's name, without its module: `stripes`.
     pub name: String,

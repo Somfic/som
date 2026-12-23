@@ -16,6 +16,7 @@ use som_mir::{Body, FuncId, TypeId};
 use som_typeck::Ty;
 use std::collections::HashMap;
 use std::sync::Arc;
+use som_base::late::Late;
 
 /// A unit's lowered functions, as its check lowered them.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -47,9 +48,8 @@ struct SavedFunc {
     func: Id<Func>,
     /// In [`Saved::types`].
     args: Vec<TypeId>,
-    /// Its types are in [`Saved::types`], and its functions are `refs`, by place.
-    body: Body,
-    refs: Vec<Origin>,
+    /// Its types are in [`Saved::types`], and its functions are the [`Origin`]s, by place.
+    body: Late<(Body, Vec<Origin>)>,
 }
 
 /// How a function was asked for, which asked for again the same way gives it again. Its
@@ -258,12 +258,13 @@ impl Lowerer<'_> {
         })?;
         let unit = self.cache.saved[s].clone();
         let saved = &unit.funcs[f];
-        let mut refs = Vec::with_capacity(saved.refs.len());
-        for origin in &saved.refs {
+        let (body, asked) = saved.body.get();
+        let mut refs = Vec::with_capacity(asked.len());
+        for origin in asked {
             let origin = origin.map_types(&mut |t| self.intern_saved(s, t));
             refs.push(self.ask(origin)?);
         }
-        let mut body = saved.body.clone();
+        let mut body = body.clone();
         let mut types = Vec::new();
         body.map_ids(
             &mut |t| {
@@ -364,8 +365,7 @@ impl Lowerer<'_> {
                 side: *side,
                 func: *func,
                 args,
-                body,
-                refs,
+                body: Late::new((body, refs)),
             });
         }
         out

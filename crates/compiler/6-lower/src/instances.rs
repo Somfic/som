@@ -4,7 +4,7 @@ use som_mir::*;
 use som_resolve::{DefId, DefKind};
 use som_typeck::traits::{Impls, resolve_assoc};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{InstanceErrors, Job, Lowerer, Owner, Side, TypedRef};
 
@@ -394,11 +394,15 @@ impl<'a> Lowerer<'a> {
             });
             return false;
         }
-        self.instance_typed.insert(key, Rc::new(typed));
+        self.instance_typed.insert(key, Arc::new(typed));
         true
     }
 
-    pub(super) fn typed_for(&self, owner: &Owner) -> TypedRef<'a> {
+    pub(super) fn typed_for(&mut self, owner: &Owner) -> TypedRef<'a> {
+        if let Some(key) = owner && self.unchecked.contains(key) && !self.instance_typed.contains_key(key) {
+            let id = self.instances.get(key).copied().unwrap_or_default();
+            assert!(self.check_instance(id, key.0, &key.1), "a base's instance has no errors");
+        }
         match owner.as_ref().and_then(|key| self.instance_typed.get(key)) {
             Some(typed) => TypedRef::Instance(typed.clone()),
             None => TypedRef::Global(self.typed),

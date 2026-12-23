@@ -1182,6 +1182,7 @@ dependencies = [
 name = "som_base"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "owo-colors",
  "serde",
  "som_units_derive",
@@ -1203,6 +1204,7 @@ dependencies = [
 name = "som_codegen"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "som_base",
  "som_lang",
  "som_lower",

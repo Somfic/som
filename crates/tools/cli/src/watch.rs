@@ -2,9 +2,9 @@
 //! saved it's built again by the same process, which has the packages in memory and compiled
 //! (see `som_driver::incremental`). Each build checks all that a build from nothing does.
 
-use crate::{BuildArgs, build_extern, build_options, can_write, default_output, left_unproven, options, report, ui};
+use crate::{BuildArgs, build_extern, build_options, can_write, default_output, left_unproven, options, said, ui};
 use som_base::{message, msg};
-use som_driver::incremental::{Incremental, NotBuilt};
+use som_driver::incremental::Incremental;
 use som_driver::toolchain::{Os, Target};
 use std::path::Path;
 use std::process::ExitCode;
@@ -40,16 +40,9 @@ pub(crate) fn run(path: &Path, output: Option<&Path>, build: &BuildArgs, target:
     loop {
         if ready {
             let started = Instant::now();
-            match program.build(&output, &build_options(build)) {
-                Ok((checked, exe)) => {
-                    for warning in &checked.warnings {
-                        ui::warning(warning);
-                    }
-                    let took = format!(" in {:.2} s", started.elapsed().as_secs_f64());
-                    ui::success("built", msg![message::path(exe.display()), took, left_unproven(checked.unproven)]);
-                }
-                Err(NotBuilt::Failed(failed)) => report(path, failed),
-                Err(NotBuilt::Build(e)) => ui::diagnostic(&e.to_diagnostic()),
+            if let Some((checked, exe)) = said(path, program.build(&output, &build_options(build))) {
+                let took = format!(" in {:.2} s", started.elapsed().as_secs_f64());
+                ui::success("built", msg![message::path(exe.display()), took, left_unproven(checked.unproven)]);
             }
         }
         // Which packages it has may be known only since it was built.

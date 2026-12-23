@@ -380,7 +380,8 @@ impl Passes<'_> {
         let mut errors = Vec::new();
         // Each shader is made from the program alone, so they're made at once.
         let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
-        let hot = hot_names(mir, entries.iter().map(|&(entry, _)| entry));
+        let taken = self.shaded.iter().map(|(_, shader)| shader.hot.clone()).collect();
+        let hot = hot_names(mir, entries.iter().map(|&(entry, _)| entry), taken);
         for ((entry, stage), made) in entries.into_iter().zip(made) {
             match made {
                 Ok(wgsl) => {
@@ -423,9 +424,11 @@ impl Passes<'_> {
 /// and its function's, or `main.closure` for a closure, whose own name is its line. After the
 /// first of a file's with the same, each gets a number, in the order they're written, so an edit
 /// that adds lines keeps every name. A function's instances are told apart by their types.
+/// None is one of `taken`, those of the base the program is after.
 fn hot_names(
     mir: &Mir,
     entries: impl Iterator<Item = som_mir::FuncId>,
+    mut taken: HashSet<String>,
 ) -> std::collections::HashMap<som_mir::FuncId, String> {
     let mut named: Vec<_> = entries
         .map(|entry| {
@@ -453,12 +456,17 @@ fn hot_names(
     let mut names = std::collections::HashMap::new();
     for (_, entry, name) in named {
         let n = seen.entry(name.clone()).or_insert(0usize);
-        *n += 1;
-        let name = match *n {
-            1 => name,
-            n => format!("{name}_{n}"),
+        let free = loop {
+            *n += 1;
+            let named = file_name(&match *n {
+                1 => name.clone(),
+                n => format!("{name}_{n}"),
+            });
+            if taken.insert(named.clone()) {
+                break named;
+            }
         };
-        names.insert(entry, file_name(&name));
+        names.insert(entry, free);
     }
     names
 }
@@ -1011,9 +1019,25 @@ pub(crate) fn check_bodies(
     if !proved.is_empty() {
         return Err(proved);
     }
-    let Lowered { mut mir, own, .. } = lower_rounds(ast, names, typed, pointer_bytes, saved, How::Save)?;
+    // Its generic functions, with stand-ins for their types, are checked beside what's lowered of them.
+    let of_generics = |typed: &Typed| generic_borrow_errors(ast, names, typed, None);
+    let (lowered, generics) = std::thread::scope(|scope| {
+        let types = &*typed;
+        let generics = beside(scope, move || of_generics(types));
+        let lowered = lower_instances(ast, names, types, saved, How::Save);
+        (lowered, joined(generics))
+    });
+    let (lowered, generics) = match lowered {
+        // Calls in types were left to work out: with them, all again.
+        Ok(lowered) if !lowered.mir.types.unknown_calls().is_empty() => {
+            let lowered = lower_rounds(ast, names, typed, pointer_bytes, saved, How::Save);
+            (lowered, of_generics(typed))
+        }
+        lowered => (lowered, generics),
+    };
+    let Lowered { mut mir, own, .. } = lowered?;
     let mut errors = unchecked_on_gpu(&mir);
-    errors.extend(borrow_errors(ast, &mir, generic_borrow_errors(ast, names, typed, None)).into_iter().map(Error::Borrow));
+    errors.extend(borrow_errors(ast, &mir, generics).into_iter().map(Error::Borrow));
     // What's worked out while compiling, `@assert(…)` among it.
     if errors.is_empty() {
         mir.pointer_bytes = pointer_bytes;

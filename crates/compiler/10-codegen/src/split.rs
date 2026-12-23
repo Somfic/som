@@ -69,6 +69,7 @@ pub fn emit_c_units(mir: &Mir, units: usize) -> Result<Vec<Unit>, CodegenError> 
 }
 
 /// A base's C ([`Mir::after`]), for what programs after it are written with.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Base {
     names: crate::Names,
     c_types: HashMap<String, String>,
@@ -86,7 +87,7 @@ pub fn emit_base(mir: &Mir, units: usize) -> (Vec<Unit>, Base) {
         .filter(|&id| mir.funcs[id].body.is_some())
         .collect();
     wanted.sort();
-    let program = Program::of(&mut c, None, 0, &wanted, None);
+    let mut program = Program::of(&mut c, None, 0, &wanted, None);
     let made = {
         let index = program.index();
         program.units(None, &index, units.max(1), "base-")
@@ -94,6 +95,14 @@ pub fn emit_base(mir: &Mir, units: usize) -> (Vec<Unit>, Base) {
     let mut index = program.index();
     index.inline.retain(|_, i| program.functions[*i].statements <= BASE_INLINE_STATEMENTS);
     let index = index.owned();
+    // Only the ones copied into what comes after are written again.
+    let copied: HashSet<usize> = index.inline.values().copied().collect();
+    for (i, function) in program.functions.iter_mut().enumerate() {
+        if copied.contains(&i) {
+            continue;
+        }
+        function.text = String::new();
+    }
     let (names, c_types) = (c.names, c.c_types);
     (made, Base { names, c_types, program, index, structs: mir.structs.len() })
 }
@@ -157,6 +166,7 @@ impl Program {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Function {
     /// Its C name.
     name: String,
@@ -169,6 +179,7 @@ struct Function {
     statements: usize,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Program {
     types: Types,
     declared: Declared,
@@ -177,12 +188,15 @@ struct Program {
     helpers: BTreeMap<String, String>,
     main: String,
     /// What `som::parallel` runs on, if it's used: in the unit `main` is in.
+    #[serde(skip)]
     threads: &'static str,
     /// What a program swaps its shaders with (`som run --hot`), in the same unit.
     hot: String,
 }
 
 /// Where each name a unit might mention is found.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(deserialize = "K: serde::Deserialize<'de> + Eq + std::hash::Hash"))]
 struct Index<K> {
     declaration: HashMap<K, usize>,
     inline: HashMap<K, usize>,

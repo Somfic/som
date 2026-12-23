@@ -15,6 +15,7 @@ use som_base::diagnostics::{BLUE, MAUVE, PEACH, RED, Rgb, SUBTEXT0, TEAL, YELLOW
 use som_base::message;
 use som_base::message::Message;
 use som_base::{Diagnostic, msg};
+use som_driver::incremental::{Incremental, NotBuilt};
 use som_driver::toolchain::{self, C_COMPILER_VAR, OptLevel, Target, Toolchain, Triple};
 use som_driver::{BuildOptions, Checked, Error, Failed, Options};
 use std::ffi::OsStr;
@@ -530,8 +531,42 @@ fn emits_apart(args: &CheckArgs, targets: &[Target]) -> bool {
     false
 }
 
+/// Has glibc's allocator ask the system for memory in steps of 64 MB for each thread, and keep it. By
+/// default it's 128 kB: threads that read a program's packages side by side then spend most of
+/// their time waiting for each other to be given more.
+fn take_memory_in_big_steps() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_TRIM_THRESHOLD: i32 = -1;
+        const M_TOP_PAD: i32 = -2;
+        const M_MMAP_THRESHOLD: i32 = -3;
+        // SAFETY: called before there are other threads, with parameters glibc has.
+        unsafe {
+            mallopt(M_TOP_PAD, 64 << 20);
+            mallopt(M_TRIM_THRESHOLD, 1 << 30);
+            mallopt(M_MMAP_THRESHOLD, 32 << 20);
+        }
+    }
+}
+
+/// Gives what's been freed back to the system.
+fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: it can be called at any time.
+        unsafe { malloc_trim(0) };
+    }
+}
+
 /// `args` includes the program name.
 pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
+    take_memory_in_big_steps();
     // Before anything can take long enough for the executable to be rebuilt underneath it.
     som_driver::this_build();
     let cli = match Cli::try_parse_from(args) {
@@ -1480,30 +1515,34 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
     let started = std::time::SystemTime::now();
-    let extern_built = build_extern(path, &build.check, &build.trust, target, "som build");
     let key = fresh_key(path, build, target);
     let exe = target.executable(&output);
+    let up_to_date = || (key.as_ref()).is_some_and(|key| som_driver::fresh::up_to_date(&output, &exe, key));
+    let was = up_to_date();
+    let mut kept = incremental(path, build, target);
+    if let Some(program) = &mut kept && !was {
+        program.start(&output, &build_options(build));
+    }
+    let extern_built = build_extern(path, &build.check, &build.trust, target, "som build");
     // Nothing's changed since it was built: building it again would make the same.
-    if extern_built
-        && let Some(key) = &key
-        && som_driver::fresh::up_to_date(&output, &exe, key)
-    {
+    if extern_built && was && up_to_date() {
         progress::finish(true);
         ui::success("built", msg![message::path(exe.display()), " (up to date)"]);
         return target.os() != toolchain::Os::Web || page(&exe).is_some();
     }
     let built = extern_built
-        .then(|| compile(path, &build.check, target, &output, false))
+        .then(|| build_program(path, build, target, &output, kept))
         .flatten()
-        .and_then(|checked| {
-            let exe = build_to(&checked, &output, build)?;
+        .and_then(|(checked, exe)| {
             // Not if it said anything, which building it again says again.
             if let Some(key) = &key
                 && !checked.warnings.iter().any(ui::shown)
             {
                 som_driver::fresh::record(&checked, &output, &exe, key, started);
             }
-            Some((exe, checked.unproven))
+            let unproven = checked.unproven;
+            std::mem::forget(checked);
+            Some((exe, unproven))
         });
     let took = progress::finish(built.is_some());
     let Some((exe, unproven)) = built else {
@@ -1657,6 +1696,51 @@ fn default_output(path: &Path, target: &Target) -> PathBuf {
     toolchain::build_dir(&root, target).join(name.unwrap_or("program".as_ref()))
 }
 
+/// Checks the program at `path` and builds it to `output`: from what an earlier build kept of its
+/// packages, if it has any.
+fn build_program(
+    path: &Path,
+    build: &BuildArgs,
+    target: &Target,
+    output: &Path,
+    kept: Option<Incremental>,
+) -> Option<(Checked, PathBuf)> {
+    let Some(mut program) = kept else {
+        let checked = compile(path, &build.check, target, output, false)?;
+        let exe = build_to(&checked, output, build)?;
+        return Some((checked, exe));
+    };
+    if !can_write(output, &options(&build.check, target, false).toolchain) {
+        return None;
+    }
+    let built = said(path, program.build(output, &build_options(build)));
+    // The process ends soon, which is quicker than freeing all it has.
+    std::mem::forget(program);
+    built
+}
+
+/// The program at `path`, if it's one to build from what's kept of its packages.
+fn incremental(path: &Path, build: &BuildArgs, target: &Target) -> Option<Incremental> {
+    let options = options(&build.check, target, false);
+    let suits = path.exists() && build.check.emit.is_empty() && Incremental::suits(path, &options, &build_options(build));
+    suits.then(|| Incremental::new(path, options))
+}
+
+/// What was built of the program at `path`, its warnings shown, or why it wasn't.
+fn said(path: &Path, built: Result<(Checked, PathBuf), NotBuilt>) -> Option<(Checked, PathBuf)> {
+    match built {
+        Ok((checked, exe)) => {
+            for warning in &checked.warnings {
+                ui::warning(warning);
+            }
+            return Some((checked, exe));
+        }
+        Err(NotBuilt::Failed(failed)) => report(path, failed),
+        Err(NotBuilt::Build(e)) => ui::diagnostic(&e.to_diagnostic()),
+    }
+    None
+}
+
 fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBuf> {
     if !can_write(output, &checked.toolchain) {
         return None;
@@ -1782,6 +1866,10 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     let output = default_output(path, target);
     progress::start(format!("building {}", program_name(&output)), &output);
     let command = if test { "som test" } else { "som run" };
+    let kept = (!test).then(|| incremental(path, build, target)).flatten();
+    if let Some(program) = kept {
+        return run_kept(program, path, build, args, target, &output);
+    }
     let checked = build_extern(path, &build.check, &build.trust, target, command)
         .then(|| compile(path, &build.check, target, &output, test))
         .flatten();
@@ -1804,7 +1892,7 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
         return ExitCode::FAILURE;
     }
     let code = match build.check.hot {
-        true => run_hot(&checked, &dir, build, args, path, target, &output),
+        true => run_hot(checked, &dir, build, args, path, target, &output),
         false => run_in(&checked, &dir, build, args),
     };
     let _ = std::fs::remove_dir_all(&dir);
@@ -1813,8 +1901,88 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
 
 /// [`run_in`], with its shaders swapped in as they're saved (`som run --hot`): the program at
 /// `path` is checked again for `target` each time, as if built to `output`.
+/// Runs `program`, the one at `path`, built from what's kept of its packages: beside `output`, from a
+/// copy, so it can be built again while it runs.
+fn run_kept(
+    mut program: Incremental,
+    path: &Path,
+    build: &BuildArgs,
+    args: &[String],
+    target: &Target,
+    output: &Path,
+) -> ExitCode {
+    // What's built to be swapped as it runs is another program than `som build`'s.
+    let mut output = output.to_path_buf();
+    if build.check.hot {
+        output.as_mut_os_string().push("-hot");
+    }
+    program.start(&output, &build_options(build));
+    let built = (build_extern(path, &build.check, &build.trust, target, "som run")
+        && can_write(&output, &options(&build.check, target, false).toolchain))
+    .then(|| said(path, program.build(&output, &build_options(build))))
+    .flatten();
+    let took = progress::finish(built.is_some());
+    let Some((checked, exe)) = built else {
+        return ExitCode::FAILURE;
+    };
+    if let Some(took) = took {
+        shown(&took);
+    }
+    let copy = std::env::temp_dir().join(format!("som-run-{}", std::process::id()));
+    let copied = std::fs::create_dir_all(&copy).and_then(|()| {
+        let to = copy.join(exe.file_name().unwrap_or("program".as_ref()));
+        std::fs::copy(&exe, &to).map(|_| to)
+    });
+    // A program that runs doesn't need its file on Linux: gone then, it isn't left when this is stopped.
+    let started = || {
+        if cfg!(target_os = "linux") {
+            let _ = std::fs::remove_dir_all(&copy);
+        }
+    };
+    let code = match copied {
+        Ok(exe) => {
+            let mut command = som_driver::command(&checked, &exe, args);
+            give_memory_back();
+            match build.check.hot {
+                true => hot::run(checked, command, &output, started, || {
+                    let (checked, mut said) = ui::kept(|| {
+                        let ready = build_extern(path, &build.check, &build.trust, target, "som run");
+                        ready.then(|| program.check())
+                    });
+                    match checked {
+                        Some(Ok(checked)) => Ok(checked),
+                        Some(Err(failed)) => Err(ui::kept(|| report(path, failed)).1),
+                        None => Err(std::mem::take(&mut said)),
+                    }
+                }),
+                false => {
+                    let child = command.spawn();
+                    started();
+                    // It can run for long, and needs none of what it was made from.
+                    drop((checked, program));
+                    give_memory_back();
+                    match child.and_then(|mut child| child.wait()) {
+                        // Exit codes are a byte; a program killed by a signal has none.
+                        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+                        Err(e) => {
+                            ui::error(format!("could not start the program: {e}"));
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            ui::error(msg!["could not copy the program to ", message::path(copy.display()), format!(": {e}")]);
+            ExitCode::FAILURE
+        }
+    };
+    let _ = std::fs::remove_dir_all(&copy);
+    code
+}
+
 fn run_hot(
-    checked: &Checked,
+    checked: Checked,
     dir: &Path,
     build: &BuildArgs,
     args: &[String],
@@ -1822,7 +1990,7 @@ fn run_hot(
     target: &Target,
     output: &Path,
 ) -> ExitCode {
-    let Some(exe) = build_to(checked, &dir.join("program"), build) else {
+    let Some(exe) = build_to(&checked, &dir.join("program"), build) else {
         progress::finish(false);
         return ExitCode::FAILURE;
     };
@@ -1830,8 +1998,12 @@ fn run_hot(
         shown(&took);
     }
     let check = CheckArgs { emit: Vec::new(), no_optimize: true, ..build.check.clone() };
-    let command = som_driver::command(checked, &exe, args);
-    hot::run(checked, command, path, &check, target, output)
+    let command = som_driver::command(&checked, &exe, args);
+    let again = || {
+        let (checked, said) = ui::kept(|| compile(path, &check, target, output, false));
+        checked.ok_or(said)
+    };
+    hot::run(checked, command, output, || (), again)
 }
 
 fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {

@@ -17,15 +17,19 @@ use som_mir::{Const, ConstKind, FuncId, Mir, Operand, Ty, TypeId, TypeTable};
 use som_resolve::DefId;
 use som_typeck::{Typed, Value};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a base's lowering had asked for, for a program's to go on from.
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub struct Kept {
     instances: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
     parked: HashMap<Side, Instances>,
     inits: HashMap<(Id<som_ast::Const>, crate::Owner), FuncId>,
-    instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Rc<Typed>>,
+    #[serde(skip)]
+    instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Arc<Typed>>,
+    /// The instances it has none of `instance_typed` for, as it was read from a file: checked again
+    /// if what they are is asked for.
+    unchecked: Arc<HashSet<(Id<Func>, Vec<TypeId>)>>,
     failed: Option<Option<FuncId>>,
     overflowed: Option<Option<FuncId>>,
     drop_glues: HashMap<TypeId, Option<FuncId>>,
@@ -135,6 +139,7 @@ impl<'a> Lowerer<'a> {
         self.parked = kept.parked;
         self.inits = kept.inits;
         self.instance_typed = kept.instance_typed;
+        self.unchecked = kept.unchecked;
         self.failed = kept.failed;
         self.overflowed = kept.overflowed;
         self.drop_glues = kept.drop_glues;
@@ -178,6 +183,7 @@ impl<'a> Lowerer<'a> {
             instances: std::mem::take(&mut self.instances),
             parked: std::mem::take(&mut self.parked),
             inits: std::mem::take(&mut self.inits),
+            unchecked: Arc::new(self.instance_typed.keys().cloned().collect()),
             instance_typed: std::mem::take(&mut self.instance_typed),
             failed: self.failed,
             overflowed: self.overflowed,

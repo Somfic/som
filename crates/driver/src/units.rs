@@ -31,6 +31,11 @@ const CACHE: &str = ".objects";
 /// How long an object no build has used is kept.
 const KEPT: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// Whether how many units a program is built as is said.
+pub(crate) fn chosen() -> bool {
+    std::env::var_os(UNITS_VAR).is_some()
+}
+
 /// How many units to cut `checked` into, if it's to be.
 pub(crate) fn wanted(checked: &Checked) -> Option<usize> {
     // The profiler's counters are one file's statics; the web page reads the one `.wasm`.
@@ -90,7 +95,7 @@ pub(crate) fn objects(
         .arg(options.opt_level.flag())
         .arg("-fvisibility=hidden")
         .arg("-c");
-    let identity = compiler_identity(&compile);
+    let identity = compiler_identity(toolchain);
 
     timings::time_in(Some("C"), "compile", || {
         compile_units(units, &compile, &identity, &cache, &output, options)
@@ -253,8 +258,29 @@ fn key(unit: &str, compile: &Command, identity: &str) -> String {
     format!("{:016x}{:016x}", a.finish(), b.finish())
 }
 
-/// Which C compiler it is, as it says: a new one makes new objects.
-fn compiler_identity(compile: &Command) -> String {
+/// Which C compiler `toolchain` has: the file its command is, that file's size and when it was changed.
+pub(crate) fn compiler_file(toolchain: &toolchain::Toolchain) -> Option<(PathBuf, u64, Option<SystemTime>)> {
+    let command = toolchain.c_command();
+    let program = Path::new(command.get_program());
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let named = match program.components().count() {
+        1 => std::env::split_paths(&path).map(|dir| dir.join(program)).find(|file| file.is_file())?,
+        _ => program.to_path_buf(),
+    };
+    let file = named.canonicalize().ok()?;
+    let meta = std::fs::metadata(&file).ok()?;
+    Some((file, meta.len(), meta.modified().ok()))
+}
+
+/// Which C compiler it is, as it says: a new one makes new objects. Asked once a process.
+pub(crate) fn compiler_identity(toolchain: &toolchain::Toolchain) -> String {
+    static SAID: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    // Held while it's asked, so a build that needs it waits for whoever asked first.
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, identity)) = said.iter().find(|(cc, _)| *cc == toolchain.cc) {
+        return identity.clone();
+    }
+    let compile = toolchain.c_command();
     let mut cmd = Command::new(compile.get_program());
     // `zig cc` is a program and an argument.
     cmd.args(
@@ -264,9 +290,18 @@ fn compiler_identity(compile: &Command) -> String {
     );
     // Zig leaves an empty `a.o` wherever this runs.
     cmd.arg("--version").current_dir(std::env::temp_dir());
-    match cmd.output() {
+    let identity = match cmd.output() {
         Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
         Err(_) => String::new(),
+    };
+    said.push((toolchain.cc.clone(), identity.clone()));
+    identity
+}
+
+/// Notes that `object` is used, so it's kept.
+pub(crate) fn used(object: &Path) {
+    if let Ok(file) = std::fs::File::options().append(true).open(object) {
+        let _ = file.set_modified(SystemTime::now());
     }
 }
 

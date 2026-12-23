@@ -107,6 +107,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
 }
 
 /// A function C is told of before its definition: its prototype, or an extern's declaration.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Declaration {
     /// The function's C name.
     pub name: String,
@@ -117,6 +118,7 @@ pub(crate) struct Declaration {
     pub external: bool,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 #[derive(Default)]
 pub(crate) struct Declared {
     pub tags: std::collections::BTreeSet<String>,

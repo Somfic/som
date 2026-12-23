@@ -102,6 +102,7 @@ pub(crate) fn identifier(name: &str) -> String {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 #[derive(Clone, Default)]
 pub(crate) struct Names {
     /// One for each set of type arguments: `Pair<i32>` is `Pair_i32`.
@@ -118,14 +119,14 @@ pub(crate) struct Names {
     /// The name of each struct in `generated` by what C sees of it.
     by_shape: HashMap<TypeId, String>,
     /// What every function's name ends with, but a C one's.
-    suffix: &'static str,
+    suffix: std::borrow::Cow<'static, str>,
 }
 
 impl Names {
     /// Those of a base, before it has any. Its functions are all seen by the linker, and one can
     /// be called as one of a C library's it's linked with is: `cui::set_cursor`, `cui_set_cursor`.
     pub fn apart() -> Names {
-        Names { suffix: "_som", ..Names::default() }
+        Names { suffix: "_som".into(), ..Names::default() }
     }
 
     /// The names of `mir`'s, whose first `known` structs are those of the base it goes on from,

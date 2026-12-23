@@ -39,7 +39,7 @@ use som_resolve::{DefId, DefKind, ImplId, Names};
 use som_typeck::{Typed, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub fn lower(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
     let mut lowerer = Lowerer::new(ast, names, typed);
@@ -174,7 +174,7 @@ pub struct CheckedInstance {
     pub name: String,
     pub used_at: Span,
     pub func: Id<Func>,
-    pub typed: Rc<Typed>,
+    pub typed: Arc<Typed>,
     pub values: Vec<(DefId, i128)>,
 }
 
@@ -286,7 +286,7 @@ enum Side {
 }
 
 /// One copy's instances: of functions, and of closures.
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 struct Instances {
     funcs: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
     closures: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
@@ -310,7 +310,9 @@ struct Lowerer<'a> {
     /// Constants of modules and impl blocks: none of them is in a function.
     item_consts: HashSet<Id<som_ast::Const>>,
     /// What checking each per-instance function's instance found.
-    instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Rc<Typed>>,
+    instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Arc<Typed>>,
+    /// Those of a base's that `instance_typed` may be missing (see `base::Kept`).
+    unchecked: Arc<HashSet<(Id<Func>, Vec<TypeId>)>>,
     /// What each instance is checked after: found by the first (see `som_typeck::check_instance`).
     instance_template: Option<som_typeck::InstanceBase>,
     /// The `impl Copy` of each type that has one, found once: asked at every read of a value.
@@ -387,6 +389,7 @@ impl<'a> Lowerer<'a> {
             inits: HashMap::new(),
             item_consts: HashSet::new(),
             instance_typed: HashMap::new(),
+            unchecked: Arc::default(),
             instance_template: None,
             copy_impls: RefCell::default(),
             instance_errors: Vec::new(),
@@ -813,7 +816,7 @@ impl<'a> Lowerer<'a> {
 #[derive(Clone)]
 enum TypedRef<'a> {
     Global(&'a Typed),
-    Instance(Rc<Typed>),
+    Instance(Arc<Typed>),
 }
 
 impl std::ops::Deref for TypedRef<'_> {

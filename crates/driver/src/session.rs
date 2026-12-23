@@ -76,6 +76,28 @@ struct Part {
 type Unit = (String, PathBuf);
 
 impl Session {
+    /// One of what an earlier one had, read from a file: `units` are its units' names and how many
+    /// types the standard library has.
+    pub(crate) fn of(
+        ast: Ast,
+        resolved: som_resolve::Resolved,
+        typeck: som_typeck::Base,
+        toolchain: toolchain::Toolchain,
+        (units, std_types): (Vec<String>, usize),
+        lowered: Vec<Arc<som_lower::Saved>>,
+        opened: Vec<Opened>,
+    ) -> Session {
+        Session { ast, resolved, typeck, toolchain, units, std_types, lowered, opened }
+    }
+
+    pub(crate) fn units(&self) -> &[String] {
+        &self.units
+    }
+
+    pub(crate) fn std_types(&self) -> usize {
+        self.std_types
+    }
+
     /// The standard library for `options`' system, checked now.
     pub fn check(options: &Options) -> Result<Session, Failed> {
         let (mut ast, errors) =
@@ -613,11 +635,21 @@ fn library_stamp(
 /// path, size and time: what's imported of one is what it has, and names its file, and one that isn't made is
 /// an error that's kept with the package.
 fn hash_made(folder: &Path, target: &toolchain::Target, h: &mut DefaultHasher) {
+    for path in made_files(folder, target) {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            (path, meta.len(), meta.modified().ok()).hash(h);
+        }
+    }
+}
+
+/// Where the C libraries made for `target` in the package in `folder` are, if they're made.
+pub(crate) fn made_files(folder: &Path, target: &toolchain::Target) -> Vec<PathBuf> {
+    let mut files = Vec::new();
     let made = folder
         .join(toolchain::BUILD_DIR)
         .join(crate::extern_code::EXTERN_DIR);
     let Ok(entries) = std::fs::read_dir(made) else {
-        return;
+        return files;
     };
     let mut libraries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     libraries.sort();
@@ -626,14 +658,10 @@ fn hash_made(folder: &Path, target: &toolchain::Target, h: &mut DefaultHasher) {
             continue;
         };
         for dir in crate::extern_dir::library_dirs(&library, target) {
-            for file in target.library_files(&name.to_string_lossy()) {
-                let path = dir.join(file);
-                if let Ok(meta) = std::fs::metadata(&path) {
-                    (path, meta.len(), meta.modified().ok()).hash(h);
-                }
-            }
+            files.extend(target.library_files(&name.to_string_lossy()).into_iter().map(|file| dir.join(file)));
         }
     }
+    files
 }
 
 /// Hashes the files in `dir` and its folders that are `wanted`, by path and contents.

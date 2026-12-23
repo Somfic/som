@@ -1,5 +1,6 @@
-//! A program built again after each edit by one process, `som build --watch`, against the same
-//! program built from nothing: the same errors, warnings, output and exit code, whatever changed.
+//! A program built again after each edit, from what's kept of its packages in memory (`som build
+//! --watch`) and in its file (`som build`), against the same program built whole: the same errors,
+//! warnings, output and exit code, whatever changed.
 
 use som_driver::incremental::{Incremental, NotBuilt};
 use som_driver::{BuildOptions, Failed, Options, Session};
@@ -30,6 +31,7 @@ fn wrong(failed: Failed) -> Outcome {
 }
 
 fn whole(path: &Path, output: &Path) -> Outcome {
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
     let options = Options::default();
     let session = Session::saved_or_check(path, &options).expect("the packages have no errors");
     let (ast, errors) = som_driver::load_on_session(&session, path, &options.toolchain);
@@ -148,11 +150,16 @@ impl Both {
         self.dir.path().join(file)
     }
 
-    /// The program built both ways, which have to come to the same.
+    /// The program built each way, which have to come to the same.
     fn build(&mut self) -> Outcome {
+        let main = self.path("program/main.som");
+        let whole = whole(&main, &self.path("program/.build/whole"));
+        // By a process that has only the file an earlier one left, whatever changed since.
+        let next = again(&mut Incremental::new(&main, Options::default()), &self.path("program/.build/next"));
+        assert_eq!(next, whole);
         let output = self.path("program/.build/again");
         let built = again(&mut self.program, &output);
-        assert_eq!(built, whole(&self.path("program/main.som"), &self.path("program/.build/whole")));
+        assert_eq!(built, whole);
         built
     }
 
@@ -208,6 +215,29 @@ fn an_edited_program_is_built_as_from_nothing() {
 }
 
 #[test]
+fn another_process_goes_on_from_the_file() {
+    let both = Both::new();
+    let (main, output) = (both.path(MAIN), both.path("program/.build/next"));
+    let build = |edit: &str| {
+        std::fs::write(&main, PROGRAM.replace("// here", edit)).unwrap();
+        let mut program = Incremental::new(&main, Options::default());
+        (again(&mut program, &output), program.went_on())
+    };
+    let (first, went_on) = build("");
+    assert!(!went_on);
+    let (second, went_on) = build("io::println(\"more\")");
+    assert!(went_on && first != second);
+    // One that's cut short, or that something else wrote to, is made again.
+    let file = output.with_extension("base");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+    assert_eq!(build(""), (first, false));
+    std::fs::remove_dir_all(both.path("program/.build/.objects")).unwrap();
+    assert!(!build("").1);
+    assert!(build("").1);
+}
+
+#[test]
 fn an_edit_that_is_wrong_is_found_as_from_nothing() {
     let mut both = Both::new();
     both.build();
@@ -234,7 +264,8 @@ fn an_edited_package_is_what_the_program_is_built_with() {
     both.prints(MAIN, "SPEED: i32 = 1", "SPEED: i32 = 2", "5 14 9 20");
 }
 
-/// Each case of the corpus that runs, in a folder of its own: built, then built again from its base.
+/// Each case of the corpus that runs, in a folder of its own: built whole, then from a base, then by
+/// one that reads that base from its file.
 /// It takes minutes: `cargo test -p som_driver --test incremental -- --ignored`, and with
 /// `SOM_CASES=closures` those with that in their path.
 #[test]
@@ -274,10 +305,13 @@ fn the_corpus_builds_again_from_its_bases() {
         }
         let built = std::panic::catch_unwind(|| {
             let path = if single { &main } else { dir.path() };
-            let mut program = Incremental::new(path, Options::default());
-            let first = again(&mut program, &dir.path().join(".build/again"));
-            let second = again(&mut program, &dir.path().join(".build/again"));
-            (first == second, program.went_on(), format!("{first:#?}\n{second:#?}"))
+            let whole = whole(path, &dir.path().join(".build/whole"));
+            let output = dir.path().join(".build/again");
+            let first = again(&mut Incremental::new(path, Options::default()), &output);
+            let mut next = Incremental::new(path, Options::default());
+            let second = again(&mut next, &output);
+            let same = whole == first && whole == second;
+            (same, next.went_on(), format!("{whole:#?}\n{first:#?}\n{second:#?}"))
         });
         match built {
             Ok((true, went_on, _)) => {

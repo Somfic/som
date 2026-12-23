@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What an instance of one of `mem`'s functions about a type tells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Measure {
     SizeOf,
     AlignOf,
@@ -31,7 +31,7 @@ pub const RUN_LOOP: &str = "som_threads_run";
 /// The C function `som::task` starts a job with: a program that has it is threaded.
 pub const START_JOB: &str = "som_threads_job_start";
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Mir {
     pub types: TypeTable,
     pub funcs: Arena<Function>,
@@ -173,6 +173,7 @@ impl Mir {
             overflowed: base.overflowed,
             threaded: base.threaded,
             paired: base.paired.clone(),
+            hot: base.hot.clone(),
             gpu: base.gpu.clone(),
             ray_queries: base.ray_queries.clone(),
             steps: base.steps.clone(),
@@ -310,7 +311,7 @@ impl IdPrefix for LocalDecl {
 }
 
 /// A struct, or one copy of a generic struct per set of type arguments.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct StructDef {
     pub def: DefId,
     pub args: Vec<TypeId>,
@@ -330,14 +331,14 @@ impl StructDef {
     }
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct VariantDef {
     pub name: String,
     /// Indexes into the enum's `fields`: the common ones, then its own.
     pub fields: Vec<usize>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Function {
     pub name: String,
     pub params: Vec<TypeId>,

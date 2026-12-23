@@ -9,17 +9,16 @@
 //! the CPU gives it to change too, and the program has to be built again for that: it's said,
 //! and left as it is. So does a change to code the CPU runs, which isn't swapped at all.
 
-use crate::{CheckArgs, compile, ui};
+use crate::ui;
 use som_base::{Diagnostic, message, msg};
 use som_driver::Checked;
-use som_driver::toolchain::Target;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitCode};
 use std::time::{Duration, SystemTime};
 
 /// How often the files are looked at, and the program asked whether it's still running.
-const EVERY: Duration = Duration::from_millis(200);
+const EVERY: Duration = Duration::from_millis(50);
 
 /// What it watches and what it has swapped in so far.
 struct Watch {
@@ -35,15 +34,14 @@ struct Watch {
 }
 
 /// Runs `command`, the program built from `checked` with `Options::hot`, and swaps its shaders
-/// as the files of the program at `path` are saved, until it ends. `output` is where it's built
-/// to, beside which the swapped sources go.
+/// as its files are saved, until it ends: `again` checks it as they are then, or gives what's wrong.
+/// `started` is told once it runs. `output` is where it's built to, beside which the swapped sources go.
 pub(crate) fn run(
-    checked: &Checked,
+    checked: Checked,
     mut command: std::process::Command,
-    path: &Path,
-    check: &CheckArgs,
-    target: &Target,
     output: &Path,
+    started: impl FnOnce(),
+    mut again: impl FnMut() -> Result<Checked, Vec<Diagnostic>>,
 ) -> ExitCode {
     let dir = output.with_file_name("hot");
     // What an earlier run swapped in isn't this build's.
@@ -59,8 +57,9 @@ pub(crate) fn run(
             return ExitCode::FAILURE;
         }
     };
+    started();
     let mut watch = Watch { files: HashMap::new(), shaders: BTreeMap::new(), dir, generation: 0 };
-    watch.files = files(checked);
+    watch.files = files(&checked);
     watch.shaders = (checked.shaders.iter())
         .map(|s| (s.hot.clone(), (interface(&s.wgsl), s.wgsl.clone())))
         .collect();
@@ -68,6 +67,7 @@ pub(crate) fn run(
         "watching",
         msg![format!("{} files; ", watch.files.len()), "a saved shader is swapped in as the program runs"],
     );
+    drop(checked);
     loop {
         if let Some(code) = ended(&mut child) {
             return code;
@@ -79,12 +79,12 @@ pub(crate) fn run(
         // An editor can write a file in steps.
         std::thread::sleep(Duration::from_millis(50));
         watch.changed();
-        let (checked, said) = ui::kept(|| compile(path, check, target, output, false));
-        let Some(checked) = checked else {
-            for diagnostic in &said {
-                ui::diagnostic(diagnostic);
+        let checked = match again() {
+            Ok(checked) => checked,
+            Err(said) => {
+                said.iter().for_each(ui::diagnostic);
+                continue;
             }
-            continue;
         };
         watch.files = files(&checked);
         watch.swap(&checked);

@@ -1,6 +1,7 @@
 pub mod arena;
 pub mod diagnostics;
 pub mod foreign;
+pub mod late;
 pub mod message;
 pub mod parallel;
 pub mod progress;

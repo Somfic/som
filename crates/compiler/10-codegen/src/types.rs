@@ -4,6 +4,7 @@ use som_mir::*;
 use std::collections::HashSet;
 
 /// What C is told of the program's structs: each declared, then each defined.
+#[derive(serde::Serialize, serde::Deserialize)]
 #[derive(Default)]
 pub(crate) struct Types {
     /// The types defined, and the tags declared: a base's aren't again by a program after it.
@@ -15,6 +16,7 @@ pub(crate) struct Types {
     pub definitions: Vec<Definition>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Definition {
     pub tag: String,
     pub text: String,

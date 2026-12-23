@@ -25,23 +25,29 @@ Two libraries with no dependency path between them can now be checked at the sam
 
 ## Building again after an edit
 
-A `.sompkg` caches only the front end: a plain `som build` lowers, optimizes and writes C for the whole program, and then compiles only the C files that changed (`units.rs`). `som build --watch <program>` stays running and does far less after each edit (`crates/driver/src/incremental.rs`):
+A `.sompkg` caches only the front end. `som build` and `som run` of a program with packages keep the rest of what they are too, and after an edit do only the program's own work (`crates/driver/src/incremental.rs`):
 
-- **The packages stay in memory**: the session they're checked in is read once.
-- **What the program reaches of them is a *base***: lowered, borrow-checked, worked out, made shaders of, optimized and compiled to objects once. The first build is a whole one, and what it asked for of its packages (`som_lower::Roots`) is what the base is made from. By the orphan rule a package's instances lower the same in every program, so an empty program asks for them and gets the same functions.
+- **What the program reaches of its packages is a *base***: lowered, borrow-checked, worked out, made shaders of, optimized and compiled to objects once. The program is checked whole first, and what it asked for of its packages (`som_lower::Roots`) is what the base is made from. By the orphan rule a package's instances lower the same in every program, so an empty program asks for them and gets the same functions.
 - **The program is a unit after it** (`Mir::after`). Every pass goes through only its own functions, and its C declares the base's functions and is linked with the base's objects. What it reaches of its packages that the base doesn't have, it lowers and compiles as its own.
+- **Both are kept in a file beside the program**, `.build/<program>.base` (`crates/driver/src/snapshot.rs`): the session, all its packages taken in, and the base. It's pieces that are read on every core at once, and a package's own lowered functions are read only when one is asked for. Nothing has to stay running between builds. `som build --watch` and `som run --hot` keep them in memory besides.
 - **Nothing is left unchecked.** The program is parsed, type-checked, proven, lowered, borrow-checked and has its `@assert`s run in full on every build, and a package is each time it changes.
 
-The base is made again when a file of a package changes, when `@package.som` does, or when the program needs something that has to be the same in all of it: threads, where the base's reference counts aren't atomic, or a function that's given its caller's location taken as a value.
+The file is used only if it was written by this compiler, for the same options and C compiler, and every file of the packages has the size and time it had, the C libraries made for them and what their compile-time code opened included. The base is also made again when the program needs something that has to be the same in all of it: threads, where the base's reference counts aren't atomic, or a function that's given its caller's location taken as a value.
 
-An edit of one line in tria's `example/level` (27 packages, 24,000 functions reached) took 13 s with `som build` and takes about 0.9 s from saving the file to the new executable with a release build of the compiler, 1.1 to 1.3 s with a debug one (2026-12-23).
+A program is built whole with `-O2` and up, for the C compiler to optimize across all of it, and with `--profile`, `--emit`, `--no-cache`, for the web, as `som test`, and if it has no packages.
 
-What the two ways of building give is compared in `crates/driver/tests/incremental.rs`: errors, warnings, output and exit code, for edits that are right and wrong, in the program and in its package. `-- --ignored` builds every corpus case that runs a second time from its base.
+An edit of one line in tria's `example/level` (27 packages, 24,000 functions reached), from running `som build` to the new executable (2026-12-24):
 
-- [ ] Keep the base on disk, so the first build of a session, or a plain `som build`, starts from it. It needs the MIR, the lowerer's tables and the C names saved beside the `.sompkg`s, and reading them has to be quicker than making them.
-- [ ] `som run --hot` from a base.
+| | whole | from the file | `--watch`, from memory |
+|---|---|---|---|
+| release build of the compiler | 10 s | 1.2 s | 0.95 s |
+| debug build | | 1.4 s | 1.2 s |
 
-What's given up is some inlining: only functions of a line or two are copied from a base into the program's own C, so its hot loops may run slower than in a `som build`.
+What the ways of building give is compared in `crates/driver/tests/incremental.rs`: errors, warnings, output and exit code, for edits that are right and wrong, in the program and in its package. `-- --ignored` builds every corpus case that runs whole, then from a base, then from its file.
+
+What's given up is some inlining: only functions of a line or two are copied from a base into the program's own C, so its hot loops may run slower than with `-O2`.
+
+- [ ] An edit in a package is far slower: in `rndr`, 30 s. It and every package after it are checked again, 13 s of it their functions (`pipeline::check_bodies`), where proving and lowering run on one core and packages that don't use each other wait for each other; then the program is checked whole and the base made again.
 
 ## Smaller parts
 
