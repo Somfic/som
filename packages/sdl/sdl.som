@@ -226,8 +226,10 @@ impl Window {
 
     /// As `open`, behind the windows there are, with the keys left to the one that has them: for a program that only draws a picture and ends.
     pub fn open_behind(title: cstr, width: u32, height: u32) -> Window {
-        sdl_set_hint("SDL_MAC_BACKGROUND_APP", "1")
-        sdl_set_hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0")
+        @if !WEB {
+            sdl_set_hint("SDL_MAC_BACKGROUND_APP", "1")
+            sdl_set_hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0")
+        }
         Window::made(title, width, height)
     }
 

@@ -1,0 +1,2 @@
+# GitHub knows no som: shown as Rust, which is close, and not counted as it.
+*.som linguist-language=Rust linguist-detectable=false
