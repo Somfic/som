@@ -19,6 +19,12 @@ use crate::toolchain::{self, Toolchain};
 /// What the som written for a header starts with.
 pub(crate) const IMPORTED_BANNER: &str = "// Imported from ";
 
+/// Whether `source` is som written from a C header: the banner is its first line, or, kept in
+/// `.build/imports`, the second, under what it was made from.
+pub(crate) fn is_imported(source: &som_base::Source) -> bool {
+    (source.content().lines().take(2)).any(|line| line.starts_with(IMPORTED_BANNER))
+}
+
 mod cache;
 mod check;
 mod clang;

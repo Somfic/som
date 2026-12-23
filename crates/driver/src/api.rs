@@ -31,6 +31,10 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
         if !path.starts_with(&root) && !root.starts_with(&path) {
             continue;
         }
+        // A C header's: what it declares is C's, and differs with what's installed.
+        if !module.files.is_empty() && module.files.iter().all(|f| crate::headers::is_imported(f)) {
+            continue;
+        }
         let mut lines = Vec::new();
         for (at, item) in module.items.iter().enumerate() {
             match item {
@@ -248,9 +252,7 @@ fn fields_meet(typed: &Typed, def: DefId, info: &som_typeck::traits::ImplInfo) -
 /// Whether an item was read from a C header, `extern "c" from "stdio.h"`: C's, not the code's
 /// own. Its declarations are written as som, under a banner saying so.
 fn from_header(span: &Span) -> bool {
-    span.source
-        .content()
-        .starts_with(crate::headers::IMPORTED_BANNER)
+    crate::headers::is_imported(&span.source)
 }
 
 fn public(ast: &Ast, f: Id<Func>) -> bool {
@@ -738,11 +740,7 @@ pub fn sources(ast: &Ast, root: &Path) -> Vec<(String, String)> {
         for source in &module.files {
             let path = Path::new(source.identifier());
             let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            if !path.starts_with(&root)
-                || source
-                    .content()
-                    .starts_with(crate::headers::IMPORTED_BANNER)
-            {
+            if !path.starts_with(&root) || crate::headers::is_imported(source) {
                 continue;
             }
             let name = match path.strip_prefix(&root) {
