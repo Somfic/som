@@ -793,3 +793,23 @@ impl LanguageServer for SomLanguageServer {
         Ok(self.at_cursor(at, signature_help::signature_help).await)
     }
 }
+
+#[cfg(test)]
+mod published {
+    use super::*;
+
+    /// A hint, which VS Code shows as grey dots, that says all of it by itself.
+    #[test]
+    fn a_draft_s_checks_are_hints() {
+        let (_dir, _, analysis) = crate::test_support::analyzed(
+            "@draft\nfn pick(xs: [i32; 3], i: usize) -> i32 = xs[i]\n\nfn main() -> i32 = pick([1, 2, 3], 1)\n",
+        );
+        let said: Vec<Diagnostic> =
+            diagnostics_by_file(&analysis, &HashSet::new(), "main.som").into_values().flatten().collect();
+        let [hint] = said.as_slice() else { panic!("{said:?}") };
+        assert_eq!(hint.severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(hint.tags, None);
+        assert_eq!(hint.message, "checked as the program runs: it isn't known to be inside");
+        assert_eq!((hint.range.start.line, hint.range.start.character), (1, 44));
+    }
+}

@@ -132,6 +132,8 @@ pub enum Warning {
     /// Code with a shorter form that means the same: `for … if c`, `return x if c`, `.x`,
     /// `x?`. Said with `--hints`.
     Shorter(crate::shorter::Shorter),
+    /// What a `@draft` leaves to be checked as the program runs. A hint.
+    Drafted(crate::drafted::Drafted),
 }
 
 impl Warning {
@@ -154,6 +156,7 @@ impl Warning {
             Warning::Suspicious(s) => format!("{:?}", s.kind),
             Warning::Signature(h) => format!("{:?}", h.kind),
             Warning::Shorter(s) => format!("{:?}", s.kind),
+            Warning::Drafted(_) => "Drafted".to_string(),
         };
         variant_name(&debug)
     }
@@ -210,6 +213,7 @@ impl Warning {
             Warning::Suspicious(s) => s.to_diagnostic(),
             Warning::Signature(h) => h.to_diagnostic(),
             Warning::Shorter(s) => s.to_diagnostic(),
+            Warning::Drafted(d) => d.to_diagnostic(),
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])

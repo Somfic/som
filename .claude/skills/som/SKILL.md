@@ -47,7 +47,7 @@ Each point has its section in `docs/tour.md`.
   `@require` and `@contract` are proven while compiling, not checked at run time.
 - `@draft` above a function, or `@draft file` first in a file, checks what isn't proven there (indexes, divisors,
   narrowing, called `@require`s) as the program runs, and stops it. For prototypes: not in `std/` or a package. Its own
-  `@contract`s, and what a shader runs, still have to be proven. `som check --strict` gives what's left as errors.
+  `@contract`s, and what a shader runs, still have to be proven. `--strict` (`som check`, `run`, `test`, `build`) gives what's left as errors.
 - `"{x}"` puts a value into text; no `format!`. There are no macros at all: compile-time code is
   plain functions called with `@`.
 - `struct Row { @for c in @columns("a.csv") { @ident(c.name): @ident(c.kind), } }`: an `@for` among items, fields,

@@ -1145,4 +1145,9 @@ fn a_draft_says_what_it_leaves_and_strict_proves_it() {
     // One error for each check counted.
     let (ok, text) = said(&["check", "--strict", "main.som"]);
     assert!(!ok && text.contains("due to 3 errors"), "{text}");
+    // Though it's built already, without.
+    for command in ["build", "run", "test"] {
+        let (ok, text) = said(&[command, "--strict", "main.som"]);
+        assert!(!ok && text.contains("due to 3 errors"), "{command}: {text}");
+    }
 }

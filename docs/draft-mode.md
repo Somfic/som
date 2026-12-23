@@ -1,7 +1,7 @@
 # Draft mode
 
 *Status (2026-12-23): the proofs, `som check --strict` and the count are built, steps 1 and 2
-[below](#in-what-order) but for the editor. The rest is a design. "Today" is
+[below](#in-what-order). The rest is a design. "Today" is
 what the compiler did when this was written, read in its code or tried with a small program.*
 
 Built: `@draft` above a function, or `@draft file` first in a file. In it, an index, a divisor, a narrowing or
@@ -12,7 +12,9 @@ a called function's `@require` that isn't proven is checked as the program runs 
 - Still errors: an unproven `@contract` of its own, a `@require` about `each`, and whatever is proven
   separately for each instance of a generic function.
 - What a shader runs has to be proven (`UncheckedOnGpu`), as the GPU can't stop.
-- `som check --strict` gives each as the error it would be without `@draft`, for CI. `som check` and `som build`
+- An editor marks each where it is with a hint, VS Code's grey dots, which says what isn't known. `som check
+  --hints` prints them.
+- `--strict`, on `som check`, `build`, `run` and `test`, gives each as the error it would be without `@draft`, for CI. `som check` and `som build`
   end with how many there are: "3 checks left to run time in 2 `@draft` functions". Both are about the program's own
   code, not its packages'. A build that's up to date already doesn't count them again.
 
@@ -212,7 +214,7 @@ count visible [10], which is a reason to keep copies out of strict code.
 ## In what order
 
 1. **Proofs** (built): `[i]`, division and narrowing, and `@require` at calls.
-2. **`som check --strict`** and the count (built), and the editor showing each check.
+2. **`som check --strict`**, the count, and the editor showing each check (built).
 3. **The missing `@contract` checks**, which `--check-proofs` and its fuzzer gain from as well.
 4. **`Duplicate`**, then copies instead of moves, with the warning for a changed copy.
 5. **Dropping without recursion**, a bug to fix whatever becomes of this.

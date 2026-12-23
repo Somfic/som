@@ -261,6 +261,8 @@ impl<'a> Passes<'a> {
             checks: proven.unproven.count(),
             functions: proven.drafts,
         };
+        let drafted = crate::drafted::find(ast, names, typed, &proven.unproven);
+        self.warnings.extend(drafted.into_iter().map(Warning::Drafted));
         typed.mark_unproven(proven.unproven);
         self.report(proven.errors.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {

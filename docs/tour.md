@@ -882,7 +882,7 @@ fn main() -> i32 {
 ```
 
 `pick(&xs, 3)` stops with "`xs[i]` is out of bounds". Take `@draft` away and what's left to prove is an error
-again, as `som check --strict` shows without changing anything. What a function promises with `@contract`, and what a shader runs, is proven in a draft too.
+again, as `--strict` shows without changing anything: `som check --strict`, or `run`, `test` and `build`. An editor puts faint dots under each thing that's checked. What a function promises with `@contract`, and what a shader runs, is proven in a draft too.
 
 ## 20. Typestate
 

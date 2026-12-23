@@ -29,7 +29,7 @@ pub fn key(options: &Options, extra: &[&str]) -> String {
     crate::this_build().hash(&mut h);
     env!("CARGO_PKG_VERSION").hash(&mut h);
     format!("{:?}", options.toolchain).hash(&mut h);
-    (options.test, options.no_optimize, options.every_system).hash(&mut h);
+    (options.test, options.no_optimize, options.every_system, options.strict).hash(&mut h);
     extra.hash(&mut h);
     // Where `cc`, or `zig`, is found.
     std::env::var_os("PATH").hash(&mut h);

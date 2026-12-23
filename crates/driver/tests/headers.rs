@@ -153,7 +153,8 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::Unused(_)
             | Warning::Suspicious(_)
             | Warning::Signature(_)
-            | Warning::Shorter(_) => w.kind(),
+            | Warning::Shorter(_)
+            | Warning::Drafted(_) => w.kind(),
         })
         .collect()
 }

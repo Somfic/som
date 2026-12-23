@@ -83,7 +83,7 @@ pub struct Ast {
     #[serde(skip)]
     #[units(keep)]
     pub check_proofs: bool,
-    /// Whether its `@draft`s are proven as anything else is, `som check --strict`: set by whoever
+    /// Whether its `@draft`s are proven as anything else is, `--strict`: set by whoever
     /// checks it.
     #[serde(skip)]
     #[units(keep)]

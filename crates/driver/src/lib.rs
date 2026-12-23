@@ -3,6 +3,7 @@
 mod api;
 mod api_diff;
 mod build;
+pub mod drafted;
 mod error;
 mod extern_code;
 mod extern_dir;

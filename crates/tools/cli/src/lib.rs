@@ -94,10 +94,6 @@ enum Command {
         /// program's own files, hints only with `--hints`. What's left is shown
         #[arg(long)]
         fix: bool,
-        /// Prove what's in a `@draft` too: what it would leave to be checked as the program runs is
-        /// an error. A package's `@draft`s are left as they are
-        #[arg(long)]
-        strict: bool,
         #[command(flatten)]
         trust: TrustArgs,
         #[command(flatten)]
@@ -353,8 +349,9 @@ struct CheckArgs {
     #[arg(long)]
     check_proofs: bool,
 
-    /// `som check --strict`'s.
-    #[arg(skip)]
+    /// Prove what's in a `@draft` too: what it would leave to be checked as the program runs is
+    /// an error. A package's `@draft`s are left as they are
+    #[arg(long)]
     strict: bool,
 
     /// Check the standard library and the program's libraries again, rather than reusing them as
@@ -640,8 +637,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
-        Command::Check { path, fix, strict, trust, mut check } => {
-            check.strict = strict;
+        Command::Check { path, fix, trust, check } => {
             let targets = targets(&check);
             if trust.plan {
                 return show_plan(&[path], &check, &targets);
