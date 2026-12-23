@@ -616,6 +616,27 @@ fn the_c_a_build_makes_is_compiled_in_the_same_build() {
 }
 
 #[test]
+fn a_library_named_as_a_package_that_is_used_is_an_error() {
+    let c = "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", header: \"answer.h\", sources: [\"answer.c\"] }";
+    let (dir, app) = c_package(&ANSWER, &format!("local(\"../demo\"), {c}"));
+    let demo = dir.path().join("demo");
+    std::fs::create_dir_all(&demo).unwrap();
+    std::fs::write(demo.join("demo.som"), "pub fn answer() -> i32 = 42\n").unwrap();
+    std::fs::write(app.join("main.som"), "use demo\n\nfn main() -> i32 = demo::answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["check", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("`demo` is a package it uses too"), "{printed}");
+
+    // A package's own library can have its name: only the package itself says `use demo` for it.
+    std::fs::write(demo.join("@package.som"), format!("Package {{ name: \"demo\"\n    uses: [{c}] }}\n")).unwrap();
+    std::fs::write(demo.join("demo.som"), "pub use demo\n").unwrap();
+    std::fs::write(app.join("@package.som"), "Package { name: \"app\"\n    uses: [local(\"../demo\")] }\n").unwrap();
+    std::fs::write(app.join("main.som"), "use demo\n\nfn main() -> i32 = demo::demo_answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn what_a_package_runs_is_shown_and_not_run_until_it_is_trusted() {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {

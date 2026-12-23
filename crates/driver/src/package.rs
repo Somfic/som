@@ -382,6 +382,20 @@ pub(crate) fn dependencies(
                 .file_name()
                 .map_or(String::new(), |n| n.to_string_lossy().into_owned()),
         };
+        // `use demo` would be the library, and the package couldn't be used.
+        let library = package.uses.iter().find_map(|used| match used {
+            Dependency::Extern(code) if code.name == name => Some(vec![code.url.clone(), name.clone()]),
+            Dependency::System(library) if library.name == name => Some(vec![library.name.clone()]),
+            _ => None,
+        });
+        if let Some(find) = library {
+            errors.push(Error::Load(crate::LoadError::BadDependency {
+                file: file.clone(),
+                message: format!("`{name}` is a package it uses too: give the library another `name`"),
+                span: locate(&file, options, &find),
+            }));
+            continue;
+        }
         found.push(Found {
             name,
             folder: place,
@@ -649,6 +663,11 @@ pub(crate) fn patched(
     if done.is_dir() {
         return Ok(done);
     }
+    let _alone = alone(&done);
+    // Another som did while this one waited.
+    if done.is_dir() {
+        return Ok(done);
+    }
     let partial = done.with_extension("partial");
     let _ = std::fs::remove_dir_all(&partial);
     let made = crate::timings::time_in(Some(group), "patch", || {
@@ -663,11 +682,6 @@ pub(crate) fn patched(
             Ok(())
         })
     });
-    let _alone = alone(&done);
-    // Another som did while this one waited.
-    if done.is_dir() {
-        return Ok(done);
-    }
     if let Err(e) = made {
         let _ = std::fs::remove_dir_all(&partial);
         return Err(e);
@@ -1091,20 +1105,6 @@ fn is_commit(at: &str) -> bool {
     at.len() == 40 && at.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-/// Clones `commit` of `remote` into `into`: only that commit, or the whole history if
-/// `remote` won't give it alone. Into a folder beside it first, so a clone that fails leaves
-/// nothing behind.
-fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
-    let partial = into.with_extension("partial");
-    let _ = std::fs::remove_dir_all(&partial);
-    std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
-    let target = partial.to_string_lossy().into_owned();
-    let alone = git(&["init", "--quiet", &target], None)
-        .and_then(|_| {
-            git(
-                &["fetch", "--quiet", "--depth", "1", remote, commit],
-                Some(&partial),
-            )
 /// Waits until no other som is making `place`, and has any other wait for this one, until what's given back is dropped or
 /// this som ends, however it does. If the lock can't be made there's no waiting: what's made is what was going to be.
 pub(crate) fn alone(place: &Path) -> Option<std::fs::File> {
@@ -1115,15 +1115,29 @@ pub(crate) fn alone(place: &Path) -> Option<std::fs::File> {
     Some(file)
 }
 
-        })
-        .and_then(|_| git(&["checkout", "--quiet", "FETCH_HEAD"], Some(&partial)));
-    if alone.is_err() {
-        let _ = std::fs::remove_dir_all(&partial);
+/// Clones `commit` of `remote` into `into`: only that commit, or the whole history if
+/// `remote` won't give it alone. Into a folder beside it first, so a clone that fails leaves
+/// nothing behind.
+fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
     let _alone = alone(into);
     // Another som did while this one waited.
     if into.is_dir() {
         return Ok(());
     }
+    let partial = into.with_extension("partial");
+    let _ = std::fs::remove_dir_all(&partial);
+    std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+    let target = partial.to_string_lossy().into_owned();
+    let alone = git(&["init", "--quiet", &target], None)
+        .and_then(|_| {
+            git(
+                &["fetch", "--quiet", "--depth", "1", remote, commit],
+                Some(&partial),
+            )
+        })
+        .and_then(|_| git(&["checkout", "--quiet", "FETCH_HEAD"], Some(&partial)));
+    if alone.is_err() {
+        let _ = std::fs::remove_dir_all(&partial);
         let whole = git(&["clone", "--quiet", remote, &target], None)
             .and_then(|_| git(&["checkout", "--quiet", commit], Some(&partial)));
         if let Err(e) = whole {

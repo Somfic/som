@@ -1708,7 +1708,6 @@ False errors (safe, but rejected):
 
 ### Found giving the packages repositories of their own (2026-12-23)
 
-- [ ] A package and a C library in one `@package.som` can have the same `name`: `use demo` is then the library, and nothing says the package can't be used. It should be an error that says to rename the library.
 - [ ] **`som check .` of a fresh clone of `image` or `wgpu` is "cannot find library `stb`"**, and passes after `som test .` or `som build .`, which compile it. Expected: checking knows the library is one it would build from the `Dependency::Extern`. Worked round in the packages' CI by testing first.
 - [x] **A git package can't be pointed at a folder of this computer for a while**: changing `wgpu` and a program that uses it together means editing its `@package.som` to `local(…)` and back, and a package that names it by git still gets the other copy. Fixed (2026-12-23): `@package.local`.
 - [x] A program wasn't built again after `som package update` moved a git package to another commit: what it was built from didn't include the lock. Fixed (2026-12-23), with `@package.local`.
