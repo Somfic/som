@@ -14,7 +14,7 @@ A package says what it is in `@package.som`, at its root: som, worked out while 
 The file is like the inside of a block: items and statements, then the `Package` it ends in.
 
 ```som
-fn mine(name: string, at: string) -> Dependency = git("github.com/Somfic/som-libs/" + name, at)
+fn mine(name: string, at: string) -> Dependency = git("github.com/som-language/" + name, at)
 
 let base = [local("../anim"), mine("json", "v1")]
 
@@ -44,7 +44,7 @@ The packages in `uses` are what `use name` finds, in the program and in each lib
 a unit's libraries):
 
 - **`local("../anim")`** is the folder, relative to the `@package.som`.
-- **`git("github.com/Somfic/som-libs/json", "v1")`** is the commit `@package.lock` says.
+- **`git("github.com/som-language/json", "main")`** is the commit `@package.lock` says.
   The url is `host/owner/repo`, then the folder in it if the repository holds several
   packages. `at` is a tag or branch, or a commit written whole (40 characters).
 - **`@package.local`** has a git package come from a folder of this computer instead, to change it
@@ -60,7 +60,7 @@ a unit's libraries):
   branch each says. The lock keeps the commit, for when the line is gone. It's about one
   computer: keep it out of git.
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
-- It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
+- It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check anim`) names itself as its users do (`use anim::dbpf`).
 
 ### What it's built with: `Dependency::Extern`
 
@@ -165,7 +165,7 @@ branch, with the commit it's at.
 
 ```
 # the commit each git package is fetched at: `som package update` fetches them anew
-github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
+github.com/som-language/json main 0123456789abcdef0123456789abcdef01234567
 ```
 
 - One for the program covers every package it uses, its packages' packages too: a library's
@@ -183,9 +183,9 @@ github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
 - Editing the program only adds lines: one left out of `@package.som` for a moment isn't
   forgotten, and comes back at the commit it was.
 
-The repository's own are in `packages/`, each with a `@package.som`, used by `local(…)` from the examples; a package's C library stays in its own `libs/<c>`.
+The packages are in the GitHub organization [som-language](https://github.com/som-language), a repository each, which the examples name by `git(…)`.
 
-Still to do: the target as an input (`@if WEB`); and moving `packages/` out to a repository of their own.
+Still to do: the target as an input (`@if WEB`).
 
 ## Versions are computed, not chosen
 
@@ -197,9 +197,11 @@ as `som api` prints it, and picks the bump:
 - **major**: anything else.
 
 An author may ask for a bigger bump than computed, never a smaller one. A version number
-is then a fact about the API: a patch means the API is byte-identical. Every package starts
-at 1.0.0; 0.x exists for APIs their authors don't trust, and with the bump computed it has
-nothing left to do.
+is then a fact about the API: a patch means the API is byte-identical.
+
+Every package starts at 0.1.0. Before 1.0 a breaking change is the next 0.x and anything else a
+patch, so `0.3.1` can always take the place of `0.3.0`. 1.0.0 is the one version an author
+chooses: the package is ready for its API to be counted on.
 
 The registry recomputes the bump itself and refuses one that's too small: a client could
 be patched to lie.
@@ -257,6 +259,9 @@ major bump: a hint, not a proof.
 ## Hosting: git repos all the way down
 
 Close to Julia's General registry, with ideas from Go modules.
+
+A package's name is flat (`wgpu`, not `som-language/wgpu`), as `use wgpu` is, and is the first's
+to publish it.
 
 1. **Packages live in their authors' own git repos.** A version is a tag, but the
    registry records the commit and a hash of the source tree, never just the tag: tags
@@ -322,7 +327,6 @@ and a few seconds of front end. Free CI minutes cover it.
 
 ## Open questions
 
-- Package names: flat (`chip8-core`) or under an owner (`lucas/chip8-core`)?
 - How `som api` is written down and versioned: text to diff, or a structured format with
   its own diff?
 - Whether a breaking change can be marked to prompt a migration (Elm shows the diff when

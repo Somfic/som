@@ -1,9 +1,11 @@
 # som
 
 A compiler for som, a language of its own, written in Rust (`crates/`), with its standard
-library (`std/`) and a few packages (`packages/`) written in som: only generic things that std
-leaves out because they have external dependencies (`sdl`, `wgpu`, `image`, `json`, `dessert`),
-and the small programs that use them in `example/`.
+library (`std/`) written in som, and small programs in `example/`. What std leaves out because it
+has external dependencies is in packages, each in a repository of its own in the GitHub
+organization `som-language` (`sdl`, `wgpu`, `image`, `json`, `dessert`, …), which the examples
+name by git. To change one together with a program that uses it, clone it and name the clone in
+the program's `@package.local` (`docs/package-registry.md`).
 
 The game engine written in som (rendering, physics, animation, ecs, …) is `~/tria`, and the game
 on it is `~/hiraeth`. They are the biggest programs that use the language: a change here that

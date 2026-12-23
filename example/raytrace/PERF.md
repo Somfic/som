@@ -58,7 +58,7 @@ host picks per GPU once tracing shaders are compiled more than one way (the hard
 
 ## Hardware ray queries (2026-12-05)
 
-On a GPU with ray queries, `packages/wgpu` builds a BLAS for each mesh and a TLAS of what's
+On a GPU with ray queries, `wgpu` builds a BLAS for each mesh and a TLAS of what's
 placed, and draws each shader's copy compiled for such a GPU: `Traced::trace` and `blocked`
 ask the acceleration structure (`rayQueryInitialize`) instead of walking the trees. wgpu-native
 29 exports none of this, so it comes from the fork the flake builds (`Somfic/wgpu-native`,

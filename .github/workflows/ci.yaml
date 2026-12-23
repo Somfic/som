@@ -34,7 +34,7 @@ jobs:
     env:
       # What's laid out and fixed: not tests/corpus, whose programs are written as they are
       # on purpose.
-      TIDY: std packages example
+      TIDY: std example
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,7 +62,7 @@ jobs:
           # runner hasn't) is left as it is: a fix for an error could be a guess. One that
           # stops checking once fixed is a fix that's wrong: the run fails.
           broken=0
-          for dir in std packages/*/ example/*/; do
+          for dir in std example/*/; do
             dir=${dir%/}
             [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
             if ! out=$("$som" check "$dir" 2>&1); then
@@ -108,7 +108,7 @@ jobs:
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
       # What was built, for the next run to build only what changed: from this commit, as
-      # tidying changes nothing cargo builds (std, packages and examples are read by som when
+      # tidying changes nothing cargo builds (std and the examples are read by som when
       # it runs). Incremental builds are off in CI, and what's left of one is no use.
       - name: Say what target/ was built from
         if: ${{ !cancelled() && github.event_name == 'push' }}

@@ -417,7 +417,7 @@ pub fn load_package_on(
 }
 
 /// The libraries the program at `path` uses, which aren't the program's own modules: each by
-/// its name and folder (`wgpu`, `packages/wgpu`), in the order they're first used. What else is
+/// its name and folder (`wgpu`, `../wgpu`), in the order they're first used. What else is
 /// wrong with it is found when it's loaded.
 pub fn packages_used(
     path: &Path,
@@ -539,7 +539,7 @@ impl Loader {
             self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
-            // A library checked or tested as the program (`som check packages/model`, whose root says
+            // A library checked or tested as the program (`som check model`, whose root says
             // `use model::gltf`): the root is the library's own, and sees what it keeps `lib`.
             let folder = if path.is_dir() {
                 path.to_path_buf()

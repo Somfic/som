@@ -1,1 +1,4 @@
-Package { name: "chip8", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }
+Package {
+    name: "chip8"
+    uses: [git("github.com/som-language/sdl", "main"), git("github.com/som-language/wgpu", "main")]
+}

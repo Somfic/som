@@ -38,7 +38,7 @@ code, and `stop()`, which stops it the next time it pauses (a frame's end, for a
 | `args`     | its arguments, after its name                                   |
 | `env`      | its environment variables                                       |
 | `output`   | the element what it writes goes in; without one, the console's  |
-| anything   | what its JavaScript modules read: `packages/wgpu`'s `canvas`         |
+| anything   | what its JavaScript modules read: `sdl`'s `canvas`         |
 
 The options go to its JavaScript modules as they are, so a program without a window
 doesn't need a canvas, and a library can read whatever it needs.
@@ -161,15 +161,15 @@ Edge have; elsewhere, a page whose program has an `async` function says it can't
 
 ## The GPU
 
-`packages/wgpu` runs in a browser that has WebGPU and JSPI, and `packages/sdl` too. Its window is the `canvas` it's
+The `wgpu` package runs in a browser that has WebGPU and JSPI, and `sdl` too. Its window is the `canvas` it's
 started with, as big as the page makes it, or else a canvas filling the page (the build
 folder's `index.html`, which writes the program's output over it). Either way it follows
 its size, as a native window is resized when it's dragged bigger: `sdl::Window::open`'s size is only
 for a canvas the page doesn't size. Its keys are those pressed while its canvas has focus,
 which clicking it gives; its mouse, the page's over it. What's drawn is WebGPU's, the
 browser's own.
-`webgpu.js` gives `packages/wgpu` WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and
-`packages/sdl`'s `sdl.js` the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
+`webgpu.js` gives `wgpu` WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and
+`sdl`'s `sdl.js` the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
 draws the next, so the page goes on; what wgpu-native waits for, a device or a buffer read
 back, the program pauses for.
 

@@ -1,6 +1,6 @@
 ---
 name: som
-description: Writing and changing som code, the language this repo builds. Use when writing, editing or reviewing any .som file (std/, packages/, tests/corpus/, examples, programs) or answering how something is written in som. Says where the language is described, what differs from Rust, how to check code, and to write down every quirk found along the way.
+description: Writing and changing som code, the language this repo builds. Use when writing, editing or reviewing any .som file (std/, tests/corpus/, examples, programs) or answering how something is written in som. Says where the language is described, what differs from Rust, how to check code, and to write down every quirk found along the way.
 ---
 
 # Writing som
@@ -107,7 +107,7 @@ importer, write it down instead of quietly working around it:
 - Mention it to the user when you finish, briefly. If the fix is a better design rather than a
   bug fix, say what you'd change; don't hold back because it would break existing code.
 - If you do fix it, fix it properly. Change the syntax or behaviour, update every use in `std/`,
-  `packages/`, the corpus and the docs (including this file), and add no compatibility shim or
+  `example/`, the packages (`github.com/som-language`), the corpus and the docs (including this file), and add no compatibility shim or
   migration message.
 
 ## Comments say what is, not what was

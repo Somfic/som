@@ -47,7 +47,7 @@ said to be some constant that happens to have its value.
 **Fixes that broke code**, found when CI's tidy applied every hint's fix (`4b1ca6f1`), now
 mended, each with a test:
 - An `else` in an `else if` chain was removed when only the last branch left
-  (`packages/json`).
+  (the `json` package).
 - An `@if`'s `else` was removed: it decides which code exists, so `c::sinf` ended up in GPU
   code (`std/math.som` and others).
 - The `v` of `@for v in T { v => … }` was renamed `_v`, making it match every variant: every

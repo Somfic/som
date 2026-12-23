@@ -1,1 +1,1 @@
-Package { name: "fibonacci", uses: [local("../../packages/wgpu")] }
+Package { name: "fibonacci", uses: [git("github.com/som-language/wgpu", "main")] }

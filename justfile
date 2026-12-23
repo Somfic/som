@@ -1,5 +1,5 @@
 # The som compiler's commands, run from this checkout as `cargo som` runs them, without Cargo's status lines, in the folder `just` is run in:
-# `just run example/chip8`, `just check std`, `just test packages/dessert`. `just` alone lists them.
+# `just run example/chip8`, `just check std`, `just test example/test`. `just` alone lists them.
 
 set quiet
 set positional-arguments

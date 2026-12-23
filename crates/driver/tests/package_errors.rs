@@ -130,24 +130,19 @@ fn a_repository_that_isnt_there_is_underlined_at_its_url() {
     );
 }
 
-/// The repository's own manifests say what's there: each one `packages/` and `example/` have.
+/// The examples' manifests say what's there.
 #[test]
 #[ignore = "needs the network"]
-fn the_repositorys_own_manifests_have_no_errors() {
+fn the_examples_manifests_have_no_errors() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut wrong = Vec::new();
-    for folder in ["packages", "example"] {
-        let Ok(entries) = std::fs::read_dir(root.join(folder)) else {
+    for entry in std::fs::read_dir(root.join("example")).unwrap().flatten() {
+        let file = entry.path().join("@package.som");
+        if !file.is_file() {
             continue;
-        };
-        for entry in entries.flatten() {
-            let file = entry.path().join("@package.som");
-            if !file.is_file() {
-                continue;
-            }
-            for error in analyze(&file, &Options::default()).errors {
-                wrong.push(format!("{}: {}", file.display(), som_term_free(&error)));
-            }
+        }
+        for error in analyze(&file, &Options::default()).errors {
+            wrong.push(format!("{}: {}", file.display(), som_term_free(&error)));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

@@ -101,7 +101,7 @@ fn leaves_what_doesnt_parse() {
 fn the_repository_lays_out_safely() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut files = Vec::new();
-    for dir in ["std", "packages", "example", "tests/corpus"] {
+    for dir in ["std", "example", "tests/corpus"] {
         walk(&root.join(dir), &mut files);
     }
     assert!(files.len() > 1000, "found {} files", files.len());

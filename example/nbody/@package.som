@@ -1,1 +1,4 @@
-Package { name: "nbody", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }
+Package {
+    name: "nbody"
+    uses: [git("github.com/som-language/sdl", "main"), git("github.com/som-language/wgpu", "main")]
+}

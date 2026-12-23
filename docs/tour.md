@@ -799,11 +799,11 @@ A package is a module somewhere else, a folder of `.som` files, and the program'
 ```som
 Package {
     name: "game"
-    uses: [local("../../packages/wgpu"), git("github.com/Somfic/som-libs/json", "v1")]
+    uses: [local("../shapes"), git("github.com/som-language/json", "main")]
 }
 ```
 
-After that every file in the program, and the modules in its folders, say `use wgpu`. The name is the one the package's own `@package.som` gives, or else its folder's; `use wgpu as gpu` calls it `gpu` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. A git package is fetched once, at the commit `@package.lock` says; `som package update` fetches it anew.
+After that every file in the program, and the modules in its folders, say `use json`. The name is the one the package's own `@package.som` gives, or else its folder's; `use json as js` calls it `js` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. A git package is fetched once, at the commit `@package.lock` says; `som package update` fetches it anew.
 
 Who sees a name is said in front of it, four ways:
 
@@ -973,7 +973,7 @@ fn doubles() {
 
 A C library can be used straight from its header. `use extern "raylib"` reads `raylib.h`, writes its declarations out as som, and links the library. `extern "c"` does the same for the C standard library, as `c::…` (used in the next chapter).
 
-A library of som that wraps one in C keeps the C in a `libs` folder of its own, looked for the same way as a library of som: `use extern "stb"` in `packages/image/image.som` is `packages/image/libs/stb`; and C or C++ that lives in a git repository is named in `@package.som` as a `Dependency::Extern`, which som fetches and compiles into a folder like that, and a file of the package uses as it uses a package, `use stb` (`docs/package-registry.md`). Its header, `stb.h`, can be anywhere in that folder, its library is `libstb.a` in it or in its `build/`, and every directory in it with a header is where the header's own `#include`s are found. A `link` file in it (and `link.linux`, `link.macos`, `link.windows` or `link.web` for one system) names what else the program is linked with, `-lstdc++` for a library of C++, a word or more a line, `#` for a comment. Nothing needs setting in the environment, and a library that isn't built yet says how to build it. Without one, the header and library are looked for beside the program, in the system's directories, and in `CPATH` and `LIBRARY_PATH`. A header named otherwise than its library is said with `from`: `use extern "SDL3" from "SDL3/SDL.h"`.
+A package that wraps C or C++ names the git repository it lives in in its `@package.som`, as a `Dependency::Extern`. som fetches and compiles it into a folder of the package's, `.build/extern/stb`, and a file of the package uses it as it uses a package, `use stb` (`docs/package-registry.md`). Its header, `stb.h`, can be anywhere in that folder, its library is `libstb.a` in it or in its `build/`, and every directory in it with a header is where the header's own `#include`s are found. A `link` file in it (and `link.linux`, `link.macos`, `link.windows` or `link.web` for one system) names what else the program is linked with, `-lstdc++` for a library of C++, a word or more a line, `#` for a comment. Nothing needs setting in the environment, and a library that isn't built yet says how to build it. Without one, the header and library are looked for beside the program, in the system's directories, and in `CPATH` and `LIBRARY_PATH`. A header named otherwise than its library is said with `from`: `use extern "SDL3" from "SDL3/SDL.h"`.
 
 A som function is given to C as a callback by its name, where the header says what it takes (`fn(*, *) -> i32`), or as `compare as *`. One that returns `()` is called as C's `void` function; a pointer to a function typedef in the header, `Callback *`, is that function type too. A C handle, an `extern struct`, is a pointer, so `as` converts it to `*` and to another handle as C's cast does: `sphere as Shape`. A header named with its folder, `from "jolt/jolt.h"`, brings in the `#define`s and enums of every header it includes from that folder.
 

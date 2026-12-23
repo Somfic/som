@@ -1,6 +1,6 @@
 //! `.build/extern/<name>/`: the C library som makes of the C code a package is built with (`Dependency::Extern`,
 //! `extern_code.rs`), found from the file that names it, the first one up the directories: `use stb` in
-//! `packages/image/image.som` finds `packages/image/.build/extern/stb`, the package's own.
+//! `image/image.som` finds `image/.build/extern/stb`, the package's own.
 //!
 //! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
 //! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the

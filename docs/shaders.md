@@ -24,10 +24,10 @@ compiling, everything it calls with it, and it still runs (and can be tested) on
   and a `U`'s uniforms, given to a host as `gpu::Uniform`s.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
-- **`wgpu`** (`packages/wgpu`, not std): a host. A window and its input (SDL3) and the GPU
+- **`wgpu`** (a package, not std): a host. A window and its input (SDL3) and the GPU
   (wgpu-native), both imported from their headers; `Gpu` and `Shader` load the WGSL and
-  pack the uniforms; `Painter` draws flat shapes and text. It's a package that comes with
-  som, named in a program's `@package.som` (see below), and opinionated: std has no native libraries to
+  pack the uniforms; `Painter` draws flat shapes and text. It's a package of its
+  own, named in a program's `@package.som` (see below), and opinionated: std has no native libraries to
   need. Any other host could be written against `som::gpu` the same way.
 
 ## A closure: what it captures are its uniforms
@@ -459,14 +459,14 @@ where it's declared.
 `mem::size_of<T>()`, which the host needs to make a buffer, is the size the compile-time pass
 lays `T` out at: as C does.
 
-## The `wgpu` library
+## The `wgpu` package
 
-It's a package, `packages/wgpu` in the som repository, and a program names it in its
-`@package.som`, `uses: [local("../../packages/wgpu")]` (the path is from that file), and then
+It's in a [repository of its own](https://github.com/som-language/wgpu), and a program names it in its
+`@package.som`, `uses: [git("github.com/som-language/wgpu", "main")]`, and then
 `use wgpu` anywhere in the program. A package is a folder of `.som` files, as a program's own
 module is.
 
-The window is another library's, `packages/sdl` (`brew install sdl3`): `sdl::Window::open(title,
+The window is another package's, [`sdl`](https://github.com/som-language/sdl) (`brew install sdl3`): `sdl::Window::open(title,
 width, height)` opens it, and `wgpu::Gpu::open(&window)` the GPU that draws to it (`brew install
 wgpu-native`; for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
 `wgpu-native`, the fork the flake builds too). Neither needs the other: the window is a
@@ -482,7 +482,7 @@ closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present(
   `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
   `gpu.read_later(&buffer)` and `gpu.take(reading, &mut into)`.
 - `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
-  `~`) and `text_width`, in points. Its shader is a function in `packages/wgpu` like any other.
+  `~`) and `text_width`, in points. Its shader is a function in `wgpu` like any other.
 
 ## `@variant`: only the code a draw needs
 

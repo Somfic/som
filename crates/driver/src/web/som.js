@@ -18,7 +18,7 @@
 // A module whose default export is a function is set up for each program: it's called with
 // `{ som, options }`, that program's memory helpers and the options it was started with,
 // and gives the functions. Each program then has its own of whatever the module keeps:
-// `packages/sdl`'s `sdl.js` its canvas, from `options.canvas`. A module of plain exports is
+// the `sdl` package's `sdl.js` its canvas, from `options.canvas`. A module of plain exports is
 // shared, and reads the program calling it from `globalThis.som`.
 
 const ESUCCESS = 0;
