@@ -6,8 +6,7 @@
 //! straight away, and editors can show its files. It's the first of:
 //!
 //! 1. `$SOM_STD`, to point at one explicitly;
-//! 2. `lib/som/std` next to the folder the compiler is in (`bin/som` → `lib/som/std`),
-//!    which is where a release puts it;
+//! 2. `std/` beside the compiler itself, wherever a link to it is, which is where a release puts it;
 //! 3. the `std/` folder of the source tree the compiler was built from, for working on
 //!    the compiler and the standard library themselves.
 
@@ -34,10 +33,11 @@ pub fn candidates() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(dir));
     }
     if let Some(bin) = std::env::current_exe()
+        .and_then(|exe| exe.canonicalize())
         .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
     {
-        dirs.push(bin.join("../lib/som/std"));
+        dirs.push(bin.join("std"));
     }
     dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std"));
     dirs

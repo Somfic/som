@@ -121,7 +121,7 @@ runs:
         if [ "$SOM_VERSION" != latest ]; then tag=("$SOM_VERSION"); fi
         gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.tar.gz" --dir "$dir"
         (cd "$dir" && tar -xzf som-*-"$target".tar.gz)
-        echo "som=$(echo "$dir"/som-*-"$target")/bin/som" >> "$GITHUB_OUTPUT"
+        echo "som=$(echo "$dir"/som-*-"$target")/som" >> "$GITHUB_OUTPUT"
 
     - name: Work out the release
       id: release

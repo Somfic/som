@@ -281,8 +281,8 @@ jobs:
           som-path: ${{ runner.temp }}/som/som
           draft: true
 
-  # som as it's installed, which is what the packages' own CI runs: `bin/som`, and the standard
-  # library where it looks for it, `lib/som/std`.
+  # som as it's installed, which is what the packages' own CI runs: `som`, and the standard
+  # library beside it, `std/`.
   binary:
     name: binary (${{ matrix.target }})
     needs: [release]
@@ -321,10 +321,10 @@ jobs:
       - name: Package
         run: |
           name="som-$VERSION-$TARGET"
-          mkdir -p "$name/bin" "$name/lib/som"
-          cp target/release/som "$name/bin/"
-          git archive HEAD std | tar -x -C "$name/lib/som"
-          "$name/bin/som" --version
+          mkdir "$name"
+          cp target/release/som "$name/"
+          git archive HEAD std | tar -x -C "$name"
+          "$name/som" --version
           tar -czf "$name.tar.gz" "$name"
           gh release upload "$TAG" "$name.tar.gz" --clobber
 
