@@ -243,6 +243,8 @@ pub static MEMBER: Table = Table(&[
     f("append", "push", &[Python, Go, Swift]),
     f("add", "push", &[Java, CSharp, Kotlin]),
     f("push_back", "push", &[Cpp]),
+    f("powf", "pow", &[Rust]),
+    f("powi", "pow", &[Rust]),
 ]);
 
 pub static LEN: Table = Table(&[f("len", "len", &[Python, Go]), f("strlen", "len", &[C])]);

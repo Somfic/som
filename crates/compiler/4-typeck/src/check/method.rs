@@ -176,13 +176,18 @@ impl Checker<'_> {
             return None;
         }
         if lacks {
+            // A number has those of its `impl f64 { … }`.
+            let (fields, props, methods) = match self.primitive_owner(receiver_ty) {
+                Some(owner) => self.members(owner, receiver_ty, &method.span),
+                None => Default::default(),
+            };
             self.errors.push(TypeError::UnknownMethod {
                 ty: self.describe(receiver_ty),
                 method: method.name.to_string(),
                 span: method.span.clone(),
-                methods: Vec::new(),
-                props: Vec::new(),
-                fields: Vec::new(),
+                methods,
+                props,
+                fields,
                 bare_call: self.bare_call(id, method, args),
             });
             return None;
