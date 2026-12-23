@@ -1325,7 +1325,7 @@ pub struct Updated {
 }
 
 /// Fetches the git packages the program at `path` uses, and the C code they're built with, anew: each at the commit its tag or
-/// branch is at now, said in its `@package.lock`. With `names`, only those packages (and
+/// branch is at now, or for the registry's the newest version that breaks nothing, said in its `@package.lock`. With `names`, only those packages (and
 /// any other from the same repository and tag or branch); without, every one, and the lock
 /// then says nothing of the ones nothing uses. If one can't be fetched, the lock is left as
 /// it was.
@@ -1336,23 +1336,24 @@ pub fn update(
 ) -> Result<Vec<Updated>, Vec<Error>> {
     let root = load::program_folder(path);
     let before = read_lock(&root);
+    let asked = match names.is_empty() {
+        true => Vec::new(),
+        false => updated_by_name(&root, toolchain, names)?,
+    };
     let kept: Vec<Locked> = match names.is_empty() {
         // One that's used from a folder keeps its commit, for when it no longer is.
         true => (before.iter())
             .filter(|l| linked(&l.repo, &root).is_some())
             .cloned()
             .collect(),
-        false => {
-            let asked = updated_by_name(&root, toolchain, names)?;
-            (before.iter())
-                .filter(|l| {
-                    !asked
-                        .iter()
-                        .any(|(repo, at)| *repo == l.repo && *at == l.at)
-                })
-                .cloned()
-                .collect()
-        }
+        false => (before.iter())
+            .filter(|l| {
+                !asked
+                    .iter()
+                    .any(|(repo, at)| *repo == l.repo && *at == l.at)
+            })
+            .cloned()
+            .collect(),
     };
     // The registry's go to the newest version that breaks nothing, not back to the lowest.
     let mut kept = kept;
@@ -1368,16 +1369,36 @@ pub fn update(
     if !kept.is_empty() {
         write_lock(&root, &kept).map_err(|message| vec![bad(&root, message)])?;
     }
-    let (_, errors) = load::load(path, toolchain);
-    let failed: Vec<Error> = (errors.into_iter())
-        .filter(|e| {
-            matches!(
-                e,
-                crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)
-            )
-        })
-        .map(Error::Load)
-        .collect();
+    // One only found by loading, as a newer version of another uses it or the program asks for another line of it, is
+    // at its lowest: it's raised and the packages are found again. Versions only go up, so that ends.
+    let failed = loop {
+        let (_, errors) = load::load(path, toolchain);
+        let failed: Vec<Error> = (errors.into_iter())
+            .filter(|e| {
+                matches!(
+                    e,
+                    crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)
+                )
+            })
+            .map(Error::Load)
+            .collect();
+        if !failed.is_empty() {
+            break failed;
+        }
+        let updated = |l: &Locked| match names.is_empty() {
+            true => linked(&l.repo, &root).is_none(),
+            false => asked.iter().any(|(repo, _)| *repo == l.repo),
+        };
+        match raised(read_lock(&root), updated) {
+            Ok(None) => break Vec::new(),
+            Ok(Some(newer)) => {
+                if let Err(message) = write_lock(&root, &newer) {
+                    break vec![bad(&root, message)];
+                }
+            }
+            Err(message) => break vec![bad(&root, message)],
+        }
+    };
     if !failed.is_empty() {
         if !before.is_empty() {
             let _ = write_lock(&root, &before);
@@ -1567,6 +1588,19 @@ fn misnamed(library: &SystemLibrary) -> Option<(String, String)> {
     let plain = |c: char| c.is_ascii_alphanumeric();
     let good = brew.starts_with(plain) && brew.chars().all(|c| plain(c) || "@+._-".contains(c));
     (!good).then(|| (brew.clone(), format!("Homebrew has nothing called `{brew}`: it's as `wgpu-native`")))
+}
+
+/// `locked` with the registry's packages `updated` says at the newest version that breaks nothing, or none if they are.
+fn raised(mut locked: Vec<Locked>, updated: impl Fn(&Locked) -> bool) -> Result<Option<Vec<Locked>>, String> {
+    let mut any = false;
+    for l in locked.iter_mut().filter(|l| updated(l)) {
+        if let (Some(name), Some(version)) = (l.name.clone(), l.version()) {
+            let newest = Locked::release(&name, crate::registry::newest(&name, version)?);
+            any |= newest != *l;
+            *l = newest;
+        }
+    }
+    Ok(any.then_some(locked))
 }
 
 /// The repositories and tags or branches the packages `names` are from: each one the

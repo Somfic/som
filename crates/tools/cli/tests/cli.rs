@@ -873,6 +873,26 @@ fn a_package_of_the_registry_is_the_lowest_version_that_does_for_all_that_use_it
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     locked("0.1.2", 3);
     runs(3);
+
+    // One update goes all the way: for another line than what's locked, for one not locked yet, and for one that's only
+    // there because another package uses it.
+    uses("package(\"shapes\", \"0.2\")");
+    runs(4);
+    let updates = |args: &[&str]| {
+        let out = som(&[&["package", "update"], args].concat());
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        locked("0.1.2", 3);
+    };
+    uses("package(\"shapes\", \"0.1\")");
+    updates(&["shapes"]);
+    std::fs::remove_file(dir.path().join("app/@package.lock")).unwrap();
+    updates(&[]);
+    std::fs::remove_file(dir.path().join("app/@package.lock")).unwrap();
+    uses("package(\"lines\", \"0.1\")");
+    write("app/main.som", "use lines\n\nfn main() -> i32 = lines::twice()\n");
+    updates(&[]);
+    runs(30);
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::sides()\n");
     uses("package(\"shape\", \"0.1\")");
     fails(&["check", "."], "the registry has no package `shape`");
     fails(&["check", "."], "━━━━━━━ did you mean `shapes`?");

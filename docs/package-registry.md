@@ -331,7 +331,8 @@ it's the same with an old copy of the registry as with a new one. A package foun
 version of one found before; the packages are then found again with that (`settle` in
 `crates/driver/src/package.rs`), and as versions only go up, that ends.
 
-`som package update` goes to the newest version that breaks nothing. Two that can't take each other's place, 0.1 and 0.2, are an error.
+`som package update` goes to the newest version that breaks nothing, of the packages that are only used by others too
+(`update` in `crates/driver/src/package.rs`). Two that can't take each other's place, 0.1 and 0.2, are an error.
 
 ## It doesn't rebuild the world
 
