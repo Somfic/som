@@ -1,0 +1,33 @@
+// expect: exit 13
+
+/// What a `@require` doesn't read is no part of it: `held - 1`, which may go below zero as far as is known, is given
+/// beside `slot`, the only one asked about.
+struct Slots { items: List<u64> }
+
+impl Slots {
+    pub prop count = .items.len
+
+    @require i < .count, "a slot in it"
+    fn read(&self, i: usize) -> u64 = .items[i]
+
+    @require i < .count, "a slot in it"
+    @unchanged .count
+    fn write(&mut self, i: usize, value: u64) { .items[i] = value }
+
+    fn lower(&mut self, past: u64) {
+        let mut slot = 0
+        while slot < .count {
+            let held = .read(slot)
+            if held as usize > past as usize + 1 { .write(slot, held - 1) }
+            slot += 1
+        }
+    }
+}
+
+fn main() -> i32 {
+    let mut slots = Slots { items: [5, 1, 9] }
+    slots.lower(1)
+    let mut sum = 0
+    for item in &slots.items { sum += item }
+    sum as i32 // 4 + 1 + 8
+}

@@ -1700,8 +1700,3 @@ False errors (safe, but rejected):
 - [x] A program wasn't built again after `som package update` moved a git package to another commit: what it was built from didn't include the lock. Fixed (2026-12-23), with `@package.local`.
 - [x] `som check --hints --fix` made `@variant if c { return x }` into `@variant return x if c`, which doesn't parse. Fixed (2026-12-23).
 - [x] `som api` listed all of a C header a package imports (`mod extern::SDL3`, 2650 lines of `sdl`'s 2694), and `som release` took a header that changed for the package's code: the check for the header's banner didn't expect the stamp above it. Fixed (2026-12-23).
-
-### Found taking keys out of a `Map` (2026-12-23)
-
-- [ ] **The prover forgets a loop's condition in an `if` that compares a cast**: in `while slot < .count { … }`, `if held > past { .write(slot, …) }` is proven, but with `if held as usize > past as usize + 1 { … }` or `if (held & 255) as usize > past as usize { … }` it "can't tell `slot < .count` holds here" (`write` has `@require i < .count` and `@unchanged .count`). `Map::remove` works out the new value first and writes it without an `if`.
-- [ ] That error writes a `prop` of `self` with two dots, and its fix with it: `if slot < ..count { … }` doesn't parse.

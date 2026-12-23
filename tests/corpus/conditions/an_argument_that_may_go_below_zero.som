@@ -1,0 +1,17 @@
+// expect: error Unproven
+
+/// `i - 1` is under `count` as long as `i` isn't 0, which nothing says.
+struct Slots { items: List<u64> }
+
+impl Slots {
+    pub prop count = .items.len
+
+    @require i < .count, "a slot in it"
+    fn read(&self, i: usize) -> u64 = .items[i]
+
+    fn before(&self, i: usize) -> u64 {
+        if i < .count { .read(i - 1) } else { 0 }
+    }
+}
+
+fn main() -> i32 { 0 }

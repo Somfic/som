@@ -1,5 +1,7 @@
 //! Functions' `@require`s: known to hold at each call, and relied on in their bodies.
 
+use std::cell::RefCell;
+
 use som_ast::{Expr, Func, Id, Where};
 use som_base::message::code;
 use som_base::msg;
@@ -130,15 +132,12 @@ impl Prover<'_> {
             self.assume_array_len(arg);
         }
         let mut values = Vec::new();
+        // What each value is only so with: `held - 1`, that `held` isn't 0.
         let mut needs = Vec::new();
         for arg in &given {
-            match arg.and_then(|a| self.value_of(a, &as_is)) {
-                Some((value, n)) => {
-                    values.push(Some(value));
-                    needs.extend(n);
-                }
-                None => values.push(None),
-            }
+            let (value, needed) = arg.and_then(|a| self.value_of(a, &as_is)).unzip();
+            values.push(value);
+            needs.push(needed.unwrap_or_default());
         }
         // `N` of `first<N>`, at this call: 3, or the caller's own `M`.
         let mut generics: Vec<(DefId, Value<Place>)> = (self.names.type_params(func).iter())
@@ -167,11 +166,16 @@ impl Prover<'_> {
                 let values_now: Vec<Option<Value<Place>>> = (values.iter().enumerate())
                     .map(|(i, v)| if attempt == 1 && worked_out[i] { None } else { v.clone() })
                     .collect();
+                // The arguments the condition reads: what the others need is no part of it.
+                let read = RefCell::new(vec![false; given.len()]);
                 let subst = |def: DefId| -> Option<Value<Place>> {
                     if let Some((_, value)) = generics.iter().find(|(p, _)| *p == def) {
                         return Some(value.clone());
                     }
                     let index = params.iter().position(|&d| d == def)?;
+                    if let Some(read) = read.borrow_mut().get_mut(index) {
+                        *read = true;
+                    }
                     let unfollowed = || {
                         Value::place(Place::Path {
                             root: def,
@@ -193,7 +197,11 @@ impl Prover<'_> {
                 let cond = self.cond(condition, true, &subst);
                 self.impl_block = caller_block;
                 self.receiver_ty = caller_receiver;
-                let all = Cond::All(needs.iter().cloned().chain([cond]).collect());
+                let read = read.into_inner();
+                let needed = (needs.iter().enumerate())
+                    .filter(|&(i, _)| read[i] && values_now[i].is_some())
+                    .flat_map(|(_, needs)| needs.iter().cloned());
+                let all = Cond::All(needed.chain([cond]).collect());
                 // `get(i % 8)`: no sum of places, but from 0 to 7, which may be enough.
                 let mark = self.facts.mark();
                 for (index, arg) in given.iter().enumerate() {

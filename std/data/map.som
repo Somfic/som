@@ -103,8 +103,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let mut slot = 0
         while slot < .slots.capacity {
             let held = *.slots.at(slot)
-            let moved = if (held & INDEX) as usize > i + 1 { held - 1 } else { held }
-            .slots.put_at(slot, moved)
+            if (held & INDEX) as usize > i + 1 { .slots.put_at(slot, held - 1) }
             slot += 1
         }
         let pair = .entries.remove(i) else @impossible
