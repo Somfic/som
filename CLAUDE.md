@@ -16,6 +16,6 @@ from `~/tria`.
   added for a compiler change.
 - The language and compiler are under active development: breaking changes that make them better
   are welcome. Write down anything illogical or any workaround in `TODO.md`, as the skill says.
-- Tests: `cargo test -p som_corpus -- <category>::` for one corpus category, and the whole corpus
-  once at the end.
+- Tests: `cargo test -p som_corpus -- <category>::` for one corpus category, the ones a change
+  touches. The whole corpus is CI's to run, on a push: here it keeps the machine busy for minutes.
 - `just run|test|build|check|format <path>` runs the som CLI from this checkout, as `cargo som` does; `just corpus [category::]` runs the corpus, and `just` lists them.
