@@ -110,8 +110,13 @@ impl Resolver<'_> {
         let name = &*path.name().name;
         let qualifier: Vec<&str> = path.qualifier().iter().map(|s| &*s.name).collect();
         let qualifier = qualifier.join("::");
-        let candidates: Vec<String> = if let Some(&m) = self.modules.by_name.get(qualifier.as_str())
-        {
+        // `c::puts` after `use som::c`: the module it calls so.
+        let imported = match path.qualifier() {
+            [only] => self.imported_as(&only.name),
+            _ => None,
+        };
+        let module = imported.or_else(|| self.modules.by_name.get(qualifier.as_str()).copied());
+        let candidates: Vec<String> = if let Some(m) = module {
             (self.modules.items[m].iter())
                 .filter(|&(_, &d)| self.fits(d, expect))
                 .map(|(n, _)| n.to_string())
@@ -134,6 +139,12 @@ impl Resolver<'_> {
             let text = format!("{qualifier}::{m}");
             let fixes = vec![Fix::change_to(path.span(), text.clone())];
             return Some((msg!["did you mean ", code(&text), "?"], fixes));
+        }
+        if let Some(m) = module
+            && !self.modules.items[m].contains_key(name)
+        {
+            let help = msg![message::module(&self.ast.modules[m].name), " has no ", code(name)];
+            return Some((help, Vec::new()));
         }
         self.constructors_hint(path, &qualifier, expect)
     }

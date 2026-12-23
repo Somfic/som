@@ -1204,3 +1204,13 @@ fn a_package_file_read_with_a_std_that_does_not_check_shows_its_errors() {
     assert!(said.contains("due to 1 error"), "{said}");
     assert!(said.contains("math.som"), "{said}");
 }
+
+#[test]
+fn a_name_an_imported_module_lacks_is_not_told_to_import_it() {
+    let dir = project();
+    std::fs::write(dir.path().join("main.som"), "use som::c\nfn main() -> i32 { c::nofn_at_all(1) }\n").unwrap();
+    let output = som(dir.path(), &["check", "main.som"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned() + &stdout(&output);
+    assert!(said.contains("`som::c` has no `nofn_at_all`"), "{said}");
+    assert!(!said.contains("isn't imported"), "{said}");
+}

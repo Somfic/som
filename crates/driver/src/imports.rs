@@ -80,6 +80,10 @@ pub(crate) fn suggest_imports(ast: &Ast, errors: &mut [ResolveError], options: &
         else {
             continue;
         };
+        // One said to be in what's imported isn't missing a `use`.
+        if help.is_some() {
+            continue;
+        }
         let Some((module, item)) = name.split_once("::") else {
             continue;
         };
