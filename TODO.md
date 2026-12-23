@@ -1686,6 +1686,7 @@ False errors (safe, but rejected):
 
 ### Found drawing a planet in tria (2026-12-22)
 
+- [ ] **A folder of a package can't be tested alone once it uses another of the package's**: `som test packages/rndr/water`, whose `foam.som` says `use rndr::sunk`, is "`height` is only usable in module ``" of its own `mod` functions: the folder is there twice, as the program and as `rndr::water` (2026-12-23). Running the package's tests does it.
 - [ ] **`som test std` fails `blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise`**: the blue picture's averages "spread by inf, white noise's by 0", though every number is from 0 to 1 (2026-12-23, `27e463d0`). `box_spread` gives it, called three times with a closure each.
 - [ ] `extern "c" { fn dlsym(…) }` in std: a call of it is "defined in module `extern::c`", and the fix offered, `extern::c::dlsym(…)`, doesn't parse ("expected an expression").
 - [ ] `use som::c` missing says so as "cannot find variable `c::NAME`" even where it's there and only the name isn't.
