@@ -1698,6 +1698,8 @@ False errors (safe, but rejected):
 - [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).
 - [ ] `x.powf(0.45)` and `x.powi(3)` give "`f64` has no method", with no word of `pow`, which does both: a hint for the two names Rust has.
 - [ ] A generic struct that holds textures can't be a uniform: `struct Tables<T> { left: T, round: T }` as a `Tables<Texture<…>>` is "the host can't give the GPU `tables`", while the same struct with its types written out can. `tria/packages/air/tables.som` has one struct for the GPU, another for the CPU and a trait over both instead.
+- [ ] A `*` can't be made a function: `dlsym(…) as fn(*) -> i32` is "cannot convert `*`", though `f as *` works. What a program looks up when it runs (`dlsym`, Objective-C's `objc_msgSend`) is read through a pointer to the pointer instead, `*(&found as *F).at(0)` (`wgpu`'s `metalfx.som`).
+- [ ] 16-bit numbers in shaders (`f16`, WGSL's `enable f16`): measured on FSR 3's last step before building any. Half as wide was 0.257 ms against 0.251 as generated and 0.237 written by hand in 32 bits on an RTX 5070 Ti, and about 6.1 ms against 6.8 for all of FSR 3 on an M1. Not worth it for this; an AMD card, or an older one, wasn't tried.
 
 ### Found giving the packages repositories of their own (2026-12-23)
 
