@@ -490,6 +490,8 @@ fn field_has(
             .param_bounds
             .get(p)
             .is_some_and(|b| b.contains(&trait_)),
+        // What stands in for one as generic code is borrow checked: a struct by its definition.
+        Ty::Struct(p, _) if impls.param_bounds.contains_key(p) => impls.param_bounds[p].contains(&trait_),
         // `T?` compares as `T` does.
         Ty::Optional(inner) if lang == Some(LangTrait::Eq) => {
             field_has(impls, table, trait_, *inner, resolve, depth)
@@ -570,9 +572,7 @@ fn always_copied(
         &Ty::Optional(inner) | &Ty::Array { element: inner, .. } => {
             let inner = resolve(inner);
             always_copied(impls, table, table.get(inner), resolve)
-                || copy_trait(impls).is_some_and(|copy| {
-                    find_impl(impls, table, copy, inner, &[], resolve).is_some()
-                })
+                || copy_trait(impls).is_some_and(|copy| field_has(impls, table, copy, inner, resolve, 0))
         }
         _ => false,
     }

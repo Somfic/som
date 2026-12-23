@@ -1,0 +1,22 @@
+// expect: exit 0
+
+/// A generic struct marked `@Copy` copies in code that asks `P: Copy`, as it does where `P` is known.
+@Copy
+struct Made<P> { version: u32, pipeline: P, spare: P?, both: [P; 2] }
+
+struct Holds<P> { current: Made<P>, all: List<Made<P>> }
+
+impl<P: Copy> Holds<P> {
+    fn start(&mut self, first: Made<P>) {
+        .current = first
+        .all.push(first)
+        .all.push(first)
+    }
+}
+
+fn main() {
+    let made = (pipeline: i32) => Made { version: 1, pipeline, spare: none, both: [pipeline; 2] }
+    let mut holds = Holds { current: made(1), all: List::empty() }
+    holds.start(made(7))
+    assert(holds.current.pipeline == 7 && holds.all.len == 2, "kept three times")
+}

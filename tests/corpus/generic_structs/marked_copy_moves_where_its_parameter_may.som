@@ -1,0 +1,9 @@
+// expect: error UseAfterMove
+
+/// Without `P: Copy`, a `Made<P>` may hold a `string`: it moves.
+@Copy
+struct Made<P> { version: u32, pipeline: P }
+
+fn twice<P>(first: Made<P>) -> (Made<P>, Made<P>) = (first, first)
+
+fn main() { let _both = twice(Made { version: 1, pipeline: 2 }) }
