@@ -135,6 +135,11 @@ impl Resolver<'_> {
         } else {
             return None;
         };
+        if module.is_none()
+            && let Some(hint) = self.another_of_the_name(path)
+        {
+            return Some(hint);
+        }
         if let Some(m) = best_match(name, &candidates) {
             let text = format!("{qualifier}::{m}");
             let fixes = vec![Fix::change_to(path.span(), text.clone())];
@@ -147,6 +152,36 @@ impl Resolver<'_> {
             return Some((help, Vec::new()));
         }
         self.constructors_hint(path, &qualifier, expect)
+    }
+
+    /// `Place::Torso` where `Place` is one of `scene`, found first, and `vitals`, in scope too, has a
+    /// `Place` with a `Torso`: that one.
+    fn another_of_the_name(&self, path: &Path) -> Option<Hint> {
+        let [owner, member] = &path.segments[..] else {
+            return None;
+        };
+        let found = self.lookup(&owner.name, Expect::Struct)?;
+        let has = |def: DefId| {
+            (self.names.variant(def, &member.name)).is_some() || self.names.method(def, &member.name).is_some()
+        };
+        let other = (self.visible_modules().collect::<Vec<_>>().into_iter())
+            .filter_map(|m| self.modules.items[m].get(&*owner.name).copied())
+            .find(|&def| def != found && has(def))?;
+        let full = |def: DefId| match &*self.ast.modules[self.names.def(def).module].name {
+            "" => owner.name.to_string(),
+            module => format!("{module}::{}", owner.name),
+        };
+        let written = format!("{}::{}", full(other), member.name);
+        let help = msg![
+            code(&*owner.name),
+            " here is ",
+            code(full(found)),
+            ", and ",
+            code(full(other)),
+            " is the one with a ",
+            code(&*member.name)
+        ];
+        Some((help, vec![Fix::change_to(path.span(), written)]))
     }
 
     /// `sin(x)` where a number has the method: `x.sin()`, which is the GPU's `sin` in a

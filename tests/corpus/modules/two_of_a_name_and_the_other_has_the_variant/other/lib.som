@@ -1,0 +1,1 @@
+pub struct Place { x: i32 }

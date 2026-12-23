@@ -1,0 +1,10 @@
+// expect: error UnboundVariable
+
+/// `Place` is the one of the module used first: the hint says whose has a `Torso`.
+use other
+use vitals
+
+fn main() -> i32 {
+    let p = Place::Torso
+    if p == vitals::Place::Torso 0 else 1
+}

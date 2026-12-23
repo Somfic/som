@@ -1615,7 +1615,7 @@ False errors (safe, but rejected):
   }
   ```
 - [ ] **`physics::BodyId` has no `==`** ("cannot apply `==` to `BodyId` and `BodyId`", "mark it `@Eq`"), so the crossbow glue (`tria/crossbows.som`, `meet`) tells that a ray back from the far side of a bone found the same bone by comparing `ragdoll_bone`'s `(RagdollId, index)` instead. A handle that names a body wants `@Copy @Eq @Hash`.
-- [ ] **`Place::Torso` isn't found after `use vitals`** in `tria/crossbows.som`: "cannot find variable `Place::Torso`", and only `vitals::Place::Torso` works, while in `packages/crossbow`, with the same `use vitals`, `Place::Head` is fine.
+- [ ] **A type two used modules have is silently the first one's**: in `tria/crossbows.som`, `-> Place` with `use vitals` is `rndr::scene::Place`, which `tria.som` passes on, and nothing says so until a value doesn't fit. `Place::Torso` says which it looked in and offers `vitals::Place::Torso`. A bare name could be an error where two modules are as near, or a file's own `use` could come before what its module passes on.
 
 ### Found putting a hand on a ragdoll's wound (2026-12-21)
 
