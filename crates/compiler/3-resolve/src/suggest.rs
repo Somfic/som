@@ -227,6 +227,18 @@ impl Resolver<'_> {
                     .map(|found| (module, found))
             })?;
         let m = &module.name;
+        // A C library's are named by it: `c::puts`, of this file's `extern "c"`.
+        if let Some(library) = m.strip_prefix(som_lang::EXTERN_MODULE_PREFIX) {
+            let qualified = format!("{library}::{found}");
+            let help = msg![
+                expect.name(found),
+                " is of the C library ",
+                code(library),
+                ": it's written ",
+                code(&qualified)
+            ];
+            return Some((help, change_to(qualified)));
+        }
         let (qualified, import) = (format!("{m}::{found}"), format!("use {m};"));
         let help = msg![
             expect.name(found),

@@ -1214,3 +1214,14 @@ fn a_name_an_imported_module_lacks_is_not_told_to_import_it() {
     assert!(said.contains("`som::c` has no `nofn_at_all`"), "{said}");
     assert!(!said.contains("isn't imported"), "{said}");
 }
+
+#[test]
+fn a_c_function_named_without_its_library_is_written_with_it() {
+    let dir = project();
+    let program = "extern \"c\" { fn dlsym(handle: *, name: cstr) -> * }\nfn main() { dlsym(\"x\", \"y\") }\n";
+    std::fs::write(dir.path().join("main.som"), program).unwrap();
+    let output = som(dir.path(), &["check", "main.som"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned() + &stdout(&output);
+    assert!(said.contains("change to `c::dlsym`"), "{said}");
+    assert!(!said.contains("extern::c"), "{said}");
+}
