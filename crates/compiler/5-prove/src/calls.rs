@@ -4,7 +4,7 @@ use som_ast::{Expr, Func, Id, Where};
 use som_base::message::code;
 use som_base::msg;
 use som_resolve::DefId;
-use som_typeck::{Ty, TypeId};
+use som_typeck::{Ty, TypeId, Unproven};
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, ProveError, Prover, as_is};
@@ -63,7 +63,11 @@ impl Prover<'_> {
         receiver: Option<Id<Expr>>,
         args: &[Id<Expr>],
     ) {
-        for unmet in self.unproven(call, func, first, receiver, args) {
+        let unmet = self.unproven(call, func, first, receiver, args);
+        if self.checks_unmet(call, &unmet) {
+            return;
+        }
+        for unmet in unmet {
             let title = msg![
                 "check it first: ",
                 code(format!("if {} {{ … }}", unmet.text))
@@ -79,6 +83,20 @@ impl Prover<'_> {
                 fix,
             });
         }
+    }
+
+    /// In a `@draft`, has `unmet` checked before `call` as the program runs, and says so: not where one never
+    /// holds, nor where one says something of `each` element, which nothing runs.
+    pub(crate) fn checks_unmet(&mut self, call: Id<Expr>, unmet: &[Unmet]) -> bool {
+        if !self.drafting() || unmet.iter().any(|u| u.never || !som_ast::runs(self.ast, u.condition)) {
+            return false;
+        }
+        if !unmet.is_empty() {
+            let mut checked = Unproven::default();
+            checked.requires.insert(call, unmet.iter().map(|u| u.condition).collect());
+            self.leave_unproven(|u| u.extend(checked));
+        }
+        true
     }
 
     /// `args`, given for `func`'s parameters from the `first`th, then the defaults of those left

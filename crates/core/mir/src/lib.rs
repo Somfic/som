@@ -61,6 +61,9 @@ pub struct Mir {
     /// The copies of functions compiled for the GPU, and WGSL's own functions: only shaders
     /// use them, never the program on the CPU.
     pub gpu: HashSet<FuncId>,
+    /// What a `@draft` checks as it runs, in what a shader runs, which can't: where, and what has to
+    /// be proven.
+    pub unchecked_on_gpu: Vec<(Span, String)>,
     /// Of `gpu`, the copies for a GPU with ray queries: their `@if GPU_SUPPORTS_RAY_QUERIES`s
     /// take the first branch. Made only for what `gpu::fragment_with_ray_queries` and
     /// `gpu::compute_with_ray_queries` ask for.
@@ -117,6 +120,7 @@ impl Mir {
             drop_types: HashSet::new(),
             fail: None,
             overflowed: None,
+            unchecked_on_gpu: Vec::new(),
             checks: Vec::new(),
             tests: None,
             stages: HashMap::new(),

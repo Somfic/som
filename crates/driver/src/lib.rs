@@ -80,8 +80,17 @@ pub struct Checked {
     /// What it was checked for, and so has to be built with.
     pub toolchain: Toolchain,
     pub warnings: Vec<Warning>,
+    pub unproven: LeftUnproven,
     /// Each shader, compiled for the GPU, in the order they're written.
     pub shaders: Vec<Shader>,
+}
+
+/// How much the program's own `@draft`s leave to be checked as it runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LeftUnproven {
+    pub checks: usize,
+    /// The functions with any.
+    pub functions: usize,
 }
 
 /// A shader, compiled for the GPU: what a `gpu::vertex`, `gpu::fragment` or `gpu::compute` asks for.
@@ -124,6 +133,9 @@ pub struct Options {
     /// Note what the prover knows of each integer variable where it's used, for an editor's
     /// hover: `Analysis::known`.
     pub knowledge: bool,
+    /// Prove the program's own `@draft`s too, rather than leaving what isn't to be checked as it
+    /// runs. A package's are its own to prove.
+    pub strict: bool,
 }
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own
@@ -248,6 +260,7 @@ fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Chec
         libraries,
         toolchain: options.toolchain.clone(),
         warnings: Vec::new(),
+        unproven: passes.unproven,
         shaders,
     })
 }

@@ -5,6 +5,7 @@ named_enum! {
         Impossible = "@impossible",
         Fail = "@fail",
         Test = "@test",
+        Draft = "@draft",
         For = "@for",
         If = "@if",
         Const = "@const",
@@ -46,6 +47,13 @@ impl Builtin {
                 "On a line above a function: a test, run by `som test` and left out of the \
                  program otherwise. It takes nothing and gives nothing back; it passes unless it \
                  fails, at `assert`, `@fail` or `@impossible`."
+            }
+            Builtin::Draft => {
+                "On a line above a function, or `@draft file` first in a file for all that's in it: what can't \
+                 be proven there is checked as the program runs, which stops where it doesn't \
+                 hold. An index, a divisor, an integer that has to fit a narrower type, and the \
+                 `@require`s of what it calls. For trying something out: without it, each of those is an \
+                 error again."
             }
             Builtin::For => {
                 "A loop settled while compiling: `@for i in 0..4 { s = s + v[i]; }` is the body \

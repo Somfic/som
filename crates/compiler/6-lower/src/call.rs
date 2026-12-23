@@ -17,20 +17,29 @@ impl FnBuilder<'_, '_> {
         args: &[Id<Expr>],
     ) -> Rvalue {
         let type_args = self.type_args(expr);
+        let unproven = match self.checks_unproven() {
+            true => self.l.typed.unproven().requires.get(&expr).cloned(),
+            false => None,
+        };
+        let callee = unproven.map(|conditions| (func, type_args.clone(), conditions));
         let given = args.len() + usize::from(receiver.is_some());
         let defaults = self.param_defaults(func, given, &type_args);
         let func = self.l.instance(func, type_args);
         let receiver = receiver.map(|r| self.receiver(r));
-        let args: Vec<(Operand, TypeId, Span)> = receiver
+        let mut args: Vec<(Operand, TypeId, Span)> = receiver
             .into_iter()
             .chain(args.iter().map(|&a| self.argument(a)))
             .collect();
-        let defaults: Vec<Operand> = (defaults.into_iter())
+        let mut defaults: Vec<Operand> = (defaults.into_iter())
             .map(|func| {
                 let ty = self.l.mir.funcs[func].ret;
                 self.temp_read(ty, Rvalue::Call { func, args: Vec::new() }, self.span(expr))
             })
             .collect();
+        if let Some((callee, type_args, conditions)) = callee {
+            let given = args.iter_mut().map(|(arg, ..)| arg).chain(&mut defaults).collect();
+            self.check_requires(expr, callee, type_args, given, &conditions);
+        }
         // Every argument is evaluated before any is reborrowed, so `x.f(x.g())` works.
         let args = args
             .into_iter()

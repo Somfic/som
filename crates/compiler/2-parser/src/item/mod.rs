@@ -9,6 +9,8 @@ mod struct_enum;
 mod when;
 
 pub(crate) use func::ParamDefault;
+use std::sync::Arc;
+
 use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, TypeExpr, Use, Visibility};
 use som_base::message::code;
 use som_base::{Fix, Span, foreign, msg};
@@ -40,6 +42,33 @@ impl Parser<'_> {
     /// A file is a list of items, optionally followed by loose statements that form the body
     /// of an implicit `fn main()`.
     pub(crate) fn parse_program(&mut self) {
+        let draft = self.at_draft_file();
+        if draft {
+            self.advance();
+            self.advance();
+            self.eat(TokenKind::Semicolon);
+            self.skip_trivia();
+        }
+        self.parse_items_and_main();
+        if draft {
+            let file = self.current_span().source.clone();
+            let own: Vec<_> = (self.ast.funcs.iter())
+                .map(|(id, _)| id)
+                .filter(|&id| Arc::ptr_eq(&self.ast.funcs.span(id).source, &file))
+                .collect();
+            for id in own {
+                self.ast.funcs.get_mut(id).draft = true;
+            }
+        }
+    }
+
+    /// `@draft file`, first in one: said of every function in it.
+    fn at_draft_file(&self) -> bool {
+        self.at_builtin(Builtin::Draft)
+            && self.ident_ahead(1) == Some("file")
+    }
+
+    fn parse_items_and_main(&mut self) {
         while !self.at_eof() {
             if self.at_attribute_for() {
                 self.parse_attribute_for();
@@ -492,6 +521,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         calls: Vec::new(),
         effects: Vec::new(),
         test: false,
+        draft: false,
         when: Vec::new(),
     }
 }

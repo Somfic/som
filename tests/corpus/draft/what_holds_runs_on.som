@@ -1,0 +1,48 @@
+// expect: exit 42
+
+/// In a `@draft`, what isn't proven is checked as the program runs, and goes on where it holds.
+struct Bag { items: List<i32> }
+
+impl Bag {
+    /// The one at `i`, however many there are.
+    @draft
+    fn pick(&self, i: usize) -> i32 = .items[i]
+}
+
+@require n > 0, "there has to be one"
+fn below(n: i32) -> i32 = n - 1
+
+@draft
+fn from_array(xs: [i32; 3], i: i32) -> i32 = xs[i]
+
+@draft
+fn from_slice(xs: &[i32], i: usize) -> i32 = xs[i]
+
+@draft
+fn write(xs: &mut [i32], i: usize, x: i32) { xs[i] = x }
+
+@draft
+fn share(total: i32, among: i32) -> i32 = total / among + total % among
+
+@draft
+fn narrow(n: i64) -> u8 { let b: u8 = n; b }
+
+@draft
+fn less(n: i32) -> i32 = below(n)
+
+@draft
+fn nth<T: Copy>(xs: &List<T>, i: usize) -> T = xs[i]
+
+fn main() -> i32 {
+    let bag = Bag { items: [1, 2, 3] }
+    let mut row = [5, 6, 7]
+    write(&mut row, 1, 10)
+    assert(bag.pick(2) == 3)
+    assert(from_array(row, 1) == 10)
+    assert(from_slice(&row, 2) == 7)
+    assert(share(17, 5) == 5)
+    assert(narrow(255) == 255)
+    assert(less(1) == 0)
+    assert(nth(&bag.items, 0) == 1)
+    42
+}

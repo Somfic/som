@@ -94,6 +94,10 @@ enum Command {
         /// program's own files, hints only with `--hints`. What's left is shown
         #[arg(long)]
         fix: bool,
+        /// Prove what's in a `@draft` too: what it would leave to be checked as the program runs is
+        /// an error. A package's `@draft`s are left as they are
+        #[arg(long)]
+        strict: bool,
         #[command(flatten)]
         trust: TrustArgs,
         #[command(flatten)]
@@ -348,6 +352,10 @@ struct CheckArgs {
     /// which means the prover was wrong
     #[arg(long)]
     check_proofs: bool,
+
+    /// `som check --strict`'s.
+    #[arg(skip)]
+    strict: bool,
 
     /// Check the standard library and the program's libraries again, rather than reusing them as
     /// they were saved in `.build` (they're saved anew)
@@ -632,7 +640,8 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
-        Command::Check { path, fix, trust, check } => {
+        Command::Check { path, fix, strict, trust, mut check } => {
+            check.strict = strict;
             let targets = targets(&check);
             if trust.plan {
                 return show_plan(&[path], &check, &targets);
@@ -659,9 +668,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                     fix::apply(said, &path);
                 }
                 match checked {
-                    Some(_) => {
+                    Some(checked) => {
                         let took = took.map(|took| shown(&took)).unwrap_or_default();
-                        ui::success("checked", msg![program_for(&path, target), took, ui::tally()]);
+                        let left = left_unproven(checked.unproven);
+                        ui::success("checked", msg![program_for(&path, target), took, ui::tally(), left]);
                     }
                     None => ok = false,
                 }
@@ -1172,6 +1182,19 @@ fn release_changelog(api: &ApiArgs, base: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `, 3 checks left to run time in 2 @draft functions`, or nothing where all is proven.
+fn left_unproven(left: som_driver::LeftUnproven) -> Message {
+    if left.checks == 0 {
+        return Message::default();
+    }
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    msg![
+        format!(", {} check{} left to run time in {} ", left.checks, s(left.checks), left.functions),
+        message::code("@draft"),
+        format!(" function{}", s(left.functions))
+    ]
+}
+
 /// What `args` say to check for `target` with: its tests, with `test`.
 fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
     ui::show_hints(args.hints);
@@ -1187,6 +1210,7 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         toolchain,
         test,
         no_cache: args.no_cache,
+        strict: args.strict,
         ..Options::default()
     }
 }
@@ -1451,14 +1475,14 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
             {
                 som_driver::fresh::record(&checked, &output, &exe, key, started);
             }
-            Some(exe)
+            Some((exe, checked.unproven))
         });
     let took = progress::finish(built.is_some());
-    let Some(exe) = built else {
+    let Some((exe, unproven)) = built else {
         return false;
     };
     let took = took.map(|took| shown(&took)).unwrap_or_default();
-    ui::success("built", msg![message::path(exe.display()), took]);
+    ui::success("built", msg![message::path(exe.display()), took, left_unproven(unproven)]);
     target.os() != toolchain::Os::Web || page(&exe).is_some()
 }
 

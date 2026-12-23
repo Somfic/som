@@ -868,6 +868,22 @@ What a function's `@contract` says of its result is known wherever the call is u
 
 `each` in a `@contract` says something of every element: `@contract each .sparse < .dense.len` holds of every position in `sparse`, skipping `none`s. Reading `.sparse[i]` gives what it says; writing a value there has to keep it true by the end of the method. Any other method that changes the list forgets it, unless it's marked `@unchanged each` (as `push`, `pop`, `clear` and `swap` are), which says it adds only what it's given.
 
+To try something out before it's proven, put `@draft` above a function, or `@draft file` first in a file. What
+can't be proven there is checked as the program runs, which stops where it doesn't hold:
+
+```som
+@draft
+fn pick(xs: &List<i32>, i: usize) -> i32 = xs[i]
+
+fn main() -> i32 {
+    let xs: List<i32> = [1, 2, 3]
+    pick(&xs, 2)
+}
+```
+
+`pick(&xs, 3)` stops with "`xs[i]` is out of bounds". Take `@draft` away and what's left to prove is an error
+again, as `som check --strict` shows without changing anything. What a function promises with `@contract`, and what a shader runs, is proven in a draft too.
+
 ## 20. Typestate
 
 An enum value can be a type parameter, so a state can be part of a type. Each state has its own methods, and changing state consumes the old value, so a stale state can't be used.

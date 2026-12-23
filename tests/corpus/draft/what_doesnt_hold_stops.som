@@ -1,0 +1,52 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+/// In a `@draft`, what isn't proven stops the program where it doesn't hold.
+@require n > 0, "there has to be one"
+fn below(n: i32) -> i32 = n - 1
+
+@draft
+fn from_array(xs: [i32; 3], i: i32) -> i32 = xs[i]
+
+@draft
+fn from_list(xs: &List<i32>, i: usize) -> i32 = xs[i]
+
+@draft
+fn share(total: i32, among: i32) -> i32 = total / among
+
+@draft
+fn narrow(n: i64) -> u8 { let b: u8 = n; b }
+
+@draft
+fn unsigned(n: i32) -> u32 { let b: u32 = n; b }
+
+@draft
+fn signed(n: u32) -> i32 { let b: i32 = n; b }
+
+@draft
+fn less(n: i32) -> i32 = below(n)
+
+@test
+fn past_an_array() { from_array([1, 2, 3], 3) }
+
+@test
+fn before_an_array() { from_array([1, 2, 3], -1) }
+
+@test
+fn past_a_list() { let xs: List<i32> = [1, 2, 3]; from_list(&xs, 3) }
+
+@test
+fn by_zero() { share(1, 0) }
+
+@test
+fn too_big() { narrow(256) }
+
+@test
+fn below_zero() { unsigned(-1) }
+
+@test
+fn past_signed() { signed(4000000000) }
+
+@test
+fn not_what_it_requires() { less(0) }

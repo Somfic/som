@@ -166,7 +166,8 @@ impl FnBuilder<'_, '_> {
         let mut place = self.place(object);
         // Elements are reachable through one reference.
         let object_ty = self.expr_ty(object);
-        let held = self.checking_proofs().then(|| self.proven_length(object_ty, &place)).flatten();
+        let unproven = self.checks_unproven() && self.l.typed.unproven().indexes.contains(&index);
+        let held = (unproven || self.checking_proofs()).then(|| self.proven_length(object_ty, &place)).flatten();
         if let Ty::Ref { .. } = *self.l.mir.types.get(object_ty) {
             place = place.project(Projection::Deref);
         }
@@ -179,7 +180,12 @@ impl FnBuilder<'_, '_> {
         self.assign(Place::local(position), at, span.clone());
         if let Some(len) = held {
             let text = format!("{}[{}]", self.span(object).get_text(), span.get_text());
-            self.assert_index(written, index_ty, &len, position, text, span);
+            match unproven {
+                true => self.check_index(written, index_ty, &len, position, text, span),
+                false => self.assert_index(written, index_ty, &len, position, text, span),
+            }
+        } else {
+            assert!(!unproven, "checked: only an array or a slice is indexed by place");
         }
         place.project(Projection::Index(position))
     }

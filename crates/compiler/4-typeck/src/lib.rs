@@ -247,6 +247,40 @@ pub struct Typed {
     pub failures: failures::Failures,
 }
 
+/// What the prover couldn't show in a `@draft`: each is checked as the program runs, and stops it
+/// where it doesn't hold.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, Debug, som_base::units::Units)]
+pub struct Unproven {
+    /// The index of each `xs[i]` of an array or slice not known to be inside it.
+    pub indexes: HashSet<Id<Expr>>,
+    /// The divisor of each integer `/` and `%` not known not to be 0.
+    pub divisors: HashSet<Id<Expr>>,
+    /// Integers used as another integer type, not known to fit it.
+    pub conversions: HashSet<Id<Expr>>,
+    /// Calls → the conditions of the `@require`s not known to hold there.
+    pub requires: HashMap<Id<Expr>, Vec<Id<Expr>>>,
+}
+
+impl Unproven {
+    /// How many checks it takes.
+    pub fn count(&self) -> usize {
+        let requires: usize = self.requires.values().map(Vec::len).sum();
+        self.indexes.len() + self.divisors.len() + self.conversions.len() + requires
+    }
+
+    pub fn extend(&mut self, more: Unproven) {
+        self.indexes.extend(more.indexes);
+        self.divisors.extend(more.divisors);
+        self.conversions.extend(more.conversions);
+        for (call, conditions) in more.requires {
+            let all = self.requires.entry(call).or_default();
+            all.extend(conditions);
+            all.sort();
+            all.dedup();
+        }
+    }
+}
+
 /// Holds no inference variables, so it moves into `Typed` as is.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 pub(crate) struct Records {
@@ -304,6 +338,8 @@ pub(crate) struct Records {
     /// Plain `+`, `-` and `*` the prover showed never go past an end of their type: they're
     /// worked out without a check.
     pub(crate) fits: HashSet<Id<Expr>>,
+    /// What isn't proven in a `@draft`, which is checked as the program runs.
+    pub(crate) unproven: Unproven,
     /// Integers used where another integer type is expected → that type: `a` in
     /// `let b: u16 = a` of a `u8`. One that may not fit is for the prover to show does.
     pub(crate) int_conversions: HashMap<Id<Expr>, TypeId>,
@@ -584,6 +620,15 @@ impl Typed {
     /// Says `exprs` never go past an end of their type, as the prover showed.
     pub fn mark_fits(&mut self, exprs: impl IntoIterator<Item = Id<Expr>>) {
         self.records.fits.extend(exprs);
+    }
+
+    /// What isn't proven in a `@draft`: what lowering checks.
+    pub fn unproven(&self) -> &Unproven {
+        &self.records.unproven
+    }
+
+    pub fn mark_unproven(&mut self, unproven: Unproven) {
+        self.records.unproven.extend(unproven);
     }
 
     /// Every plain `+`, `-` and `*` shown never to go past an end of its type.

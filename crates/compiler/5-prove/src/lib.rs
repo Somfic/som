@@ -27,14 +27,14 @@ mod writes;
 
 use som_ast::{Ast, Expr, Func, Id, Stmt};
 use som_resolve::{DefId, DefKind, Names};
-use som_typeck::Typed;
+use som_typeck::{Typed, Unproven};
 use som_typeck::{Ty, TypeId};
 
 pub use error::ProveError;
 use facts::{Facts, Term, Value};
 use som_base::Span;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
@@ -49,6 +49,10 @@ pub struct Proven {
     pub needless_casts: Vec<Span>,
     /// The plain `+`, `-` and `*` that never go past an end of their type.
     pub fits: Vec<Id<Expr>>,
+    /// What isn't proven in a `@draft`, no error there.
+    pub unproven: Unproven,
+    /// How many `@draft`s have something in `unproven`.
+    pub drafts: usize,
     /// The conditions that are always true, or never.
     pub settled: Vec<conditions::Settled>,
     /// What else is found: an operation that always stops the program, a range with nothing
@@ -142,6 +146,8 @@ pub fn prove_all_knowing(
         settled: prover.settled(),
         found: prover.findings(),
         known: std::mem::take(&mut prover.known),
+        unproven: std::mem::take(&mut prover.unproven),
+        drafts: prover.drafts.len(),
         errors: prover.errors,
         needless_casts: needless,
         fits,
@@ -170,6 +176,7 @@ pub fn prove_instance(
 ) -> Vec<ProveError> {
     let mut prover = Prover::new(ast, names, typed, values.iter().copied().collect());
     prover.impl_block = names.impl_of(func);
+    prover.instance = true;
     if let Some(body) = ast.funcs[func].body {
         prover.proving = Some(func);
         prover.assume_requires(func);
@@ -287,6 +294,12 @@ struct Prover<'a> {
     typed: &'a Typed,
     facts: Facts<Place>,
     errors: Vec<ProveError>,
+    /// What isn't proven in a `@draft`: checked as the program runs.
+    unproven: Unproven,
+    /// The `@draft`s with something in `unproven`.
+    drafts: HashSet<Id<Func>>,
+    /// One instance is being proven, after it's lowered: too late for a check.
+    instance: bool,
     /// Each `as` conversion gone through → whether it converted nothing, every time it was.
     needless_casts: HashMap<Id<Expr>, bool>,
     /// Each plain `+`, `-` and `*` gone through → whether it fit its type, every time it was.
@@ -396,6 +409,9 @@ impl<'a> Prover<'a> {
             typed,
             facts: Facts::default(),
             errors: Vec::new(),
+            unproven: Unproven::default(),
+            drafts: HashSet::new(),
+            instance: false,
             needless_casts: HashMap::new(),
             fits: HashMap::new(),
             place_ints: Vec::new(),
@@ -435,6 +451,25 @@ impl<'a> Prover<'a> {
 }
 
 impl Prover<'_> {
+    /// Whether what isn't proven here is checked as the program runs: in a `@draft`. It takes the
+    /// standard library to say what failed.
+    fn drafting(&self) -> bool {
+        !self.instance
+            && !self.ast.strict
+            && self.proving.is_some_and(|func| self.ast.funcs[func].draft)
+            && self.names.lang_struct(som_lang::LangStruct::Failure).is_some()
+    }
+
+    /// Leaves what `add` adds to be checked as the program runs. Not while only trying a loop: what
+    /// isn't proven is found when it's gone through for real, as errors are.
+    fn leave_unproven(&mut self, add: impl FnOnce(&mut Unproven)) {
+        if self.trying > 0 || self.each_time {
+            return;
+        }
+        add(&mut self.unproven);
+        self.drafts.extend(self.proving);
+    }
+
     fn callee(&self, call: Id<Expr>) -> Option<Id<Func>> {
         match self.names.def(self.typed.callee(call, self.names)?).kind {
             DefKind::Func(func) => Some(func),

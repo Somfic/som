@@ -1,0 +1,43 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+@draft file
+
+/// Through traits, generics, `any`, closures and loops: each test stops, but for `ok`.
+@require n > 0
+fn need(n: i32) -> i32 = n
+trait Shape {
+    @require n > 0
+    pub fn scaled(&self, n: i32) -> i32
+}
+struct Sq { a: i32 }
+impl Shape for Sq { fn scaled(&self, n: i32) -> i32 = .a * n }
+fn through<S: Shape>(s: &S, n: i32) -> i32 = s.scaled(n)
+fn direct(s: &Sq, n: i32) -> i32 = s.scaled(n)
+fn boxed(s: &any Shape, n: i32) -> i32 = s.scaled(n)
+fn gen<T: Copy, N: usize>(xs: [T; N], i: usize) -> T = xs[i]
+fn par(n: i32) { let mut xs = [1, 2, 3]; @parallel for x in &mut xs { *x = *x / n } }
+fn both(i: usize) -> bool { let xs = [1, 2, 3]; i < 5 && xs[i] == 1 }
+fn early(i: usize) -> i32 { let mut s = 0; let xs = [1, 2, 3]; for k in 0..i { s += xs[k] } s }
+fn wide(n: u128) -> i64 { let b: i64 = n; b }
+fn neg(n: i128) -> u64 { let b: u64 = n; b }
+@test
+fn a1() { through(&Sq { a: 1 }, 0) }
+@test
+fn a2() { direct(&Sq { a: 1 }, 0) }
+@test
+fn a3() { let s: any Shape = Sq { a: 1 }; boxed(&s, 0) }
+@test
+fn a4() { gen([1, 2], 2) }
+@test
+fn a5() { par(0) }
+@test
+fn a6() { both(4) }
+@test
+fn a7() { early(4) }
+@test
+fn a8() { wide(9223372036854775808) }
+@test
+fn a9() { neg(-1) }
+@test
+fn ok() { assert(!both(7)); assert(early(3) == 6); assert(through(&Sq { a: 3 }, 2) == 6); assert(wide(9) == 9) }

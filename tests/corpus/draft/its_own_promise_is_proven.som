@@ -1,0 +1,8 @@
+// expect: error EnsuresUnmet
+
+/// What a `@draft` promises, others rely on: it's proven, not checked.
+@draft
+@contract result > 0
+fn positive(n: i32) -> i32 = n
+
+fn main() { positive(1) }

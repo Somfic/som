@@ -387,6 +387,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            draft,
             task,
         } = self.take_wheres();
         let start = self.current_span();
@@ -494,6 +495,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            draft,
             when: self.when.conditions.clone(),
             // As visible as the trait.
             ..signature(doc, som_ast::Visibility::Public, name)

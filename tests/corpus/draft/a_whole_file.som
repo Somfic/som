@@ -1,0 +1,16 @@
+// expect: exit 7
+@draft file
+
+/// `@draft file`, first in one, is said of every function in it.
+fn at(xs: &List<i32>, i: usize) -> i32 = xs[i]
+
+struct Half { of: i32 }
+
+impl Half {
+    fn by(&self, n: i32) -> i32 = .of / n
+}
+
+fn main() -> i32 {
+    let xs: List<i32> = [1, 2, 3]
+    at(&xs, 2) + Half { of: 8 }.by(2)
+}

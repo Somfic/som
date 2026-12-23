@@ -1069,3 +1069,24 @@ fn main() {
     assert!(!profiled.contains("//?"), "{profiled}");
     assert!(!wgsl(&[]).contains("asked.rough 0 1"));
 }
+
+#[test]
+fn a_draft_says_what_it_leaves_and_strict_proves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "@draft\nfn pick(xs: [i32; 3], i: usize) -> i32 {\n    let mut sum = 0\n    for k in 0..i { sum += xs[k] }\n    \
+                  sum / xs[i]\n}\n\nfn main() -> i32 = pick([1, 2, 3], 1)\n";
+    std::fs::write(dir.path().join("main.som"), source).unwrap();
+    let said = |args: &[&str]| {
+        let out = som(dir.path(), args);
+        let text = stdout(&out) + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), text)
+    };
+    let left = "3 checks left to run time in 1 `@draft` function";
+    let (ok, text) = said(&["check", "main.som"]);
+    assert!(ok && text.contains(left), "{text}");
+    let (ok, text) = said(&["build", "main.som"]);
+    assert!(ok && text.contains(left), "{text}");
+    // One error for each check counted.
+    let (ok, text) = said(&["check", "--strict", "main.som"]);
+    assert!(!ok && text.contains("due to 3 errors"), "{text}");
+}

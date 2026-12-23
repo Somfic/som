@@ -1,4 +1,4 @@
-use crate::{Expr, Id, Part, Stmt};
+use crate::{Ast, Expr, Id, Part, Stmt};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Child {
@@ -123,4 +123,17 @@ impl Stmt {
             }
         }
     }
+}
+
+/// Whether the condition `expr` of a `@require` or `@contract` can be worked out as the
+/// program runs: not one that says something of each of a collection's items, `each`.
+pub fn runs(ast: &Ast, expr: Id<Expr>) -> bool {
+    let mut all = !matches!(ast.exprs[expr], Expr::Each(_));
+    ast.exprs[expr].for_each_child(|child| {
+        all &= match child {
+            Child::Expr(e) => runs(ast, e),
+            Child::Stmt(_) => false,
+        }
+    });
+    all
 }

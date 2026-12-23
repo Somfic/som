@@ -41,10 +41,14 @@ impl FnBuilder<'_, '_> {
             {
                 call
             }
-            Expr::Binary { op, lhs, rhs } => {
-                let (lhs, rhs) = (self.number(*lhs), self.number(*rhs));
-                if matches!(op, BinOp::Divide | BinOp::Modulo) && self.checking_proofs() {
-                    self.assert_divisor(expr, &rhs);
+            Expr::Binary { op, lhs, rhs: rhs_expr } => {
+                let (lhs, rhs) = (self.number(*lhs), self.number(*rhs_expr));
+                if matches!(op, BinOp::Divide | BinOp::Modulo) {
+                    if self.checks_unproven() && self.l.typed.unproven().divisors.contains(rhs_expr) {
+                        self.check_divisor(expr, *rhs_expr, &rhs);
+                    } else if self.checking_proofs() {
+                        self.assert_divisor(expr, &rhs);
+                    }
                 }
                 if op.overflow() == Some(Overflow::Stop) {
                     self.fail_on_overflow(expr, *op, &lhs, &rhs, None);
@@ -244,14 +248,8 @@ impl FnBuilder<'_, '_> {
         if !matches!(self.l.mir.types.get(ty), Ty::Int(_)) {
             return;
         }
-        let (span, bool) = (self.span(expr), self.l.mir.types.bool);
-        let zero = self.constant(ConstKind::Int(0), ty);
-        let compared = Rvalue::Binary {
-            op: BinOp::NotEquals,
-            lhs: divisor.clone(),
-            rhs: zero,
-        };
-        let holds = self.temp_copy(bool, compared, span.clone());
+        let span = self.span(expr);
+        let holds = self.not_zero(divisor, ty, span.clone());
         let what = format!("the divisor of `{}` isn't 0", self.span(expr).get_text());
         self.assert_proven(holds, what, span);
     }

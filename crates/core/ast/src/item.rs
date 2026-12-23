@@ -211,6 +211,9 @@ pub struct Func {
     pub effects: Vec<Effect>,
     /// `@test`: run by `som test`, and otherwise reached from nothing.
     pub test: bool,
+    /// `@draft` above it, or `@draft file` first in its file: what isn't proven in it is checked as the program
+    /// runs.
+    pub draft: bool,
     /// `@if N >= 3 { pub prop z … }` around it, among an impl block's members: what has to
     /// hold, of the block's parameters, for a type to have it.
     pub when: Vec<Id<Expr>>,

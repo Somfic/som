@@ -16,7 +16,7 @@ pub use flow::{Flow, Settled};
 pub use item::*;
 pub use nodes::Nodes;
 pub use ty::*;
-pub use walk::Child;
+pub use walk::{Child, runs};
 
 pub use som_base::{Arena, Id, Source, Span, UnitId};
 
@@ -83,6 +83,11 @@ pub struct Ast {
     #[serde(skip)]
     #[units(keep)]
     pub check_proofs: bool,
+    /// Whether its `@draft`s are proven as anything else is, `som check --strict`: set by whoever
+    /// checks it.
+    #[serde(skip)]
+    #[units(keep)]
+    pub strict: bool,
     /// Whether a top-level `@if`'s condition holds on the system the program is built for,
     /// or `None` if it asks anything else: set by whoever loads the program. The branch it
     /// leaves out is never parsed.

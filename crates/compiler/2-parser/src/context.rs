@@ -59,6 +59,7 @@ pub(crate) struct PendingWheres {
     /// `@contract .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
     pub test: bool,
+    pub draft: bool,
     /// Where `@task` is, if the function is one.
     pub task: Option<Span>,
     /// `@Copy`, `@Eq`, above a struct or enum.
@@ -77,6 +78,7 @@ impl PendingWheres {
             && self.calls.is_empty()
             && self.always.is_empty()
             && !self.test
+            && !self.draft
             && self.task.is_none()
             && self.attributes.is_empty()
     }

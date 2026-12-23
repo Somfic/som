@@ -18,6 +18,7 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Contract)
             || self.at_builtin(Builtin::Unchanged)
             || self.at_builtin(Builtin::Test)
+            || self.at_builtin(Builtin::Draft)
             || self.at_task_function()
             || self.at_derive()
     }
@@ -87,6 +88,10 @@ impl Parser<'_> {
                 self.advance();
                 self.wheres.test = true;
                 Some(())
+            } else if self.at_builtin(Builtin::Draft) {
+                self.advance();
+                self.wheres.draft = true;
+                Some(())
             } else if self.at_task_function() {
                 self.wheres.task = Some(self.current_span());
                 self.advance();
@@ -112,6 +117,7 @@ impl Parser<'_> {
                 && self.wheres.effects.is_empty()
                 && self.wheres.ensures.is_empty()
                 && !self.wheres.test
+                && !self.wheres.draft
                 && self.wheres.task.is_none();
             if only_attributes {
                 return;
@@ -131,6 +137,7 @@ impl Parser<'_> {
                 && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
                 && !self.wheres.test
+                && !self.wheres.draft
                 && self.wheres.task.is_none();
             if only_facts {
                 let facts = std::mem::take(&mut self.wheres.ensures);
@@ -180,6 +187,8 @@ impl Parser<'_> {
                     code("@unchanged"),
                     ", ",
                     code("@task"),
+                    ", ",
+                    code("@draft"),
                     " and ",
                     code("@test"),
                     " are for a function"
@@ -423,6 +432,7 @@ impl Parser<'_> {
             calls: wheres.calls,
             effects: wheres.effects,
             test: wheres.test,
+            draft: wheres.draft,
             task: wheres.task,
         }
     }
@@ -436,5 +446,6 @@ pub(crate) struct Attrs {
     pub calls: Vec<som_ast::CallFact>,
     pub effects: Vec<som_ast::Effect>,
     pub test: bool,
+    pub draft: bool,
     pub task: Option<som_ast::Span>,
 }

@@ -282,6 +282,11 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] Captured variables as uniforms (`gpu::fragment((frag) => … g.pos …)`) would remove the uniforms structs altogether.
 - [ ] `i32` has no `min`/`max`/`clamp`.
 
+### Found making `@draft` (2026-12-23)
+
+- [ ] Dropping a long chain of `Rc`s, each holding the next, overflows the stack: 2,000,000 nodes crash, 1,000
+  are fine. Expected: dropped in a loop.
+
 ### Found making the docs site (2026-11-29)
 
 - [ ] **Web shaders may be invalid after `append to a string in place`.** Built with that change (then uncommitted), every web build's shader failed in Chrome: "Invalid ShaderModule", with an empty log, `example/life` too; built without it, the same programs ran. Check that WGSL text made by appending is whole.

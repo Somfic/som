@@ -18,7 +18,8 @@ impl FnBuilder<'_, '_> {
         }
         if let Some(to) = typed.int_conversion(expr) {
             let value = self.operand_unwrapped(expr);
-            return self.int_converted(expr, value, to);
+            let from = self.expr_ty(expr);
+            return self.int_converted(expr, value, from, to);
         }
         if let Some((method, type_args)) = typed.conversion(expr) {
             return self.convert(expr, method, type_args.to_vec());
@@ -91,7 +92,7 @@ impl FnBuilder<'_, '_> {
             }
             let value = self.read(place, to);
             return match self.typed.int_conversion(expr) {
-                Some(int) => self.int_converted(expr, value, int),
+                Some(int) => self.int_converted(expr, value, to, int),
                 None => value,
             };
         }
@@ -104,11 +105,22 @@ impl FnBuilder<'_, '_> {
         Operand::Copy(tag)
     }
 
-    /// Integer `value` of `expr` as the wider or narrower integer type `to` it's used as.
-    fn int_converted(&mut self, expr: Id<Expr>, value: Operand, to: som_typeck::TypeId) -> Operand {
+    /// Integer `value` of `expr`, a `from`, as the wider or narrower integer type `to` it's used as.
+    fn int_converted(
+        &mut self,
+        expr: Id<Expr>,
+        value: Operand,
+        from: TypeId,
+        to: som_typeck::TypeId,
+    ) -> Operand {
         let ty = self.ty(to);
-        let cast = Rvalue::Cast { operand: value, ty };
-        self.temp_read(ty, cast, self.span(expr))
+        let unproven = self.checks_unproven() && self.l.typed.unproven().conversions.contains(&expr);
+        let cast = Rvalue::Cast { operand: value.clone(), ty };
+        let converted = self.temp_read(ty, cast, self.span(expr));
+        if unproven {
+            self.check_conversion(expr, value, from, &converted, ty);
+        }
+        converted
     }
 
     pub(super) fn is_enum(&self, ty: TypeId) -> bool {
@@ -195,7 +207,8 @@ impl FnBuilder<'_, '_> {
         let typed = self.typed.clone();
         if let Some(to) = typed.int_conversion(expr) {
             let value = self.operand_unwrapped(expr);
-            return self.int_converted(expr, value, to);
+            let from = self.expr_ty(expr);
+            return self.int_converted(expr, value, from, to);
         }
         if let Some((method, type_args)) = typed.conversion(expr) {
             return self.convert(expr, method, type_args.to_vec());

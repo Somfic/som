@@ -96,6 +96,9 @@ pub enum ProveError {
         declared: Span,
         fix: Option<Fix>,
     },
+    /// In a `@draft` a shader runs: the GPU can't stop, so what's checked as the program runs
+    /// elsewhere has to be proven here.
+    UncheckedOnGpu { needs: String, span: Span },
     /// A `@require` the prover can't follow: one that calls a function, say.
     UnfollowedWhere { span: Span },
     /// A `@require` on a trait's method in an implementation: code calling it through the
@@ -117,6 +120,7 @@ impl ProveError {
             | ProveError::EnsuresUnmet { span, .. }
             | ProveError::MaybeZeroDivisor { span, .. }
             | ProveError::MaybeDoesNotFit { span, .. }
+            | ProveError::UncheckedOnGpu { span, .. }
             | ProveError::UnfollowedWhere { span }
             | ProveError::WhereOnImpl { span, .. } => span,
         }
@@ -124,6 +128,13 @@ impl ProveError {
 
     pub fn to_diagnostic(&self) -> Diagnostic {
         match self {
+            ProveError::UncheckedOnGpu { needs, span } => Diagnostic::error(msg![
+                "a shader runs this, and can't check it as ",
+                code("@draft"),
+                " would"
+            ])
+            .with_label(Label::primary(span.clone(), format!("it has to be known that {needs}")))
+            .with_hint("the GPU can't stop a program: in what a shader runs, check it with an `if`, or prove it as without `@draft`"),
             ProveError::MaybeOutOfBounds {
                 never,
                 index,

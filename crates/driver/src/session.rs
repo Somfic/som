@@ -105,6 +105,7 @@ impl Session {
             som_prove::prove_all(&ast, &resolved.names, &typed, false)
         });
         typeck.mark_fits(proven.fits);
+        typeck.mark_unproven(proven.unproven);
         Ok(Session {
             std_types: typeck.table().count(),
             ast,
@@ -163,6 +164,7 @@ impl Session {
         units.push(name.clone());
         let mut typeck = typeck.expect("kept");
         typeck.mark_fits(typed.all_fits());
+        typeck.mark_unproven(typed.unproven().clone());
         let mut all = self.lowered.clone();
         all.push(Arc::new(lowered));
         Ok(Session {

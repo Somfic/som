@@ -1,0 +1,9 @@
+// expect: error MaybeOutOfBounds
+
+/// A `@draft` is one function's: what's beside it is proven as ever.
+@draft
+fn loose(xs: &[i32], i: usize) -> i32 = xs[i]
+
+fn strict(xs: &[i32], i: usize) -> i32 = xs[i]
+
+fn main() { loose(&[1], 0); strict(&[1], 0) }

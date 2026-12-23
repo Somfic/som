@@ -457,7 +457,7 @@ impl FnBuilder<'_, '_> {
     /// `position` holds it as a `usize`, which a held length is compared against; a fixed one
     /// is compared in the index's own type, and not at all if that type can't reach it: an
     /// `i8` is always less than 300.
-    fn in_bounds(
+    pub(super) fn in_bounds(
         &mut self,
         index: Operand,
         index_ty: TypeId,

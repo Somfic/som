@@ -27,6 +27,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            draft,
             task,
         } = self.take_wheres();
         let visibility = std::mem::take(&mut self.visibility);
@@ -87,6 +88,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            draft,
             when: self.when.conditions.clone(),
             ..signature(doc, visibility, name)
         };

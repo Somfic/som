@@ -130,7 +130,7 @@ fn constant(kind: ConstKind, ty: TypeId) -> Operand {
     Operand::Const(Const { kind, ty })
 }
 
-impl FnBuilder<'_, '_> {
+impl<'a> FnBuilder<'_, 'a> {
     /// Whether the program is built with `--check-proofs`: not for the GPU, which can't stop.
     pub(super) fn checking_proofs(&self) -> bool {
         self.l.proofs && !self.l.gpu()
@@ -177,38 +177,10 @@ impl FnBuilder<'_, '_> {
             return;
         }
         let ast = self.l.ast;
-        let mut clauses: Vec<_> = ast.funcs[func].requires.iter().collect();
-        // A method implementing a trait's has its `@require`s too, written for any type
-        // implementing it: `Self` is this one, and the trait method's parameters are this one's.
-        if let Some(declared) = self.declared_in_trait(func)
-            && !ast.funcs[declared].requires.is_empty()
-            && let Some(&first) = self.l.names.params(func).first()
-            && let Some(own) = self.bindings.get(&first).copied()
-        {
-            let target = match *self.l.mir.types.get(self.locals[own].ty) {
-                Ty::Ref { to, .. } => to,
-                _ => self.locals[own].ty,
-            };
-            // The `Self` the trait method's own signature names.
-            let signature = self.l.typed.func(declared).params.first().copied();
-            let named = signature.map(|p| match *self.l.typed.ty(p) {
-                som_typeck::Ty::Ref { to, .. } => to,
-                _ => p,
-            });
-            if let Some(som_typeck::Ty::Param(trait_self)) = named.map(|t| self.l.typed.ty(t).clone()) {
-                self.subst.bind(trait_self, target);
-            }
-            let theirs = self.l.names.params(declared).to_vec();
-            let ours = self.l.names.params(func).to_vec();
-            for (theirs, ours) in theirs.into_iter().zip(ours) {
-                if let Some(&local) = self.bindings.get(&ours) {
-                    self.bindings.insert(theirs, local);
-                }
-            }
-            clauses.extend(ast.funcs[declared].requires.iter());
-        }
+        self.bind_trait_params(func);
+        let clauses = self.requires_of(func);
         for clause in clauses {
-            if !runs(ast, clause.condition) {
+            if !som_ast::runs(ast, clause.condition) {
                 continue;
             }
             let holds = self.condition(clause.condition);
@@ -219,6 +191,47 @@ impl FnBuilder<'_, '_> {
                 span.get_text()
             );
             self.assert_proven(holds, what, span);
+        }
+    }
+
+    /// `func`'s `@require`s: its own, and those of the trait's method it implements.
+    pub(super) fn requires_of(&self, func: som_ast::Id<som_ast::Func>) -> Vec<&'a som_ast::Where> {
+        let ast = self.l.ast;
+        let declared = self.declared_in_trait(func).into_iter().flat_map(|d| &ast.funcs[d].requires);
+        ast.funcs[func].requires.iter().chain(declared).collect()
+    }
+
+    /// For a method implementing a trait's, whose parameters are bound: what the trait's own
+    /// `@require`s, written for any type implementing it, are read with. `Self` is this one, and the
+    /// trait method's parameters are this one's.
+    pub(super) fn bind_trait_params(&mut self, func: som_ast::Id<som_ast::Func>) {
+        let ast = self.l.ast;
+        let Some(declared) = self.declared_in_trait(func).filter(|&d| !ast.funcs[d].requires.is_empty()) else {
+            return;
+        };
+        let Some(own) = (self.l.names.params(func).first()).and_then(|first| self.bindings.get(first).copied())
+        else {
+            return;
+        };
+        let target = match *self.l.mir.types.get(self.locals[own].ty) {
+            Ty::Ref { to, .. } => to,
+            _ => self.locals[own].ty,
+        };
+        // The `Self` the trait method's own signature names.
+        let signature = self.l.typed.func(declared).params.first().copied();
+        let named = signature.map(|p| match *self.l.typed.ty(p) {
+            som_typeck::Ty::Ref { to, .. } => to,
+            _ => p,
+        });
+        if let Some(som_typeck::Ty::Param(trait_self)) = named.map(|t| self.l.typed.ty(t).clone()) {
+            self.subst.bind(trait_self, target);
+        }
+        let theirs = self.l.names.params(declared).to_vec();
+        let ours = self.l.names.params(func).to_vec();
+        for (theirs, ours) in theirs.into_iter().zip(ours) {
+            if let Some(&local) = self.bindings.get(&ours) {
+                self.bindings.insert(theirs, local);
+            }
         }
     }
 
@@ -337,7 +350,7 @@ impl FnBuilder<'_, '_> {
                 continue;
             };
             // A quantifier has nothing to run.
-            if !runs(ast, body) {
+            if !som_ast::runs(ast, body) {
                 continue;
             }
             let id = self.l.instance(invariant, args.clone());
@@ -382,7 +395,7 @@ impl FnBuilder<'_, '_> {
         }
         self.bindings.insert(result, RETURN);
         for clause in &ast.funcs[func].ensures {
-            if !runs(ast, clause.condition) {
+            if !som_ast::runs(ast, clause.condition) {
                 continue;
             }
             let holds = self.condition(clause.condition);
@@ -491,21 +504,4 @@ impl FnBuilder<'_, '_> {
         self.assign(Place::local(value), built, span.clone());
         value
     }
-}
-
-/// Whether the condition `expr` of a `@require` or `@contract` can be worked out as the
-/// program runs: not one that says something of each of a collection's items, `each`.
-fn runs(ast: &som_ast::Ast, expr: som_ast::Id<som_ast::Expr>) -> bool {
-    let mut runs = !matches!(ast.exprs[expr], som_ast::Expr::Each(_));
-    ast.exprs[expr].for_each_child(|child| {
-        runs &= match child {
-            som_ast::Child::Expr(e) => runs_expr(ast, e),
-            som_ast::Child::Stmt(_) => false,
-        }
-    });
-    runs
-}
-
-fn runs_expr(ast: &som_ast::Ast, expr: som_ast::Id<som_ast::Expr>) -> bool {
-    runs(ast, expr)
 }

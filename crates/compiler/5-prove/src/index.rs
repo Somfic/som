@@ -22,7 +22,8 @@ impl Prover<'_> {
         reading: bool,
     ) {
         if let Some(func) = self.method(id) {
-            if !(self.unproven(id, func, 1, Some(object), &[index])).is_empty() {
+            let unmet = self.unproven(id, func, 1, Some(object), &[index]);
+            if !unmet.is_empty() && !self.checks_unmet(id, &unmet) {
                 self.out_of_bounds(id, object, index, reading);
             }
             return;
@@ -36,6 +37,10 @@ impl Prover<'_> {
             return;
         }
         if !self.inside_len(index, &len) {
+            if self.drafting() && !self.index_outside(object, index) {
+                self.leave_unproven(|u| u.indexes.extend([index]));
+                return;
+            }
             self.out_of_bounds(id, object, index, reading);
         }
     }
@@ -242,6 +247,10 @@ impl Prover<'_> {
             Some((value, needs)) => self.facts.refuted(&not_zero(value, needs)),
             None => false,
         };
+        if !never && self.drafting() {
+            self.leave_unproven(|u| u.divisors.extend([divisor]));
+            return;
+        }
         let text = self.ast.exprs.span(divisor).get_text().to_string();
         let simple = text
             .chars()
@@ -285,6 +294,11 @@ impl Prover<'_> {
         if min <= least && most <= max {
             return;
         }
+        let never = most < min || least > max;
+        if !never && self.drafting() {
+            self.leave_unproven(|u| u.conversions.extend([expr]));
+            return;
+        }
         let text = self.ast.exprs.span(expr).get_text().to_string();
         let ty = int.name().to_string();
         let simple = text.chars().all(|c| c.is_alphanumeric() || "_.".contains(c));
@@ -298,7 +312,7 @@ impl Prover<'_> {
             ty: ty.clone(),
             least,
             most,
-            never: most < min || least > max,
+            never,
             fix: Fix::replace(
                 msg!["convert it with ", code(format!("as {ty}")), ", which wraps"],
                 span.clone(),

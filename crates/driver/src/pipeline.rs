@@ -48,6 +48,8 @@ pub(crate) struct Passes<'a> {
     pub errors: Vec<Error>,
     pub warnings: Vec<Warning>,
     pub known: std::collections::HashMap<som_ast::Id<som_ast::Expr>, som_prove::knowledge::Knowledge>,
+    /// What the program's `@draft`s leave to be checked as it runs.
+    pub unproven: crate::LeftUnproven,
 }
 
 /// A program with its names resolved and its types checked.
@@ -70,6 +72,7 @@ impl<'a> Passes<'a> {
             errors: Vec::new(),
             warnings: Vec::new(),
             known: Default::default(),
+            unproven: Default::default(),
         }
     }
 
@@ -193,6 +196,7 @@ impl<'a> Passes<'a> {
             scopes,
             ..
         } = front;
+        ast.strict = self.options.strict;
         // Without the standard library precompiled, which of its `+`s fit is found now too.
         let precompiled_too = self.library.is_none();
         let proven = time("prove", || {
@@ -253,6 +257,11 @@ impl<'a> Passes<'a> {
         self.warnings
             .extend(settled.into_iter().map(Warning::SettledCondition));
         typed.mark_fits(proven.fits);
+        self.unproven = crate::LeftUnproven {
+            checks: proven.unproven.count(),
+            functions: proven.drafts,
+        };
+        typed.mark_unproven(proven.unproven);
         self.report(proven.errors.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
             return Ok(None);
@@ -272,6 +281,7 @@ impl<'a> Passes<'a> {
             }
         };
         mir.pointer_bytes = pointer_bytes;
+        self.report(unchecked_on_gpu(&mir))?;
         let borrows = time("borrowcheck", || borrow_errors(ast, names, typed, &mir));
         self.report(borrows.into_iter().map(Error::Borrow))?;
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
@@ -827,14 +837,14 @@ pub(crate) fn check_bodies(
 ) -> Result<som_lower::Saved, Vec<Error>> {
     let proven = som_prove::prove_all(ast, names, typed, false);
     typed.mark_fits(proven.fits);
+    typed.mark_unproven(proven.unproven);
     let proved: Vec<Error> = (proven.errors.into_iter()).map(Error::Prove).collect();
     if !proved.is_empty() {
         return Err(proved);
     }
     let (mut mir, own) = lower_rounds(ast, names, typed, pointer_bytes, saved, true)?;
-    let mut errors: Vec<Error> = (borrow_errors(ast, names, typed, &mir).into_iter())
-        .map(Error::Borrow)
-        .collect();
+    let mut errors = unchecked_on_gpu(&mir);
+    errors.extend(borrow_errors(ast, names, typed, &mir).into_iter().map(Error::Borrow));
     // What's worked out while compiling, `@assert(…)` among it.
     if errors.is_empty() {
         mir.pointer_bytes = pointer_bytes;
@@ -844,6 +854,18 @@ pub(crate) fn check_bodies(
         true => Ok(own.unwrap_or_default()),
         false => Err(errors),
     }
+}
+
+/// What a `@draft` leaves to be checked in what a shader runs, which can't: each once, however many
+/// shaders run it.
+fn unchecked_on_gpu(mir: &Mir) -> Vec<Error> {
+    let mut seen = HashSet::new();
+    (mir.unchecked_on_gpu.iter())
+        .filter(|(span, needs)| seen.insert((span.source.identifier().to_string(), span.start_offset, needs)))
+        .map(|(span, needs)| {
+            Error::Prove(som_prove::ProveError::UncheckedOnGpu { needs: needs.clone(), span: span.clone() })
+        })
+        .collect()
 }
 
 /// The files of the program's own code: not another package's, nor the standard library's.

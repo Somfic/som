@@ -190,6 +190,12 @@ impl Base {
         self.records.fits.extend(exprs);
     }
 
+    /// Says what isn't proven in the library's `@draft`s: kept for the programs that use it, which
+    /// lower its generic functions.
+    pub fn mark_unproven(&mut self, unproven: crate::Unproven) {
+        self.records.unproven.extend(unproven);
+    }
+
     /// Checks what's loaded after it from unit `unit` on: after units taken in.
     pub fn continue_at(&mut self, unit: som_ast::UnitId) {
         self.from.unit = unit;

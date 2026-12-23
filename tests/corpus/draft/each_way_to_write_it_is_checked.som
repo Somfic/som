@@ -1,0 +1,105 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+/// However an index, a divisor or a conversion is written, a `@draft` checks it: each test stops.
+@draft
+fn div_assign(n: i32, d: i32) -> i32 { let mut x = n; x /= d; x }
+@draft
+fn mod_assign(n: i32, d: i32) -> i32 { let mut x = n; x %= d; x }
+@draft
+fn add_at(i: usize) -> i32 { let mut xs = [1, 2, 3]; xs[i] += 1; xs[0] }
+@draft
+fn add_from(i: usize) -> i32 { let mut xs = [1, 2, 3]; xs[0] = xs[i]; xs[0] }
+@draft
+fn add_both(i: usize) -> i32 { let mut xs = [1, 2, 3]; xs[i] = xs[i] + 1; xs[0] }
+@draft
+fn borrowed(i: usize) -> i32 { let xs = [1, 2, 3]; let r = &xs[i]; *r }
+@draft
+fn borrowed_mut(i: usize) -> i32 { let mut xs = [1, 2, 3]; let r = &mut xs[i]; *r = 4; xs[0] }
+@draft
+fn nested(i: usize) -> i32 { let xs = [[1, 2], [3, 4]]; xs[0][i] }
+@draft
+fn text(i: usize) -> string { let xs = [1, 2, 3]; "{xs[i]}" }
+@draft
+fn in_closure(i: usize) -> i32 { let xs = [1, 2, 3]; let f = (k: usize) => xs[k]; f(i) }
+@draft
+fn arg(n: i32) -> usize { takes(n) }
+fn takes(n: usize) -> usize = n
+@draft
+fn optional(n: i32) -> u8? { let b: u8 = n; b }
+@draft
+fn failing(n: i32) -> u8!{ let b: u8 = n; b }
+@draft
+fn returned(n: i32) -> u8 { return n }
+@draft
+fn field(n: i32) -> u8 { let b = Byte { b: n }; b.b }
+struct Byte { b: u8 }
+@draft
+fn read_ref(n: &i32) -> u8 { let b: u8 = *n; b }
+@draft
+fn compared(n: &i32, m: u8) -> bool { m == *n }
+@draft
+fn index_i64(i: i64) -> i32 { let xs: List<i32> = [1, 2, 3]; xs[i] }
+@draft
+fn write_list(i: usize) { let mut xs: List<i32> = [1, 2, 3]; xs[i] = 4 }
+@draft
+fn push_list(i: usize) {
+    let a: List<i32> = [1]
+    let mut xs: List<List<i32>> = List::default()
+    xs.push(a)
+    xs[i].push(4)
+}
+struct Part { n: i32 }
+impl Part {
+    @require .n > 0
+    prop half: i32 = .n / 2
+}
+@draft
+fn prop_needs(n: i32) -> i32 { let p = Part { n: n }; p.half }
+@draft
+fn moved(n: i32) -> string { let s = "a" + "b"; keep(s, n) }
+@require n > 0
+fn keep(s: string, n: i32) -> string = s
+@test
+fn t1() { div_assign(1, 0) }
+@test
+fn t2() { mod_assign(1, 0) }
+@test
+fn t3() { add_at(3) }
+@test
+fn t4() { add_from(3) }
+@test
+fn t5() { add_both(3) }
+@test
+fn t6() { borrowed(3) }
+@test
+fn t7() { borrowed_mut(3) }
+@test
+fn t8() { nested(2) }
+@test
+fn t9() { text(3) }
+@test
+fn t10() { in_closure(3) }
+@test
+fn t11() { arg(-1) }
+@test
+fn t12() { let x = optional(300) }
+@test
+fn t13() { let x = failing(300) else 0 }
+@test
+fn t14() { returned(300) }
+@test
+fn t15() { field(300) }
+@test
+fn t16() { let n = 300; read_ref(&n) }
+@test
+fn t18() { index_i64(-1) }
+@test
+fn t19() { write_list(3) }
+@test
+fn t20() { push_list(2) }
+@test
+fn t21() { prop_needs(0) }
+@test
+fn t22() { moved(0) }
