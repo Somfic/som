@@ -1,4 +1,4 @@
 # the commit each git package is fetched at: `som package update` fetches them anew
 github.com/som-language/image v0.1.0 29f92f0af8e2a0bba925f31f82423a64492d0494 image
-github.com/som-language/sdl v0.2.0 8a5a9ae966d21070dbcd9fb452b52160fc6c605f sdl
-github.com/som-language/wgpu v0.2.1 eb89a4745a0bac17ce5e2ce78261a984b1d939a1 wgpu
+github.com/som-language/sdl v0.3.0 dc63ba02b678ec0a72b9128b7bd6ea90166d9faf sdl
+github.com/som-language/wgpu v0.3.0 a0b709d9464ef18e8ca97d4d81a288428f9ec748 wgpu

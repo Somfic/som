@@ -1,1 +1,1 @@
-Package { name: "gpu_features", uses: [package("wgpu", "0.2.1")] }
+Package { name: "gpu_features", uses: [package("wgpu", "0.3")] }

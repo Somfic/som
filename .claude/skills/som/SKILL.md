@@ -56,7 +56,7 @@ Each point has its section in `docs/tour.md`.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
   closure is taken as `F: fn(i32) -> i32`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
-  `@package.som` names the packages a program uses, `package("wgpu", "0.2")`, and the C libraries that have to be
+  `@package.som` names the packages a program uses, `package("wgpu", "0.3")`, and the C libraries that have to be
   installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.
 - `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`
   across threads.

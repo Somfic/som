@@ -23,14 +23,11 @@ jobs:
   # made is kept as an artifact, to see which). A pull request is tested as it is: a fork's
   # can't be pushed to. A push with the job's own token starts no new run, so the commit
   # doesn't come back here.
-  test:
-    name: test
+  build:
+    name: build
     runs-on: ubuntu-latest
-    # The commit it pushed, for the release to be made from: none if nothing changed.
-    outputs:
-      sha: ${{ steps.commit.outputs.sha }}
     permissions:
-      contents: write
+      contents: read
     env:
       # What's laid out and fixed: not tests/corpus, whose programs are written as they are
       # on purpose.
@@ -51,22 +48,26 @@ jobs:
       - uses: ./.github/actions/cargo
         id: cargo
 
-      # The test binaries are built meanwhile, which reads nothing that's tidied.
+      # The test programs are built meanwhile, which reads nothing that's tidied.
       - name: Tidy, and build the tests
-        if: github.event_name == 'push'
         run: |
           cargo build -p som-cli
           som=./target/debug/som
-          cargo test --no-run > "$RUNNER_TEMP/build.log" 2>&1 &
+          cargo test --no-run --message-format=json-render-diagnostics \
+            > "$RUNNER_TEMP/built.json" 2> "$RUNNER_TEMP/build.log" &
           tests=$!
-          "$som" format $TIDY
+          dirs=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            "$som" format $TIDY
+            dirs=(std example/*/)
+          fi
           # The first lines of what checking said, as one annotation's text.
           why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
           # Each program on its own, std first. One that doesn't check here (a C library this
           # runner hasn't) is left as it is: a fix for an error could be a guess. One that
           # stops checking once fixed is a fix that's wrong: the run fails.
           broken=0
-          for dir in std example/*/; do
+          for dir in "${dirs[@]}"; do
             dir=${dir%/}
             [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
             if ! out=$("$som" check "$dir" 2>&1); then
@@ -82,36 +83,35 @@ jobs:
           done
           wait "$tests" || broken=1
           cat "$RUNNER_TEMP/build.log"
+          git diff -- $TIDY > tidy.diff
           exit $broken
 
-      # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
-      # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
-      - uses: actions/cache/restore@v6
+      # What tidying changed: for the tests to be of that, for the release to commit, and to see what
+      # broke a run that failed.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         with:
-          path: ${{ runner.temp }}/som-corpus-cache
-          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
-          restore-keys: corpus-${{ runner.os }}-
+          name: tidy-diff
+          path: tidy.diff
+          if-no-files-found: ignore
 
-      # The corpus is built with `--check-proofs`: an assertion for everything the prover
-      # relied on (each proven index, `@require` at a call, `@contract` at a return, `+ - *`
-      # that can't overflow, divisor that isn't 0). One that fires means the prover showed
-      # something false.
-      - run: cargo test
-        env:
-          SOM_CHECK_PROOFS: 1
-          SOM_CORPUS_CACHE: ${{ runner.temp }}/som-corpus-cache
+      # The test programs, and the som they run, for the machines that run them: at the same place there.
+      - name: Pack the tests
+        run: |
+          # A derive's own test program needs rustc's libraries to run. It has no tests.
+          jq -r 'select(.executable != null and .profile.test and .target.kind != ["proc-macro"])
+            | [(.manifest_path | rtrimstr("/Cargo.toml")), .target.name, .executable] | @tsv' \
+            "$RUNNER_TEMP/built.json" > tests.list
+          cut -f 3 tests.list | sed "s|^$PWD/||" \
+            | tar --use-compress-program zstdmt -cf tests.tar.zst -T - target/debug/som tests.list tidy.diff
+          ls -l tests.tar.zst
 
-      # Saved even when tests fail: an entry is what a program did, not whether it passed.
-      # Entries no run has used in two weeks go first.
-      - name: Prune the corpus cache
-        if: always()
-        run: find "$RUNNER_TEMP/som-corpus-cache" -type f -mtime +14 -delete 2>/dev/null || true
-
-      - uses: actions/cache/save@v6
-        if: always()
+      - uses: actions/upload-artifact@v4
         with:
-          path: ${{ runner.temp }}/som-corpus-cache
-          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: tests
+          path: tests.tar.zst
+          compression-level: 0
+          retention-days: 1
 
       # What was built, for the next run to build only what changed: from this commit, as
       # tidying changes nothing cargo builds (std and the examples are read by som when
@@ -137,34 +137,64 @@ jobs:
           path: target/debug/som
           retention-days: 1
 
-      # A failed run's tidying: what changed, if it's what broke it.
-      - name: Keep what tidying changed
-        if: failure() && github.event_name == 'push'
-        run: git diff -- $TIDY > "$RUNNER_TEMP/tidy.diff"
+  test:
+    name: test (${{ matrix.part }})
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [corpus, tools, rest]
+    steps:
+      - uses: actions/checkout@v7
 
-      - uses: actions/upload-artifact@v4
-        if: failure() && github.event_name == 'push'
+      - uses: mlugg/setup-zig@v2
         with:
-          name: tidy-diff
-          path: ${{ runner.temp }}/tidy.diff
-          if-no-files-found: ignore
+          version: 0.17.1
+          cache-key: ${{ matrix.part }}
+          cache-size-limit: 1024
 
-      - name: Commit
-        id: commit
-        if: github.event_name == 'push'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+
+      - name: Unpack the tests
         run: |
-          git add -A -- $TIDY
-          if git diff --cached --quiet; then
-            echo "Nothing to tidy."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "tidy: format, and apply suggested fixes"
-          # Someone may have pushed since: on top of theirs.
-          git pull --rebase origin "$GITHUB_REF_NAME"
-          git push origin "HEAD:$GITHUB_REF_NAME"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          tar --use-compress-program unzstd -xf tests.tar.zst
+          if [ -s tidy.diff ]; then git apply tidy.diff; fi
+
+      # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
+      # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
+      - uses: actions/cache/restore@v6
+        if: matrix.part == 'corpus'
+        with:
+          path: ${{ runner.temp }}/som-corpus-cache
+          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: corpus-${{ runner.os }}-
+
+      # The corpus is built with `--check-proofs`: an assertion for everything the prover
+      # relied on (each proven index, `@require` at a call, `@contract` at a return, `+ - *`
+      # that can't overflow, divisor that isn't 0). One that fires means the prover showed
+      # something false.
+      - name: Test
+        run: .github/run-tests.sh tests.list ${{ matrix.part }}
+        env:
+          SOM_CHECK_PROOFS: 1
+          SOM_CORPUS_CACHE: ${{ runner.temp }}/som-corpus-cache
+
+      # Saved even when tests fail: an entry is what a program did, not whether it passed.
+      # Entries no run has used in two weeks go first.
+      - name: Prune the corpus cache
+        if: always() && matrix.part == 'corpus'
+        run: find "$RUNNER_TEMP/som-corpus-cache" -type f -mtime +14 -delete 2>/dev/null || true
+
+      - uses: actions/cache/save@v6
+        if: always() && matrix.part == 'corpus'
+        with:
+          path: ${{ runner.temp }}/som-corpus-cache
+          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
   # What a pull request changes in what std lets others use, compared with the code of the
   # branch it's into, as a comment on it and in the job summary.
@@ -268,10 +298,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.test.outputs.sha || github.sha }}
           fetch-depth: 0 # the tags and the other branch have to be there
 
-      # The som `test` built and tested: the code is the same, tidying changes none of it.
+      - uses: actions/download-artifact@v4
+        with:
+          name: tidy-diff
+          path: ${{ runner.temp }}
+
+      - name: Commit what was tidied
+        run: |
+          if [ ! -s "$RUNNER_TEMP/tidy.diff" ]; then
+            echo "Nothing to tidy."
+            exit 0
+          fi
+          git apply --index "$RUNNER_TEMP/tidy.diff"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "tidy: format, and apply suggested fixes"
+          # Someone may have pushed since: on top of theirs.
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      # The som `build` built and `test` tested: the code is the same, tidying changes none of it.
       - uses: actions/download-artifact@v4
         with:
           name: som

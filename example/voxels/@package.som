@@ -1,1 +1,1 @@
-Package { name: "voxels", uses: [package("sdl", "0.2"), package("wgpu", "0.2.1")] }
+Package { name: "voxels", uses: [package("sdl", "0.3"), package("wgpu", "0.3")] }
