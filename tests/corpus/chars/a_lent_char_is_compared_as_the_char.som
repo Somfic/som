@@ -1,0 +1,11 @@
+// expect: exit 3
+
+fn main() -> i32 {
+    let c = 'b'
+    let lent = &c
+    let mut n = 0
+    if "abc".chars().all(k => k >= 'a' && 'z' >= k) { n += 1 }
+    if lent == 'b' && lent > 'a' { n += 1 }
+    if lent <= c { n += 1 }
+    n
+}

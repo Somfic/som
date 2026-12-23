@@ -617,7 +617,7 @@ impl Checker<'_> {
         });
     }
 
-    /// A reference to a number, `bool` or struct is read through, however many there are: so
+    /// A reference to a number, `bool`, `char` or struct is read through, however many there are: so
     /// `self * self` works for a `&i32`, `"arg: " + arg` for a `&string`, and `x % 2` for the
     /// `&&i32` a `where` on lent values gives.
     fn through_reference(&mut self, operand: Id<Expr>, ty: TypeId) -> TypeId {
@@ -627,10 +627,10 @@ impl Checker<'_> {
             to = self.u.shallow(inner);
             depth += 1;
         }
-        let readable = matches!(self.u.get(to), Ty::Int(_) | Ty::Float(_) | Ty::Bool)
+        let readable = matches!(self.u.get(to), Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char)
             || matches!(
                 self.u.var_kind(to),
-                Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+                Some(VarKind::Int | VarKind::Integer | VarKind::Float | VarKind::Character { .. })
             )
             || matches!(self.u.get(to), Ty::Struct(..));
         if depth == 0 || !readable {

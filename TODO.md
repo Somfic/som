@@ -1709,7 +1709,6 @@ False errors (safe, but rejected):
 
 ### Found giving the packages repositories of their own (2026-12-23)
 
-- [ ] `text.chars().all(c => c >= 'a')` is "cannot apply `>=` to `&char` and a character", though `c` is a `Copy` value of four bytes: comparing a reference to a `Copy` value with a value could look through it, as `*c` does.
 - [ ] A package and a C library in one `@package.som` can have the same `name`: `use demo` is then the library, and nothing says the package can't be used. It should be an error that says to rename the library.
 - [ ] **Two soms that fetch the same package at once break each other**: "could not open '….partial/.git/objects/pack/tmp_pack_…' for reading", then "module `sdl` not found". Seen checking four examples at a time just after a new `wgpu`. Each fetches into the same `<commit>.partial` in the cache (`crates/driver/src/package.rs`): a folder of its own for each, renamed into place by the first to finish, or a lock on it. Trying again works.
 - [ ] **som leaves an empty `a.o` in the folder it's run in** with `zig cc` (`som test .` in `dessert` and `wgpu`; `crates/driver/a.o` is one that got committed). `zig_header_flags` has the same with `null.o` and runs in the temporary folder for it. Expected: nothing is written outside `.build`. Deleted by hand.
