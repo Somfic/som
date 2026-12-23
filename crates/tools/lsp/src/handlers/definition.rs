@@ -118,7 +118,7 @@ pub(crate) fn declaration(a: &Analysis, cursor: &Cursor) -> Option<GotoDeclarati
         NodeRef::Expr(id) => {
             let def = match &a.ast.exprs[id] {
                 Expr::MethodCall { .. } | Expr::Field { .. } => a.typed.method(id),
-                _ => a.names.expr(id),
+                _ => a.typed.callee(id, &a.names),
             };
             def.and_then(|d| origin::of_def(a, d))
         }

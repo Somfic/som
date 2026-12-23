@@ -691,25 +691,6 @@ impl<'a> Resolver<'a> {
                 lhs,
                 rhs,
             } if self.cx.settled_condition => self.resolve_type_comparison(*lhs, *rhs),
-            // `kind != Arm`, where several enums have an `Arm`: the type of `kind` says whose.
-            Expr::Binary {
-                op: BinOp::Equals | BinOp::NotEquals,
-                lhs,
-                rhs,
-            } if [*lhs, *rhs].iter().any(|&operand| self.is_ambiguous_variant(operand)) => {
-                for operand in [*lhs, *rhs] {
-                    if self.is_ambiguous_variant(operand)
-                        && let Expr::Var(path) = &self.ast.exprs[operand]
-                    {
-                        let name = &*path.name().name;
-                        self.note_variant_import(name);
-                        let variants = self.variants_named(name);
-                        self.names.set_ambiguous_variants(operand, variants);
-                    } else {
-                        self.resolve_expr(operand);
-                    }
-                }
-            }
             // `usize::MAX`: an integer type's limit, which isn't defined anywhere.
             Expr::Var(path) if path.int_limit().is_some() => {}
             Expr::Var(path) => {
@@ -1090,6 +1071,12 @@ impl<'a> Resolver<'a> {
 
     fn bind_expr(&mut self, id: Id<Expr>, path: &Path, expect: Expect) {
         self.through_alias.set(None);
+        // `Arm`, where several enums have one: the type expected there says whose.
+        if let Some(variants) = self.ambiguous_variants(path, expect) {
+            self.note_variant_import(&path.name().name);
+            self.names.set_ambiguous_variants(id, variants);
+            return;
+        }
         let Some(def) = self.resolve_path(path, expect) else {
             return;
         };

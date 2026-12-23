@@ -587,7 +587,7 @@ impl Checker<'_> {
         // A distinct type's, of the type it's made like: each candidate with the distinct type
         // for that type in what it takes besides `self`, and what it gives, as `call_method`.
         let delegating = self.delegating.take();
-        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped_closure(a)).collect();
+        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped(a)).collect();
         let found: Vec<TypeId> = (args.iter().zip(&untyped))
             .map(|(&a, &untyped)| match untyped {
                 true => self.u.fresh(VarKind::Any),
@@ -664,7 +664,7 @@ impl Checker<'_> {
                         .collect();
                     let closures_fit =
                         (args.iter().zip(rest).zip(&found)).all(|((&arg, &param), &ty)| {
-                            self.closure_fits(arg, ty, param, func, &type_args)
+                            self.untyped_fits(arg, ty, param, func, &type_args)
                         });
                     let fits = closures_fit && self.args_fit(rest, &found, attempt.converting);
                     if fits && expected.is_none_or(|e| self.u.could_fit(e, sig.ret)) {
@@ -774,24 +774,30 @@ impl Checker<'_> {
         sig.ret
     }
 
-    /// Whether `expr` is a closure with a parameter whose type isn't written: `(i) => …`.
-    pub(super) fn untyped_closure(&self, expr: Id<Expr>) -> bool {
-        matches!(&self.ast.exprs[expr], Expr::Closure { params, .. } if params.iter().any(|p| p.ty.is_none()))
+    /// Whether what argument `expr` is, is its parameter's to say: a closure with a parameter whose
+    /// type isn't written, `(i) => …`, or a variant several enums have, `Arm`.
+    pub(super) fn untyped(&self, expr: Id<Expr>) -> bool {
+        self.names.ambiguous_variants(expr).is_some() || matches!(&self.ast.exprs[expr], Expr::Closure { params, .. } if params.iter().any(|p| p.ty.is_none()))
     }
 
-    /// Whether `closure`, of type `found`, could be given for `param` of candidate `func`
-    /// (instantiated with `type_args`): it takes as many parameters as `param`'s `fn(…)` type,
+    /// Whether `arg`, of type `found`, could be given for `param` of candidate `func`
+    /// (instantiated with `type_args`), as far as can be said before it's checked. A variant
+    /// several enums have: `param` is one of those, or not known. A closure: it takes as many parameters as `param`'s `fn(…)` type,
     /// or its type parameter's `fn(…)` bound, says, and those it writes the types of fit.
-    /// Anything else is left to checking it. Not a closure: it fits as far as this goes.
-    pub(super) fn closure_fits(
+    /// Anything else is left to checking it.
+    pub(super) fn untyped_fits(
         &mut self,
-        closure: Id<Expr>,
+        arg: Id<Expr>,
         found: TypeId,
         param: TypeId,
         func: Id<Func>,
         type_args: &[TypeId],
     ) -> bool {
-        let Expr::Closure { params, .. } = &self.ast.exprs[closure] else {
+        if self.names.ambiguous_variants(arg).is_some() {
+            return !matches!(self.u.shallow_ty(self.enum_in(param)), Ty::Struct(..))
+                || self.variant_of(arg, param).is_some();
+        }
+        let Expr::Closure { params, .. } = &self.ast.exprs[arg] else {
             return true;
         };
         let arity = params.len();
@@ -962,7 +968,7 @@ impl Checker<'_> {
             if self.u.var_kind(self.u.shallow(receiver_ty)) != Some(VarKind::Float) {
                 return;
             }
-            if self.untyped_closure(arg) || matches!(self.ast.exprs[arg], Expr::Out(_)) {
+            if self.untyped(arg) || matches!(self.ast.exprs[arg], Expr::Out(_)) {
                 continue;
             }
             let ty = self.infer(arg);

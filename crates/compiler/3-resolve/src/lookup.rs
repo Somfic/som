@@ -1,6 +1,6 @@
 //! Finding what a name or path refers to from where it's written.
 
-use som_ast::{Expr, Id, Ident, ModuleId, Path};
+use som_ast::{Ident, ModuleId, Path};
 use som_base::message::code;
 use som_base::{Fix, msg};
 
@@ -201,18 +201,22 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// A bare name, no local or item of that name, that more than one enum in scope has a
-    /// variant of: which is the type of what it's compared with to say.
-    pub(crate) fn is_ambiguous_variant(&self, operand: Id<Expr>) -> bool {
-        let Expr::Var(path) = &self.ast.exprs[operand] else {
-            return false;
-        };
+    /// The variants a bare `path` could be, no local or item of that name, if more than one enum
+    /// in scope has one: which is for the type expected there to say. `None` in an `@if`'s
+    /// condition, settled before there are types.
+    pub(crate) fn ambiguous_variants(&self, path: &Path, expect: Expect) -> Option<Vec<DefId>> {
         let [only] = &path.segments[..] else {
-            return false;
+            return None;
         };
-        path.variant.is_none()
-            && self.lookup(&only.name, Expect::Value).is_none()
-            && self.variants_named(&only.name).len() > 1
+        if path.variant.is_some()
+            || self.cx.settled_condition
+            || !matches!(expect, Expect::Value | Expect::Func)
+            || self.lookup(&only.name, expect).is_some()
+        {
+            return None;
+        }
+        let variants = self.variants_named(&only.name);
+        (variants.len() > 1).then_some(variants)
     }
 
     /// Every variant called `name` of the enums in scope.

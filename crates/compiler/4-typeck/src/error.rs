@@ -391,6 +391,8 @@ pub enum TypeError {
     AmbiguousVariant {
         name: String,
         options: Vec<String>,
+        /// What's expected there, if that's known: none of those.
+        expected: Option<Message>,
         span: Span,
     },
     /// `form` is how it's written.

@@ -159,6 +159,7 @@ impl Checker<'_> {
         arms: &[Arm],
         discarded: bool,
     ) -> TypeId {
+        let wanted = self.expected_of_each_way().filter(|_| !discarded);
         let found = self.infer(scrutinee);
         // A collection nothing else decides, as in `for x in [1, 2]`, is an array.
         if let Some(VarKind::Collection { element, len }) = self.u.var_kind(found) {
@@ -215,6 +216,7 @@ impl Checker<'_> {
             rows.push(ok.then_some(pat));
             none_matched |= matches!(self.ast.patterns[arm.pattern], Pattern::None);
 
+            self.hints.expected = wanted;
             let ty = self.infer(arm.body);
             // What an arm narrowed doesn't hold in the others, or after the `match`.
             self.narrowed.retain(|n| outer.contains(&n.id));

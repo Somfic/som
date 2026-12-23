@@ -1,0 +1,10 @@
+// expect: error AmbiguousVariant
+
+/// Neither of the enums with an `Arm` is the one expected.
+enum Limb { Arm, Leg }
+enum Region { Arm, Torso }
+enum Colour { Red, Green }
+
+fn paint(colour: Colour) -> i32 = match colour { Red => 0, Green => 1 }
+
+fn main() -> i32 = paint(Arm)

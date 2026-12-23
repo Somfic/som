@@ -13,10 +13,21 @@ impl Checker<'_> {
         let element = self.u.fresh(VarKind::Any);
         // `[3, Bob { x: 1 }]` where a `List<any Name>` is expected: each is made an `any`;
         // `[add]` where `[fn(i32) -> i32; 1]` is, the function's address.
-        if let Some(wanted) = (self.hints.expected_here.take()).and_then(|e| self.wanted_element(e)) {
+        // Not an integer, as in `expected_of_each_way`.
+        let expected = (self.hints.expected_here.take())
+            .and_then(|e| self.element_of(e))
+            .filter(|&ty| !matches!(self.u.shallow_ty(ty), Ty::Int(_)));
+        if let Some(wanted) = expected
+            && matches!(self.u.shallow_ty(wanted), Ty::Any(..) | Ty::Fn { .. })
+        {
             let _ = self.u.unify(element, wanted);
         }
-        let found: Vec<TypeId> = items.iter().map(|&item| self.infer(item)).collect();
+        let found: Vec<TypeId> = (items.iter())
+            .map(|&item| {
+                self.hints.expected = expected;
+                self.infer(item)
+            })
+            .collect();
         // `[1, none, 5]`: with an optional among them, they're all optionals, and the
         // plain values are wrapped, as in `x if c else none`.
         if let Some(&optional) = found
@@ -53,19 +64,17 @@ impl Checker<'_> {
         self.u.fresh(VarKind::Collection { element, len })
     }
 
-    /// The `any Trait` or `fn(…)` elements of `expected`, a `List`, array or slice of them (or
-    /// a reference to one): what each element is made.
-    fn wanted_element(&self, expected: TypeId) -> Option<TypeId> {
+    /// What `expected`, a `List`, array or slice (or a reference to one), holds.
+    pub(super) fn element_of(&self, expected: TypeId) -> Option<TypeId> {
         let mut ty = self.u.shallow_ty(expected).clone();
         if let Ty::Ref { to, .. } = ty {
             ty = self.u.shallow_ty(to).clone();
         }
-        let element = match ty {
-            Ty::Array { element, .. } | Ty::Slice(element) => element,
-            Ty::Struct(_, args) if args.len() == 1 => args[0],
-            _ => return None,
-        };
-        matches!(self.u.shallow_ty(element), Ty::Any(..) | Ty::Fn { .. }).then_some(element)
+        match ty {
+            Ty::Array { element, .. } | Ty::Slice(element) => Some(element),
+            Ty::Struct(_, args) if args.len() == 1 => Some(args[0]),
+            _ => None,
+        }
     }
 
     pub(super) fn infer_construct(

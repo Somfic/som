@@ -1,6 +1,6 @@
-// expect: error UnboundVariable
+// expect: error AmbiguousVariant
 
-/// `Red` alone could be either enum's: it has to say which.
+/// `Red` alone could be either enum's, and nothing expected of it says which.
 enum Colour { Red, Green }
 enum Signal { Red, Go }
 

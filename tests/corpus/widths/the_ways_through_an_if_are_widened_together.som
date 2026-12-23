@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// An `i64` is expected, and each way through the `if` or the `match` gives an `i32`, worked out or not: the value
+/// it gives is what's widened.
+fn times(a: i32, n: i32) -> i64 = match n {
+    0 => 0
+    1 => a
+    _ => if n > 100 a else a * n
+}
+
+fn main() -> i32 {
+    let x: i64 = if times(3, 4) == 12 times(3, 1) else 0
+    let n = 7
+    let y: i64 = if x == 3 n * 2 else n
+    if x + y == 17 && times(5, 101) == 5 0 else 1
+}

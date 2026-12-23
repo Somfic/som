@@ -309,7 +309,7 @@ println("{a == b}")       // true
 
 ## 8. Enums and match
 
-An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. A variant can be named without its enum, `Empty` for `Shape::Empty`, where no other enum in scope has one of that name.
+An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. A variant can be named without its enum, `Empty` for `Shape::Empty`. Where several enums in scope have one of that name, it's that of the enum expected there: of a `let` or parameter with a type, a field, a returned value, or the other side of a `==`. Where nothing says which, it's an error.
 
 ```som
 use som::io

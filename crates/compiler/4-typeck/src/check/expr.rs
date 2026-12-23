@@ -215,6 +215,7 @@ impl Checker<'_> {
                 self.range_of(int)
             }
             Expr::ArrayRepeat { value, count } => {
+                self.hints.expected = (self.hints.expected_here.take()).and_then(|e| self.element_of(e));
                 let element = self.infer(*value);
                 if !self.is_copy(element) {
                     self.errors.push(TypeError::NotCopyable {
@@ -359,7 +360,7 @@ impl Checker<'_> {
 
     fn infer_var(&mut self, id: Id<Expr>, in_place: bool) -> TypeId {
         let error = self.u.table.error;
-        let resolved = self.names.expr(id).or_else(|| self.pick_variant(id));
+        let resolved = (self.names.expr(id)).or_else(|| self.pick_variant(id, self.hints.expected_here));
         match resolved.map(|def| (def, &self.names.def(def).kind)) {
             // An `out` parameter is a pointer, but it's used as what it points to.
             Some((def, &DefKind::Param { func, index }))
@@ -454,7 +455,8 @@ impl Checker<'_> {
             self.forget(|key| key.within(&borrowed) && !key.same(&borrowed));
         }
         // `&[5, Bob { x: 1 }]` where a `&[any Name]` is expected: so are the literal's elements.
-        if matches!(self.ast.exprs[expr], Expr::Array(_)) {
+        // And `&Arm`'s variant is that of the enum lent.
+        if matches!(self.ast.exprs[expr], Expr::Array(_)) || self.names.ambiguous_variants(expr).is_some() {
             self.hints.expected = self.hints.expected_here.take();
         }
         let to = self.infer(expr);
@@ -544,16 +546,30 @@ impl Checker<'_> {
         unit
     }
 
+    /// What's expected of an `if` or a `match`, for each way through it. Not an integer: arithmetic
+    /// would be worked out as one, `a * 4` as an `i64`, and no longer fit the way that gives an `a`.
+    /// The whole is made that.
+    pub(super) fn expected_of_each_way(&mut self) -> Option<TypeId> {
+        (self.hints.expected_here.take()).filter(|&ty| !matches!(self.u.shallow_ty(ty), Ty::Int(_)))
+    }
+
     fn infer_conditional(
         &mut self,
         condition: Id<Expr>,
         then: Id<Expr>,
         otherwise: Id<Expr>,
     ) -> TypeId {
+        let wanted = self.expected_of_each_way();
         // Like an `if` statement's: an optional is narrowed in the branch it holds in.
         let facts = self.check_condition(condition);
-        let (then_ty, _) = self.narrowed_during(facts.when_true, |c| c.infer(then));
-        let (otherwise_ty, _) = self.narrowed_during(facts.when_false, |c| c.infer(otherwise));
+        let mut branch = |facts, expr| {
+            self.narrowed_during(facts, |c| {
+                c.hints.expected = wanted;
+                c.infer(expr)
+            })
+        };
+        let (then_ty, _) = branch(facts.when_true, then);
+        let (otherwise_ty, _) = branch(facts.when_false, otherwise);
         // A branch that never finishes (`return`) has no value: the other's is it.
         let (then_leaves, otherwise_leaves) = (self.expr_leaves(then), self.expr_leaves(otherwise));
         for (branch, leaves) in [(then, then_leaves), (otherwise, otherwise_leaves)] {
@@ -669,45 +685,57 @@ impl Checker<'_> {
 }
 
 impl Checker<'_> {
-    /// `Arm` of `kind != Arm`, where several enums have an `Arm`: the one of the enum of
-    /// what it's compared with, which is the type expected of it.
-    fn pick_variant(&mut self, id: Id<Expr>) -> Option<DefId> {
+    /// `Arm` of `let limb: Limb = Arm`, or `Circle(2)`, where several enums have one: that of the
+    /// enum `expected` of it, which for `kind != Arm` is what it's compared with.
+    pub(super) fn pick_variant(&mut self, id: Id<Expr>, expected: Option<TypeId>) -> Option<DefId> {
         let candidates = self.names.ambiguous_variants(id)?;
-        let mut ty = self.hints.expected_here.take();
-        while let Some(&(Ty::Ref { to, .. } | Ty::Optional(to))) = ty.map(|t| self.u.shallow_ty(t)) {
-            ty = Some(to);
+        if let Some(variant) = expected.and_then(|ty| self.variant_of(id, ty)) {
+            self.records.callees.insert(id, variant);
+            return Some(variant);
         }
-        let owner = ty.and_then(|t| match self.u.shallow_ty(t) {
-            Ty::Struct(def, _) => Some(*def),
-            _ => None,
+        let (Expr::Var(path) | Expr::Call { callee: path, .. }) = &self.ast.exprs[id] else {
+            unreachable!("only names and calls are bare variants")
+        };
+        let options = (candidates.iter())
+            .filter_map(|&variant| match self.names.def(variant).kind {
+                DefKind::Variant { strukt, index } => Some(self.variant_name(strukt, index)),
+                _ => None,
+            })
+            .collect();
+        let expected = (expected.map(|ty| self.enum_in(ty)))
+            .filter(|&ty| !matches!(self.u.shallow_ty(ty), Ty::Var(_) | Ty::Error))
+            .map(|ty| self.describe(ty));
+        self.errors.push(TypeError::AmbiguousVariant {
+            name: path.name().name.to_string(),
+            options,
+            expected,
+            span: path.span(),
         });
-        let picked = candidates.iter().copied().find(|&variant| {
+        None
+    }
+
+    /// The one of the variants bare `expr` could be that the enum in `ty` has.
+    pub(super) fn variant_of(&self, expr: Id<Expr>, ty: TypeId) -> Option<DefId> {
+        let Ty::Struct(owner, _) = *self.u.shallow_ty(self.enum_in(ty)) else {
+            return None;
+        };
+        (self.names.ambiguous_variants(expr)?.iter().copied()).find(|&variant| {
             matches!(self.names.def(variant).kind, DefKind::Variant { strukt, .. }
-                if Some(self.names.strukt(strukt)) == owner)
-        });
-        match picked {
-            Some(variant) => {
-                self.records.callees.insert(id, variant);
-                Some(variant)
-            }
-            None => {
-                let name = match &self.ast.exprs[id] {
-                    Expr::Var(path) => path.name().name.to_string(),
-                    _ => String::new(),
-                };
-                let options = candidates
-                    .iter()
-                    .filter_map(|&variant| match self.names.def(variant).kind {
-                        DefKind::Variant { strukt, index } => Some(self.variant_name(strukt, index)),
-                        _ => None,
-                    })
-                    .collect();
-                self.errors.push(TypeError::AmbiguousVariant {
-                    name,
-                    options,
-                    span: self.span(id),
-                });
-                None
+                if self.names.strukt(strukt) == owner)
+        })
+    }
+
+    /// What a variant is given as where `ty` is expected: `Limb` of a `&Limb?` or a `Limb!`.
+    pub(super) fn enum_in(&self, ty: TypeId) -> TypeId {
+        let mut ty = self.u.shallow(ty);
+        loop {
+            let inner = match *self.u.get(ty) {
+                Ty::Ref { to, .. } | Ty::Optional(to) => Some(to),
+                _ => self.outcome_inner(ty),
+            };
+            match inner {
+                Some(inner) => ty = self.u.shallow(inner),
+                None => return ty,
             }
         }
     }

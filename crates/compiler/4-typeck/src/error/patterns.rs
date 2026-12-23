@@ -1,6 +1,6 @@
 use som_base::diagnostics::closest_match;
 use som_base::message::{Message, code, field, struct_name};
-use som_base::{Diagnostic, Label, msg};
+use som_base::{Diagnostic, Fix, Label, msg};
 
 use super::{DiagnosticExt, TypeError};
 
@@ -164,6 +164,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::AmbiguousVariant {
             name,
             options,
+            expected,
             span,
         } => {
             let mut which = msg![];
@@ -173,12 +174,15 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 }
                 which = msg![which, code(option)];
             }
-            Diagnostic::error(msg!["cannot find variable ", code(name)])
-                .with_label(Label::primary(
-                    span.clone(),
-                    "what it is compared with is not an enum that has this variant",
-                ))
-                .with_hint(msg!["more than one enum has a variant ", code(name), ": ", which])
+            let label = match expected {
+                Some(ty) => msg!["a ", ty.clone(), " is expected here, which has none"],
+                None => msg!["nothing here says which"],
+            };
+            let fixes: &[String] = if expected.is_none() { options } else { &[] };
+            let d = Diagnostic::error(msg!["more than one enum has a variant ", code(name)])
+                .with_label(Label::primary(span.clone(), label))
+                .with_hint(msg!["write which: ", which]);
+            (fixes.iter()).fold(d, |d, option| d.with_fix(Fix::change_to(span.clone(), option.clone())))
         }
         TypeError::ConstructEnum {
             name,

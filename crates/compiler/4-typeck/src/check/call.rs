@@ -64,14 +64,15 @@ impl Checker<'_> {
     ) -> TypeId {
         let error = self.u.table.error;
         let expected = self.hints.expected_here.take();
-        if let Some(def) = self.names.expr(id)
+        let resolved = (self.names.expr(id)).or_else(|| self.pick_variant(id, expected));
+        if let Some(def) = resolved
             && self.names.overloads(def).len() > 1
         {
             let ty = self.overloaded_call(id, callee, def, owner_args, written, args, expected);
             self.casts_choose(args);
             return ty;
         }
-        match self.names.expr(id).map(|def| &self.names.def(def).kind) {
+        match resolved.map(|def| &self.names.def(def).kind) {
             Some(DefKind::Func(func)) => {
                 let func = *func;
                 let (mut sig, type_args) = self.instantiate(func);
@@ -117,7 +118,7 @@ impl Checker<'_> {
                 sig.ret
             }
             Some(DefKind::Variant { .. }) => {
-                let def = self.names.expr(id).expect("matched above");
+                let def = resolved.expect("matched above");
                 let (ty, s, index, fields) = self.variant_value(def);
                 self.fit_alias(id, ty);
                 let variant = &self.ast.structs[s].variants()[index];
@@ -148,7 +149,7 @@ impl Checker<'_> {
             }
             // `test(x)`, `test` a variable holding a function.
             Some(kind) if kind.is_variable() => {
-                let def = self.names.expr(id).expect("matched above");
+                let def = resolved.expect("matched above");
                 let ty = self.locals.get(&def).copied().unwrap_or(error);
                 self.call_value(id, ty, &callee.to_string(), args)
             }
@@ -250,9 +251,10 @@ impl Checker<'_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         // The arguments decide which, so they're worked out first, once; but a closure whose
-        // parameters aren't written says nothing until it's known what it's given, so it's
+        // parameters aren't written says nothing until it's known what it's given, nor does a
+        // variant several enums have until it's known which is wanted, so it's
         // checked once one is chosen, as that one wants.
-        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped_closure(a)).collect();
+        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped(a)).collect();
         let found: Vec<TypeId> = (args.iter().zip(&untyped))
             .map(|(&a, &untyped)| match untyped {
                 true => self.u.fresh(VarKind::Any),
@@ -324,7 +326,7 @@ impl Checker<'_> {
                     .collect();
                 let closures_fit =
                     (args.iter().zip(&sig.params).zip(&found)).all(|((&arg, &param), &ty)| {
-                        self.closure_fits(arg, ty, param, func, &type_args)
+                        self.untyped_fits(arg, ty, param, func, &type_args)
                     });
                 let fits = owner_fits
                     && closures_fit
@@ -720,8 +722,11 @@ impl Checker<'_> {
                 continue;
             }
             let from = declared.ty.map(|t| self.ast.types.span(t).clone());
-            // An untyped closure not checked while choosing: as the one chosen wants.
-            if self.untyped_closure(arg) && !self.records.closures.contains_key(&arg) {
+            // One not checked while choosing: as the one chosen wants.
+            if self.untyped(arg)
+                && !self.records.closures.contains_key(&arg)
+                && !self.records.callees.contains_key(&arg)
+            {
                 self.expect(arg, param, from);
                 continue;
             }

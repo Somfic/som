@@ -8,8 +8,8 @@ enum Colour { Red, Green }
 enum Size { Small, Large }
 
 fn size_of(c: Colour) -> Size = match c {
-    Red => Small,
-    Green => Large,
+    Red => Small
+    Green => Large
 }
 
 fn main() -> i32 {

@@ -1,0 +1,73 @@
+// expect: exit 0
+
+/// `Arm`, `Head` and `Held(…)` of several enums, written bare: the type expected there says whose, wherever one is.
+@Copy @Eq
+enum Limb { Arm, Leg, Head, Held(i32) }
+@Copy @Eq
+enum Region { Head, Torso, Arm, Held(f32) }
+
+struct Part { limb: Limb, region: Region }
+
+fn number(limb: Limb) -> i32 = match limb { Arm => 1, Leg => 2, Head => 3, Held(n) => n }
+
+fn place(region: Region) -> i32 = match region { Head => 10, Torso => 20, Arm => 30, Held(x) => x as i32 }
+
+fn region_of(limb: Limb) -> Region = match limb {
+    Arm => Arm
+    Head => Head
+    Held(n) => Held(n as f32)
+    Leg => Torso
+}
+
+fn find(n: i32) -> Region? {
+    if n == 0 { return Head }
+    if n == 1 Arm else none
+}
+
+fn read(n: i32) -> Limb!{
+    if n < 0 { fail "below" }
+    if n == 0 { return Arm }
+    Head
+}
+
+/// Two of a name: the argument that has a type written says which.
+fn count(of: Limb, n: i32) -> i32 = number(of) + n
+fn count(of: Region, n: bool) -> i32 = if n place(of) else 0
+
+struct Body { regions: List<Region> }
+
+impl Body {
+    fn has(&self, region: Region) -> bool {
+        for r in &.regions { if r == region { return true } }
+        false
+    }
+    fn at(&self, limb: Limb, scale: i32) -> i32 = number(limb) * scale
+    fn at(&self, region: Region, shown: bool) -> i32 = if shown place(region) else 0
+}
+
+fn lent(region: &Region) -> i32 = place(*region)
+
+fn main() -> i32 {
+    let limb: Limb = Arm
+    let held: Region = Held(4.0)
+    let part = Part { limb: Head, region: Arm }
+    if number(limb) != 1 || place(held) != 4 { return 1 }
+    if number(part.limb) != 3 || place(part.region) != 30 { return 2 }
+    if number(Head) + place(Head) + number(Held(5)) != 18 { return 3 }
+    if place(region_of(Held(6))) != 6 || region_of(Arm) != Arm { return 4 }
+    if (find(1) else Head) != Arm || (find(2) else Head) != Head { return 5 }
+    if (read(0) else Head) != Arm || (read(-1) else Head) != Head { return 6 }
+    let mut body = Body { regions: List::empty() }
+    body.regions.push(Head)
+    body.regions.push(Held(2.0))
+    if !body.has(Head) || !body.has(Held(2.0)) || body.has(Arm) { return 7 }
+    if count(Head, 1) != 4 || count(Head, true) != 10 { return 8 }
+    if body.at(Arm, 2) != 2 || body.at(Arm, true) != 30 { return 9 }
+    let mut now: Region = if limb == Arm Arm else Head
+    if now != Arm { return 10 }
+    now = Head
+    let both: [Limb; 2] = [Arm, Head]
+    if now != Head || number(both[1]) != 3 { return 11 }
+    if Held(7) != both[0] && lent(&Arm) == 30 { return 0 }
+    12
+}
