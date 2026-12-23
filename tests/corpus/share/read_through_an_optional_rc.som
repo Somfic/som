@@ -1,0 +1,25 @@
+// expect: exit 27
+
+/// An `Rc<Node>?` that holds one, inside an `if` that asks: its value's fields and methods are read through it as an `Rc`'s are.
+use som::mem
+
+struct Node { next: mem::Rc<Node>?, n: i32 }
+
+impl Node { fn twice(&self) -> i32 = .n * 2 }
+
+struct Held { node: mem::Rc<Node>? }
+
+fn main() -> i32 {
+    let first: mem::Rc<Node>? = mem::Rc::new(Node { next: none, n: 3 })
+    let head: mem::Rc<Node>? = mem::Rc::new(Node { next: first, n: 5 })
+    let mut sum = 0
+    if head {
+        sum += head.n + head.twice()
+        if head.next { sum += head.next.n }
+    }
+    let held = Held { node: head }
+    if held.node != none { sum += held.node.n }
+    let lent = &held
+    if lent.node { sum += lent.node.n - 1 }
+    sum
+}

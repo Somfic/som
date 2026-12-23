@@ -290,7 +290,7 @@ impl FnBuilder<'_, '_> {
             unreachable!("methods are functions")
         };
         let func = self.l.instance(get, vec![inner]);
-        let place = self.place_of(expr);
+        let place = self.place(expr);
         let borrowed = self.borrow_temp(place, false, rc_ty, span.clone());
         let lent_ty = self.l.mir.types.intern(Ty::Ref {
             mutable: false,

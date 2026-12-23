@@ -281,8 +281,10 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 
 ### Found making `@draft` (2026-12-23)
 
-- [ ] Dropping a long chain of `Rc`s, each holding the next, overflows the stack: 2,000,000 nodes crash, 1,000
-  are fine. Expected: dropped in a loop.
+- [ ] Dropping a long chain of `Rc`s, each holding the next, overflows the stack: 100,000 nodes are fine on the main
+  thread, 300,000 crash. Expected: dropped in a loop. `Rc::drop` (and `Arc`'s) could count how deep it is, per thread, and past
+  some 1,000 put the box and the function that drops it in a queue the outermost one empties. That's a thread-local in the C
+  runtime, the same in `8-comptime`, and a few instructions more each time a last `Rc` goes.
 
 ### Found making the docs site (2026-11-29)
 
