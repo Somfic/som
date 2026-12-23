@@ -47,7 +47,7 @@ pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
 pub use load::{LoadError, load};
 pub use package::{
-    BuildStep, Dependency, ExternCode, Locked, Package, Updated, build_packages, is_package_file, linked,
+    BuildStep, Dependency, ExternCode, Locked, Package, SystemLibrary, Updated, build_packages, is_package_file, linked,
     package, package_file, pinned, read_lock, system_libraries, update,
     version_of,
 };

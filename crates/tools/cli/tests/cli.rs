@@ -624,31 +624,51 @@ fn a_library_that_has_to_be_installed_is_said_by_the_package_that_uses_it() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../sound\"), system(\"an-other\")] }\n");
-    write("app/main.som", "use sound\n\nfn main() { sound::play() }\n");
-    write("sound/@package.som", "Package { name: \"sound\"\n    uses: [system(\"nowhere-som\")] }\n");
     let app = dir.path().join("app");
+    let sound = |uses: &str| write("sound/@package.som", &format!("Package {{ name: \"sound\"\n    uses: [{uses}] }}\n"));
     let fails = |with: &str| {
         let out = som(&app, &["check", "."]);
         let printed = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success() && printed.contains(with), "{printed}");
     };
+    write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../sound\"), system(\"other\")] }\n");
+    write("app/main.som", "use sound\n\nfn main() { sound::play() }\n");
 
-    // Only what the package itself says it needs, for a header as for a library.
-    let hint = "the package needs it installed: `brew install nowhere-som`";
-    write("sound/sound.som", "use extern \"nowhere\"\n\npub fn play() {}\n");
-    fails("cannot find header `nowhere.h`");
-    fails(hint);
-    write("sound/sound.som", "extern \"nowhere\" { fn hum() }\n\npub fn play() { hum() }\n");
-    fails("cannot find library `nowhere`");
-    fails(hint);
+    // One that isn't installed, by its header and then by itself.
+    sound("Dependency::System { name: \"nowhere\", header: \"no/where.h\", library: \"Nowhere\", brew: \"no-where\" }");
+    write("sound/sound.som", "use nowhere\n\npub fn play() {}\n");
+    fails("cannot find header `no/where.h`");
+    fails("it has to be installed: `brew install no-where`");
+    write("sound/sound.som", "extern \"Nowhere\" { fn hum() }\n\npub fn play() { hum() }\n");
+    fails("cannot find library `Nowhere`");
+    fails("it has to be installed: `brew install no-where`");
 
-    assert_eq!(stdout(&som(&app, &["package", "system"])), "an-other\nnowhere-som\n");
-    assert_eq!(stdout(&som(&app, &["package", "../sound"])), "name sound\nuses system library nowhere-som\n");
+    assert_eq!(stdout(&som(&app, &["package", "system"])), "no-where\nother\n");
+    assert_eq!(stdout(&som(&app, &["package", "../sound"])), "name sound\nuses system library nowhere\n");
 
-    // It's given to `brew install`: no option of it.
-    write("sound/@package.som", "Package { name: \"sound\"\n    uses: [system(\"--force\")] }\n");
-    fails("`--force` is no library's name");
+    // One the package doesn't say.
+    write("sound/sound.som", "use extern \"raylib\"\n\npub fn play() {}\n");
+    fails("the package doesn't say it uses the library `raylib`");
+    fails("add `system(\"raylib\")` to its `uses`");
+    write("sound/sound.som", "use extern \"SDL3\" from \"SDL3/SDL.h\"\n\npub fn play() {}\n");
+    fails("add `Dependency::System { name: \"SDL3\", header: \"SDL3/SDL.h\" }`");
+
+    // Nor one that's fetched.
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let fetched = format!("cache/git/example.invalid/me/hum/{commit}");
+    write(&format!("{fetched}/@package.som"), "Package { name: \"hum\" }\n");
+    write(&format!("{fetched}/hum.som"), "use extern \"nowhere\"\n\npub fn hum() {}\n");
+    write("hums/@package.som", &format!("Package {{ name: \"hums\"\n    uses: [git(\"example.invalid/me/hum\", \"{commit}\")] }}\n"));
+    write("hums/main.som", "use hum\n\nfn main() { hum::hum() }\n");
+    let out = run_with_cache(&dir, &dir.path().join("hums"), &["check", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("doesn't say it uses the library `nowhere`"), "{printed}");
+
+    // `use` names it, and `brew install` is given it: no option of that.
+    sound("system(\"no-where\")");
+    fails("`use` can't say `no-where`");
+    sound("Dependency::System { name: \"nowhere\", brew: \"--force\" }");
+    fails("Homebrew has nothing called `--force`");
 }
 
 /// A registry, in a git repository of its own, with `packages/<name>` as each of `files` says.

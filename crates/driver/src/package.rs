@@ -46,6 +46,27 @@ pub struct ExternCode {
     pub patches: Vec<PathBuf>,
 }
 
+/// A C library that has to be installed, with what `@package.som` leaves out filled in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemLibrary {
+    /// What `use` calls it.
+    pub name: String,
+    /// The header `use` imports: `SDL3/SDL.h`.
+    pub header: String,
+    /// What's linked: `SDL3`.
+    pub library: String,
+    /// What Homebrew calls it.
+    pub brew: String,
+}
+
+/// A C library a package's `use` names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct UsedLibrary {
+    pub name: String,
+    pub header: String,
+    pub library: String,
+}
+
 /// A program that builds a package's C libraries, run from `folder`: `make -C vendor/cui`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildStep {
@@ -64,8 +85,8 @@ pub enum Dependency {
     Git { url: String, at: String },
     /// A package of the registry, at the lowest version that does for `version`.
     Registry { name: String, version: String },
-    /// A C library that has to be installed, as Homebrew names it.
-    System(String),
+    /// A C library that has to be installed.
+    System(SystemLibrary),
     /// C code of a git repository, compiled with the package.
     Extern(ExternCode),
 }
@@ -147,7 +168,19 @@ fn read(text: &str) -> Option<Package> {
                 name: word()?,
                 version: word()?,
             }),
-            "system" => package.uses.push(Dependency::System(word()?)),
+            "system" => {
+                let (name, header, library, brew) = (word()?, word()?, word()?, word()?);
+                let or = |said: String, else_: &str| match said.is_empty() {
+                    true => else_.to_string(),
+                    false => said,
+                };
+                package.uses.push(Dependency::System(SystemLibrary {
+                    header: or(header, &format!("{name}.h")),
+                    library: or(library, &name),
+                    brew: or(brew, &name),
+                    name,
+                }));
+            }
             "git" => package.uses.push(Dependency::Git {
                 url: word()?,
                 at: word()?,
@@ -271,10 +304,10 @@ pub(crate) fn dependencies(
             // Not a package: its code is compiled with this one.
             Dependency::Extern(_) => continue,
             // Nor is this, and it's only missed by what imports it.
-            Dependency::System(name) => match bad_system_name(name) {
+            Dependency::System(library) => match misnamed(library) {
                 None => continue,
-                Some(message) => {
-                    find = vec![name.clone()];
+                Some((name, message)) => {
+                    find = vec![name];
                     Err(message)
                 }
             },
@@ -1397,8 +1430,8 @@ fn all_used(root: &Path, options: &Options) -> Result<Vec<Found>, Vec<Error>> {
     Ok(used)
 }
 
-/// The C libraries that have to be installed for the package in `root`: those it says, and those the
-/// packages it uses say, each once and in order.
+/// The C libraries that have to be installed for the package in `root`, as Homebrew calls them: those it says, and
+/// those the packages it uses say, each once and in order.
 pub fn system_libraries(
     root: &Path,
     toolchain: &crate::Toolchain,
@@ -1414,55 +1447,69 @@ pub fn system_libraries(
     let folders = folders.filter(|folder| !folder.as_os_str().is_empty());
     for folder in std::iter::once(root).chain(folders) {
         if let Some(file) = package_file(folder) {
-            names.extend(systems_of(&cached(&file, &options)?));
+            let package = cached(&file, &options)?;
+            names.extend(systems_of(&package).map(|system| system.brew.clone()));
         }
     }
     Ok(names.into_iter().collect())
 }
 
-fn systems_of(package: &Package) -> impl Iterator<Item = String> {
+fn systems_of(package: &Package) -> impl Iterator<Item = &SystemLibrary> {
     package.uses.iter().filter_map(|used| match used {
-        Dependency::System(name) => Some(name.clone()),
+        Dependency::System(library) => Some(library),
         _ => None,
     })
 }
 
-/// The C libraries that have to be installed for the package the file of `span` is in, as its
-/// `@package.som` says: for an error there that one isn't found. None for a system Homebrew isn't for.
-pub(crate) fn needed_at(span: &som_base::Span, toolchain: &crate::Toolchain) -> Vec<String> {
+/// What Homebrew calls `library`, if the package the file of `span` is in says it has to be installed: for
+/// an error there that it isn't found. `None` for a system Homebrew isn't for.
+pub(crate) fn installed_by(
+    library: Option<&str>,
+    span: &som_base::Span,
+    toolchain: &crate::Toolchain,
+) -> Option<String> {
     if !matches!(toolchain.target.os(), Os::MacOs | Os::Linux) {
-        return Vec::new();
+        return None;
     }
     let options = Options {
         toolchain: toolchain.clone(),
         ..Default::default()
     };
-    (Path::new(span.source.identifier()).ancestors().skip(1))
-        .find_map(|folder| match folder.as_os_str().is_empty() {
+    let file = (Path::new(span.source.identifier()).ancestors().skip(1)).find_map(|folder| {
+        match folder.as_os_str().is_empty() {
             true => package_file(Path::new(".")),
             false => package_file(folder),
-        })
-        .and_then(|file| cached(&file, &options).ok())
-        .map(|package| systems_of(&package).collect())
-        .unwrap_or_default()
+        }
+    })?;
+    let package = cached(&file, &options).ok()?;
+    systems_of(&package)
+        .find(|system| Some(system.library.as_str()) == library)
+        .map(|system| system.brew.clone())
 }
 
-/// How to get `needed`, for a header or library that isn't found.
-pub(crate) fn install_hint(needed: &[String]) -> som_base::Message {
+/// How to get what Homebrew calls `brew`, for a header or library that isn't found.
+pub(crate) fn install_hint(brew: &str) -> som_base::Message {
     msg![
-        "the package needs it installed: ",
-        m::command(format!("brew install {}", needed.join(" ")))
+        "it has to be installed: ",
+        m::command(format!("brew install {brew}"))
     ]
 }
 
-/// What's wrong with `name` as a library Homebrew has: it's given to `brew install`, so it's a name and
-/// no option, path or other command.
-fn bad_system_name(name: &str) -> Option<String> {
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    let good = name.starts_with(plain) && name.chars().all(|c| plain(c) || "@+._-".contains(c));
-    (!good).then(|| {
-        format!("`{name}` is no library's name: it's as Homebrew names it, `sdl3`, `wgpu-native`")
-    })
+/// What's wrong with what `library` is called, and which of its names is: `use` says `name`, and `brew` is given to
+/// `brew install`, so it's a name and no option, path or other command.
+fn misnamed(library: &SystemLibrary) -> Option<(String, String)> {
+    let SystemLibrary { name, brew, .. } = library;
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if !name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) || !name.chars().all(word) {
+        let message = format!(
+            "`use` can't say `{name}`: it's a name of letters, digits and `_`, and `brew` is what Homebrew calls it"
+        );
+        return Some((name.clone(), message));
+    }
+    // `system("SDL3")` says nothing of Homebrew: it has no capitals.
+    let plain = |c: char| c.is_ascii_alphanumeric();
+    let good = brew.starts_with(plain) && brew.chars().all(|c| plain(c) || "@+._-".contains(c));
+    (!good).then(|| (brew.clone(), format!("Homebrew has nothing called `{brew}`: it's as `wgpu-native`")))
 }
 
 /// The repositories and tags or branches the packages `names` are from: each one the
@@ -1537,32 +1584,39 @@ pub fn pinned(url: &str, at: &str, root: &Path) -> Option<(String, bool)> {
     Some((commit, fetched))
 }
 
-/// The C libraries the `@package.som` in `folder` says its package is built with, by the name `use`
-/// calls each, and the header it imports, if it says: for `use jolt`.
-pub(crate) fn externs(folder: &Path, options: &Options) -> Vec<(String, Option<String>)> {
-    let Some(file) = package_file(folder) else {
-        return Vec::new();
-    };
-    let Ok(package) = cached(&file, options) else {
-        return Vec::new();
-    };
-    let mut found: Vec<(String, Option<String>)> = Vec::new();
-    for used in &package.uses {
-        let Dependency::Extern(code) = used else {
-            continue;
-        };
-        let header = Some(code.header.clone()).filter(|h| !h.is_empty());
-        match found.iter_mut().find(|(name, _)| *name == code.name) {
-            // One library of several repositories: the header any of them says.
-            Some((_, said)) => {
-                if said.is_none() {
-                    *said = header;
-                }
+/// The C libraries the `@package.som` in `folder` says its package uses, built with it or installed, for `use
+/// jolt`. `None` if there's no `@package.som`, or it has errors.
+pub(crate) fn externs(folder: &Path, options: &Options) -> Option<Vec<UsedLibrary>> {
+    let package = cached(&package_file(folder)?, options).ok()?;
+    let mut found: Vec<UsedLibrary> = Vec::new();
+    // One library can be made of several repositories: its header is the one any of them says.
+    let said = |name: &str| {
+        package.uses.iter().find_map(|used| match used {
+            Dependency::Extern(code) if code.name == name && !code.header.is_empty() => {
+                Some(code.header.clone())
             }
-            None => found.push((code.name.clone(), header)),
+            _ => None,
+        })
+    };
+    for used in &package.uses {
+        let library = match used {
+            Dependency::Extern(code) => UsedLibrary {
+                name: code.name.clone(),
+                header: said(&code.name).unwrap_or_else(|| format!("{}.h", code.name)),
+                library: code.name.clone(),
+            },
+            Dependency::System(system) => UsedLibrary {
+                name: system.name.clone(),
+                header: system.header.clone(),
+                library: system.library.clone(),
+            },
+            _ => continue,
+        };
+        if !found.iter().any(|l| l.name == library.name) {
+            found.push(library);
         }
     }
-    found
+    Some(found)
 }
 
 /// What's wrong with what the `@package.som` at `file` says its package uses, as the editor shows it
@@ -1621,9 +1675,9 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
                     say(find, message);
                 }
             }
-            Dependency::System(name) => {
-                if let Some(message) = bad_system_name(name) {
-                    say(vec![name.clone()], message);
+            Dependency::System(library) => {
+                if let Some((name, message)) = misnamed(library) {
+                    say(vec![name], message);
                 }
             }
             Dependency::Extern(code) => {

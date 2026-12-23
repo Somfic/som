@@ -67,16 +67,29 @@ a unit's libraries):
 ### What has to be installed: `system`
 
 A C library that can't be compiled with the package, as `wgpu-native`, which is written in Rust, or isn't worth it, as
-SDL, is installed on the computer, and the package says so, named as Homebrew names it:
+SDL, is installed on the computer. The package says which, and its files say `use` of it, as of any other:
 
 ```som
-Package { name: "sdl", uses: [system("sdl3")] }
+Package {
+    name: "sdl"
+    uses: [Dependency::System { name: "sdl3", header: "SDL3/SDL.h", library: "SDL3" }]
+}
 ```
 
-- som finds it by itself, where the system has its libraries (`use extern "SDL3" from "SDL3/SDL.h"`), and doesn't
-  install it. Where it's missing, the error says how to: `brew install sdl3`.
+- **`name`:** what `use` calls it, `use sdl3`.
+- **`header`:** the header that imports, `<name>.h` if it says nothing.
+- **`library`:** what's linked, `SDL3` for `libSDL3`: `name` if it says nothing.
+- **`brew`:** what Homebrew calls it, `wgpu-native`: `name` if it says nothing.
+
+`system("raylib")` is short for one that's called the same everywhere.
+
+- som finds it where the system has its libraries, and doesn't install it. Where it's missing, the error says how to:
+  `brew install sdl3`.
 - **`som package system`** prints every one a program needs, its packages' too, a line each:
   `brew install $(som package system)`. The packages' CI and the registry install what it says.
+- **It has to be said:** in a package, `use extern "raylib"` is an error if `@package.som` doesn't have raylib, so
+  that list is whole. A program with no `@package.som` can use any. `extern "c"` and a JavaScript file
+  (`extern "sdl.js"`) are nothing to install.
 - It's a version's, as all of `@package.som` is: one that needs another library says so itself.
 
 ### What it's built with: `Dependency::Extern`
@@ -97,8 +110,7 @@ Package {
 
 A file of the package says `use stb`, as it does for another package, and the library's functions are in
 the namespace `stb::` (`use stb as s` renames it): the header is found in the package (`stb.h`, beside
-`image.som`, which includes the repository's own), and the library is what compiling made. `use extern
-"stb"` is for a C library nothing here fetches, one installed on the system.
+`image.som`, which includes the repository's own), and the library is what compiling made.
 
 - **`url`, `at`:** a repository, as `git` says it, at a tag, branch or commit; the folder in it
   if only that is wanted, `github.com/amerkoleci/joltc/src`. It's fetched like a `git` package:

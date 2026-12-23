@@ -228,7 +228,7 @@ impl HeaderImport<'_> {
             header: self.header.to_string(),
             span: self.span.clone(),
             searched,
-            needed: crate::package::needed_at(&self.span, self.toolchain),
+            brew: crate::package::installed_by(self.library, &self.span, self.toolchain),
         })?;
         let library_file = (self.library).and_then(|library| {
             libraries::find(library, written_in, self.root, self.toolchain).ok()

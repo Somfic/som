@@ -57,7 +57,7 @@ Each point has its section in `docs/tour.md`.
   closure is taken as `F: fn(i32) -> i32`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
   `@package.som` names the packages a program uses, `package("wgpu", "0.2")`, and the C libraries that have to be
-  installed, `system("sdl3")`. "Package" means som code; "library" means only C libraries.
+  installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.
 - `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`
   across threads.
 - `@parallel for x in &mut xs { *x = … }` (or `for x, i in`) runs on every core and is done when it ends; no
@@ -74,7 +74,7 @@ Each point has its section in `docs/tour.md`.
   A version is built beside the program when first drawn with, and one with all of the code is drawn until it's there;
   `material.build(&mut gpu, &[…])` makes them ahead. At most 64 a shader, so not on a number that changes each frame.
   `som run --profile` says which `if`s are worth it.
-- C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
+- C: `use extern "name"` reads the header into som (with a `@package.som`, `system("name")` there and `use name`), and `extern "c"` gives the C library as `c::`.
 
 ## Checking
 

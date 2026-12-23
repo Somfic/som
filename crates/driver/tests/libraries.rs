@@ -172,13 +172,13 @@ fn static_libraries_are_read_too() {
 }
 
 /// What a `.som` library folder `demo` holds: its file, `demo/demo.som`.
-/// The package `demo`, in `dir/demo`, which the program in `dir` uses.
+/// The package `demo`, in `dir/demo`, which the program in `dir` uses, as it may the library `demo`.
 fn som_package(dir: &Path, source: &str) {
     std::fs::create_dir_all(dir.join("demo")).unwrap();
     std::fs::write(dir.join("demo/demo.som"), source).unwrap();
     std::fs::write(
         dir.join("@package.som"),
-        "Package {\n    name: \"program\"\n    uses: [local(\"demo\")]\n}\n",
+        "Package {\n    name: \"program\"\n    uses: [local(\"demo\"), Dependency::System { name: \"demo_c\", library: \"demo\" }]\n}\n",
     )
     .unwrap();
 }

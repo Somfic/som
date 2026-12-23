@@ -790,7 +790,7 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
                     None => println!("uses {name} {version} (not locked yet)"),
                 }
             }
-            som_driver::Dependency::System(name) => println!("uses system library {name}"),
+            som_driver::Dependency::System(library) => println!("uses system library {}", library.name),
             som_driver::Dependency::Extern(code) => match som_driver::pinned(&code.url, &code.at, folder) {
                 Some((commit, fetched)) => println!(
                     "uses extern code {} at {} as {} ({}{})",

@@ -27,8 +27,8 @@ pub enum LibraryError {
         /// Its own folder, `.build/extern/<library>`, is there but not built: `Some(command)`,
         /// what builds it.
         build: Option<String>,
-        /// The libraries the package says have to be installed.
-        needed: Vec<String>,
+        /// What Homebrew calls the library, if the package says it has to be installed.
+        brew: Option<String>,
     },
     UnreadableLibrary {
         path: PathBuf,
@@ -261,7 +261,7 @@ impl LibraryError {
                 searched,
                 suggestion,
                 build,
-                needed,
+                brew,
             } => {
                 let mut looked = msg!["looked for "];
                 for (i, file) in files.iter().enumerate() {
@@ -282,13 +282,13 @@ impl LibraryError {
                 let d = Diagnostic::error(msg!["cannot find library ", m::path(library)])
                     .with_label(Label::primary(span.clone(), "not found"));
                 match (build, suggestion) {
+                    _ if let Some(brew) = brew => d
+                        .with_hint(looked)
+                        .with_hint(crate::package::install_hint(brew)),
                     (Some(command), _) => d
                         .with_hint(looked)
                         .with_hint(msg!["it isn't built yet: ", m::code(command)]),
                     (None, Some(close)) => d.with_hint(msg!["did you mean ", m::path(close), "?"]),
-                    (None, None) if !needed.is_empty() => d
-                        .with_hint(looked)
-                        .with_hint(crate::package::install_hint(needed)),
                     (None, None) => d
                         .with_hint(looked)
                         .with_hint("install it, or put it next to your program"),
@@ -402,7 +402,7 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
                     searched,
                     suggestion,
                     build,
-                    needed: crate::package::needed_at(span, toolchain),
+                    brew: crate::package::installed_by(Some(library), span, toolchain),
                 });
                 continue;
             }
@@ -528,7 +528,7 @@ impl Symbols {
 }
 
 /// `"libs/libfoo.dylib"`, used as written, relative to the program.
-fn is_path(library: &str) -> bool {
+pub(crate) fn is_path(library: &str) -> bool {
     library.contains('/')
         || (toolchain::LIBRARY_EXTENSIONS.iter()).any(|ext| library.ends_with(&format!(".{ext}")))
 }

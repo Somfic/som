@@ -27,8 +27,15 @@ pub enum LoadError {
         header: String,
         span: Span,
         searched: Vec<PathBuf>,
-        /// The libraries the package says have to be installed.
-        needed: Vec<String>,
+        /// What Homebrew calls the library, if the package says it has to be installed.
+        brew: Option<String>,
+    },
+    /// `use extern "raylib"` in a package whose `@package.som` doesn't say it uses raylib.
+    UndeclaredLibrary {
+        library: String,
+        /// The header it's imported from, if one is.
+        header: Option<String>,
+        span: Span,
     },
     /// The header exists, but clang couldn't read it.
     HeaderFailed {
@@ -278,7 +285,7 @@ impl LoadError {
                 header,
                 span,
                 searched,
-                needed,
+                brew,
             } => {
                 let mut looked = msg!["looked in "];
                 for (i, dir) in searched.iter().enumerate() {
@@ -288,10 +295,39 @@ impl LoadError {
                 let d = Diagnostic::error(msg!["cannot find header ", m::path(header)])
                     .with_label(Label::primary(span.clone(), "not found"))
                     .with_hint(looked);
-                match needed.is_empty() {
-                    true => d,
-                    false => d.with_hint(crate::package::install_hint(needed)),
+                match brew {
+                    Some(brew) => d.with_hint(crate::package::install_hint(brew)),
+                    None => d,
                 }
+            }
+            LoadError::UndeclaredLibrary {
+                library,
+                header,
+                span,
+            } => {
+                let usual = format!("{library}.h");
+                let entry = match header {
+                    Some(header) if *header != usual => {
+                        format!("Dependency::System {{ name: \"{library}\", header: \"{header}\" }}")
+                    }
+                    _ => format!("system(\"{library}\")"),
+                };
+                Diagnostic::error(msg![
+                    "the package doesn't say it uses the library ",
+                    m::path(library)
+                ])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg!["not in its ", m::code(som_lang::PACKAGE_FILE)],
+                ))
+                .with_hint(msg![
+                    "add ",
+                    m::code(entry),
+                    " to its ",
+                    m::code("uses"),
+                    ", and then it's ",
+                    m::code(format!("use {library}"))
+                ])
             }
             LoadError::HeaderFailed {
                 header,
@@ -640,9 +676,8 @@ struct Loader {
     /// Where each unit says its libraries are (`use wgpu from "…";`, at its root), by the
     /// unit: empty for the program.
     declared: HashMap<String, HashMap<String, PathBuf>>,
-    /// The C libraries each unit is built with, `use jolt`, by the name it calls them: and the
-    /// header each imports, if it says.
-    externs: HashMap<String, Vec<(String, Option<String>)>>,
+    /// The C libraries the `@package.som` of each unit that has one says it uses, `use jolt`.
+    externs: HashMap<String, Vec<crate::package::UsedLibrary>>,
     /// The modules that are the root of their unit: where libraries are declared.
     roots: HashSet<som_ast::ModuleId>,
     toolchain: Toolchain,
@@ -798,8 +833,7 @@ impl Loader {
 
     /// The packages `folder`'s `@package.som` says `unit` uses, declared for it.
     fn declare_dependencies(&mut self, unit: &str, folder: &Path) {
-        let externs = crate::package::externs(folder, &self.package_options());
-        if !externs.is_empty() {
+        if let Some(externs) = crate::package::externs(folder, &self.package_options()) {
             self.externs.insert(unit.to_string(), externs);
         }
         match crate::package::dependencies(folder, &self.root, &self.package_options()) {
@@ -855,32 +889,46 @@ impl Loader {
         }
     }
 
-    /// `use jolt`, of a C library the module's unit is built with, is `use extern "jolt" from "jolt.h"`:
-    /// the header its `@package.som` says, or `jolt.h`.
+    /// `use sdl3`, of a C library the `@package.som` of the module's unit says it uses, is `use extern "SDL3" from
+    /// "SDL3/SDL.h" as sdl3`, with what it says of it. An installed library it doesn't say is an error.
     fn extern_uses(&mut self, module: som_ast::ModuleId) {
         let unit = self.ast.modules[module].unit.to_string();
         let Some(externs) = self.externs.get(&unit) else {
             return;
         };
         for item in &mut self.ast.modules[module].items {
+            if let Item::Extern(block) = item
+                && let (Some(library), Some(span)) = (&block.library, &block.library_span)
+                && library != crate::headers::LIBC
+                && library != som_lang::GPU_BUILTINS_LIBRARY
+                && !som_lang::is_js_module(library)
+                && !crate::libraries::is_path(library)
+                && !externs.iter().any(|used| used.library == *library)
+            {
+                self.errors.push(LoadError::UndeclaredLibrary {
+                    library: library.clone(),
+                    header: block.header.as_ref().map(|(header, _)| header.clone()),
+                    span: span.clone(),
+                });
+            }
             let Item::Use(used) = item else {
                 continue;
             };
             let [first] = &used.path.segments[..] else {
                 continue;
             };
-            let Some((_, header)) = externs.iter().find(|(name, _)| **name == *first.name) else {
+            let Some(library) = externs.iter().find(|library| *library.name == *first.name) else {
                 continue;
             };
-            let (span, name) = (first.span.clone(), first.name.to_string());
-            let (public, alias) = (used.public, used.alias.clone());
-            // `extern "stb";` is short for `extern "stb" from "stb.h";`.
-            let header = header.clone().unwrap_or_else(|| format!("{name}.h"));
+            let span = first.span.clone();
+            // The module is named as the library is, and the program names it as `@package.som` does.
+            let renamed = (library.name != library.library).then(|| first.clone());
+            let (public, alias) = (used.public, used.alias.clone().or(renamed));
             *item = Item::Extern(som_ast::Extern {
                 span: span.clone(),
-                library: Some(name),
+                library: Some(library.library.clone()),
                 library_span: Some(span.clone()),
-                header: Some((header, span)),
+                header: Some((library.header.clone(), span)),
                 use_module: true,
                 public,
                 alias,
