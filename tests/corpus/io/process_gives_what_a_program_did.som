@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// `run` gives what the program wrote and exited with, each argument as it is: nothing in one is a shell's.
+use som::io
+
+fn main() -> !{
+    let said = io::Process::run("printf", ["%s|%s|%s", "it's $HOME", "a  b; exit 3", ""])?
+    if !said.ok || said.text != "it's $HOME|a  b; exit 3|" { fail "printf wrote {said.text}, {said.status}" }
+    let failed = io::Process::run("sh", ["-c", "echo out; exit 3"])?
+    if failed.ok || failed.status != 3 || failed.text != "out\n" { fail "sh gave {failed.status}: {failed.text}" }
+    let stopped = io::Process::run("sh", ["-c", "kill -9 $$"])?
+    if stopped.status != 137 { fail "stopped with {stopped.status}" }
+    // More than a pipe holds.
+    let long = io::Process::run("sh", ["-c", "head -c 200000 /dev/zero | tr '\\0' x"])?
+    if long.text.len != 200000 { fail "read {long.text.len} bytes" }
+    let why = missing()
+    if why != "som-has-no-such-program: no such file" { fail "failed with {why}" }
+}
+
+fn missing() -> string {
+    let _ = io::Process::run("som-has-no-such-program") else e => return "{e}"
+    "it ran"
+}

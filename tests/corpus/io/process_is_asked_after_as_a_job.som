@@ -1,0 +1,30 @@
+// expect: exit 0
+
+/// `poll` never waits, and gives what the program did once; `wait` does; one that's dropped is stopped. `run` waits, so a `@task` of it is a job.
+use som::io
+
+fn main() -> !{
+    let mut slow = io::Process::start("sh", ["-c", "echo a; sleep 0.2; echo b"])?
+    let mut asked = 0
+    let mut wrote = ""
+    loop {
+        let done = slow.poll() else {
+            asked += 1
+            io::Process::run("sleep", ["0.01"])?
+            continue
+        }
+        wrote = done.text
+        break
+    }
+    if wrote != "a\nb\n" || asked < 3 { fail "it wrote {wrote}, asked {asked} times" }
+    if slow.poll() { fail "it gave it twice" }
+
+    let waited = io::Process::start("echo", ["c"])?
+    if waited.wait().text != "c\n" { fail "echo wrote something else" }
+
+    let job = @task io::Process::run("echo", ["d"])
+    if job.wait()?.text != "d\n" { fail "the job's echo wrote something else" }
+
+    // Else this takes a minute.
+    let _unwanted = io::Process::start("sleep", ["60"])?
+}

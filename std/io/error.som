@@ -21,8 +21,10 @@ pub enum IoErrorKind {
 
 impl IoError {
     /// The failure the system just reported, for `path`.
-    mod fn last(path: string) -> IoError {
-        let code = errno()
+    mod fn last(path: string) -> IoError = IoError::of(errno(), path)
+
+    /// The failure `code`, an `errno`, is for `path`.
+    mod fn of(code: i32, path: string) -> IoError {
         let kind = if code == c::ENOENT {
             NotFound
         } else if code == c::EACCES {
@@ -58,7 +60,7 @@ impl Display for IoError {
 }
 
 /// C's `errno`: why the last call into the C library failed.
-fn errno() -> i32 {
+mod fn errno() -> i32 {
     @if WINDOWS {
         return (c::_errno() as *i32).take(0)
     } else {

@@ -1,0 +1,158 @@
+use som::c
+use som::mem
+
+/// Another program, running beside this one: `git`, a compiler. It's asked after as a `Job` is, with
+/// `poll` or `wait`.
+///
+/// Dropping it says it isn't wanted any more: it's stopped, if it's still going.
+///
+/// ```
+/// let log = io::Process::run("git", ["log", "-1", "--format=%s"])?
+/// if log.ok { println(log.text.trim()) }
+/// ```
+pub struct Process {
+    pid: i32
+    /// Where what it writes is read from.
+    out: i32
+    written: List<u8>
+    taken: bool
+}
+
+/// What a program did, once it's done.
+pub struct Output {
+    /// What it exited with, 0 if all went well: 128 and the signal's number if one stopped it.
+    pub status: i32
+    /// What it wrote to its standard output. Its errors go where this program's do.
+    pub text: string
+}
+
+impl Output {
+    pub prop ok: bool = .status == 0
+}
+
+impl Process {
+    /// Starts `program`, found as a shell finds it, with `args`, each as it is: no shell reads them. Fails if it
+    /// can't be started, as when there's no such program.
+    pub fn start(program: string, args: List<string> = default()) -> Process !{
+        @if WINDOWS || WEB {
+            fail "{program}: this system can't start a program yet"
+        } else {
+            let mut given: List<*> = [program.c_str as *]
+            for arg in &args { given.push(arg.c_str as *) }
+            given.push(mem::null())
+            let mut out = [0, 0]
+            let mut failed = [0, 0]
+            if c::pipe(&mut out[0]) != 0 { fail IoError::last(program) }
+            if c::pipe(&mut failed[0]) != 0 {
+                let why = IoError::last(program)
+                shut(&out)
+                fail why
+            }
+            // None of these are for what it runs, or for a program started at the same time.
+            for end in out { c::fcntl(end, c::F_SETFD, c::FD_CLOEXEC) }
+            for end in failed { c::fcntl(end, c::F_SETFD, c::FD_CLOEXEC) }
+            // What this program has printed comes before what that one does.
+            c::fflush(mem::null())
+            let pid = c::fork()
+            if pid == 0 {
+                c::dup2(out[1], 1)
+                c::execvp(program.c_str, given.as_slice() as *)
+                // It only comes back if it couldn't: why goes to the program that asked.
+                let mut code = errno()
+                c::write(failed[1], &mut code as *, 4)
+                _exit(127)
+            }
+            if pid < 0 {
+                let why = IoError::last(program)
+                shut(&out)
+                shut(&failed)
+                fail why
+            }
+            c::close(out[1])
+            c::close(failed[1])
+            // Closed with nothing in it once the program runs.
+            let mut code = 0
+            let n = c::read(failed[0], &mut code as *, 4)
+            c::close(failed[0])
+            if n > 0 {
+                c::waitpid(pid, &mut 0, 0)
+                c::close(out[0])
+                fail IoError::of(code, program)
+            }
+            Process { pid, out: out[0], written: List::empty(), taken: false }
+        }
+    }
+
+    /// Runs `program` as `start` does, and waits until it's done.
+    pub fn run(program: string, args: List<string> = default()) -> Output !{
+        let process = Process::start(program, args)?
+        process.wait()
+    }
+
+    /// What it did, the first time it's asked after it's done, and `none` before and from then on. It
+    /// never waits.
+    pub fn poll(&mut self) -> Output? = if .taken none else .done(false)
+
+    /// What it did, once it's done. Fails the program if `poll` already gave it.
+    pub fn wait(self) -> Output {
+        let mut process = self
+        if process.taken @fail "what this process did was already taken"
+        process.done(true) else @impossible
+    }
+
+    /// Reads what it wrote since, and what it did if that was all: `none` if it's still going, or with `waits`, only then.
+    fn done(&mut self, waits: bool) -> Output? {
+        @if WINDOWS || WEB {
+            none
+        } else {
+            c::fcntl(.out, c::F_SETFL, if waits 0 else c::O_NONBLOCK)
+            let mut chunk = [0 as u8; 4096]
+            loop {
+                let n = c::read(.out, &mut chunk as *, chunk.len)
+                if n < 0 {
+                    continue if errno() == c::EINTR
+                    return none
+                }
+                break if n == 0
+                for i in 0..chunk.len if i < n as usize { .written.push(chunk[i]) }
+            }
+            let mut status = 0
+            loop {
+                let ended = c::waitpid(.pid, &mut status, if waits 0 else c::WNOHANG)
+                break if ended == .pid
+                return none if ended == 0
+                // Only an interruption: it's this program's to wait for, once.
+            }
+            .taken = true
+            // The signal that stopped it is in the low 7 bits, or else what it exited with in the 8 after.
+            let signal = status & 127
+            let status = if signal == 0 { status >> 8 & 255 } else { 128 + signal }
+            Output { status, text: string::from_bytes(.written.as_slice()) }
+        }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        @if !(WINDOWS || WEB) {
+            c::close(.out)
+            if !.taken {
+                kill(.pid, c::SIGKILL)
+                c::waitpid(.pid, &mut 0, 0)
+            }
+        }
+    }
+}
+
+/// Closes both ends of a pipe.
+fn shut(ends: &[i32; 2]) {
+    @if !(WINDOWS || WEB) {
+        for end in ends { c::close(end) }
+    }
+}
+
+// macOS declares `kill` in a header som doesn't import, and both have `_exit`, which runs nothing of the program it copied.
+extern {
+    fn kill(pid: i32, signal: i32) -> i32
+    fn _exit(status: i32)
+}
