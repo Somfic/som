@@ -242,7 +242,8 @@ fn compiler_identity(compile: &Command) -> String {
             .get_args()
             .take_while(|a| !a.to_string_lossy().starts_with('-')),
     );
-    cmd.arg("--version");
+    // Zig leaves an empty `a.o` wherever this runs.
+    cmd.arg("--version").current_dir(std::env::temp_dir());
     match cmd.output() {
         Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
         Err(_) => String::new(),
