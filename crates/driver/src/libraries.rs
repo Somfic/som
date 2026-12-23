@@ -381,7 +381,7 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
             Ok(path) => path,
             Err(searched) => {
                 // Its own folder, not built yet: say how.
-                let build = (written_in.filter(|_| !toolchain.target.is_cross()))
+                let build = written_in
                     .and_then(|dir| crate::extern_dir::find(library, dir))
                     .and_then(|folder| crate::extern_dir::build_command(&folder));
                 let suggestion = if is_path(library) || build.is_some() {
@@ -601,10 +601,9 @@ pub(crate) fn find(
     root: &Path,
     toolchain: &Toolchain,
 ) -> Result<PathBuf, Vec<PathBuf>> {
-    let folder = (written_in.filter(|_| !toolchain.target.is_cross()))
-        .and_then(|dir| crate::extern_dir::find(library, dir));
+    let folder = written_in.and_then(|dir| crate::extern_dir::find(library, dir));
     if let Some(folder) = folder {
-        let dirs = crate::extern_dir::library_dirs(&folder);
+        let dirs = crate::extern_dir::library_dirs(&folder, &toolchain.target);
         for dir in &dirs {
             for file in toolchain.target.library_files(library) {
                 let path = dir.join(file);

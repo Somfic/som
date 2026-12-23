@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::toolchain::Target;
+
 /// Where a C library's folder keeps what it builds, if not beside its header.
 const BUILD: &str = "build";
 const HEADER_EXTENSION: &str = "h";
@@ -49,9 +51,23 @@ fn is_extern(dir: &Path) -> bool {
             .is_some_and(|p| p == som_lang::BUILD_DIR)
 }
 
-/// Where a C library folder's library file is looked for: the folder and its `build/`.
-pub(crate) fn library_dirs(folder: &Path) -> Vec<PathBuf> {
-    vec![folder.to_path_buf(), folder.join(BUILD)]
+/// Where in a C library's folder it's made for `target`: the folder itself for the system som runs
+/// on, and one in it named like the target for another, `.build/extern/stb/wasm32-wasi`.
+pub(crate) fn made_in(folder: &Path, target: &Target) -> PathBuf {
+    match target.triple() {
+        Some(triple) => folder.join(triple.name()),
+        None => folder.to_path_buf(),
+    }
+}
+
+/// Where a C library folder's library file for `target` is looked for: where it's made, and for the
+/// system som runs on its `build/`.
+pub(crate) fn library_dirs(folder: &Path, target: &Target) -> Vec<PathBuf> {
+    let made = made_in(folder, target);
+    match target.is_cross() {
+        true => vec![made],
+        false => vec![made, folder.join(BUILD)],
+    }
 }
 
 /// The directories whose headers are the C library's own, besides those named like it, which its folder's

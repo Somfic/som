@@ -268,6 +268,7 @@ pub(crate) fn link_arguments(checked: &Checked) -> Vec<String> {
         let Some(folder) = crate::extern_dir::containing(library) else {
             continue;
         };
+        let folder = crate::extern_dir::made_in(&folder, &toolchain.target);
         for flag in crate::extern_dir::link_flags(&folder, os) {
             if !also.contains(&flag) {
                 also.push(flag);

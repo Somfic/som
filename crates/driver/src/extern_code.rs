@@ -8,6 +8,7 @@
 //!     package       the package's folder: the glue that goes with it, and its headers
 //!     repo0         the repository, fetched and patched, in the cache: the first of the library's
 //!     obj/          what each file was compiled to, with how, and the files it read
+//!     wasm32-wasi/  the library, its `obj/` and `link`, made for another system
 //! ```
 //!
 //! The links are made when the package is read, so its headers can be imported; the compiling is
@@ -271,6 +272,7 @@ fn compile_library(
 ) -> Result<(), Failure> {
     {
         let dir = folder_of(folder, name);
+        let made = crate::extern_dir::made_in(&dir, &toolchain.target);
         let mut jobs = Vec::new();
         // Where `#include` looks: what each repository says, `.` if it says nothing, and the
         // package's, for the glue.
@@ -294,13 +296,13 @@ fn compile_library(
             jobs.extend(files.into_iter().map(|file| Job { file, part: *part }));
         }
         let objects = (jobs.iter())
-            .map(|job| object_of(&dir, &job.file))
+            .map(|job| object_of(&dir, &made, &job.file))
             .collect::<Vec<PathBuf>>();
         let rebuilt = run_jobs(toolchain, &jobs, &objects, &includes)?;
-        archive(toolchain, &dir, name, &objects, rebuilt)?;
+        archive(toolchain, &made, name, &objects, rebuilt)?;
         // What the program is linked with besides the library, as its folder's `link` says: the
         // runtime C++ needs, which is the compiler's.
-        let link = dir.join("link");
+        let link = made.join("link");
         match jobs.iter().any(|job| is_cxx(&job.file)) {
             true => {
                 let _ = std::fs::write(&link, format!("{}\n", toolchain.cxx_runtime_flag()));
@@ -324,8 +326,8 @@ struct Job<'a> {
     part: &'a ExternCode,
 }
 
-/// Where `file`, under `dir`, is compiled to: `obj/repo0_src_a.c.o`.
-fn object_of(dir: &Path, file: &Path) -> PathBuf {
+/// Where `file`, under `dir`, is compiled to, in `made`: `obj/repo0_src_a.c.o`.
+fn object_of(dir: &Path, made: &Path, file: &Path) -> PathBuf {
     let relative = file.strip_prefix(dir).unwrap_or(file);
     let slug: String = (relative.to_string_lossy())
         .chars()
@@ -337,7 +339,7 @@ fn object_of(dir: &Path, file: &Path) -> PathBuf {
             }
         })
         .collect();
-    dir.join("obj").join(format!("{slug}.o"))
+    made.join("obj").join(format!("{slug}.o"))
 }
 
 /// Compiles each of `jobs` that's out of date, on every core: whether any was.

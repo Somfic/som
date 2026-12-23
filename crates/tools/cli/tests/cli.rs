@@ -571,6 +571,12 @@ fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(std::fs::metadata(&object).unwrap().modified().unwrap(), made);
 
+    // For another system it's compiled apart, and what's made for this one stays.
+    let out = run_with_cache(&dir, &app, &["build", "--target", "web", "."]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(app.join(".build/extern/demo/wasm32-wasi/libdemo.a").is_file());
+    assert_eq!(std::fs::metadata(&object).unwrap().modified().unwrap(), made);
+
     // Checking compiles nothing: without the library it says how to make it.
     std::fs::remove_dir_all(app.join(".build/extern/demo/obj")).unwrap();
     std::fs::remove_file(app.join(".build/extern/demo/libdemo.a")).unwrap();

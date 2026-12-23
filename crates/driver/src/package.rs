@@ -356,17 +356,14 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
 /// Runs what builds the C libraries of the program at `path` and the packages it uses, the
 /// `build` of each `@package.som`, a package's after those of the ones it uses (the C code they're made of is
 /// fetched already, by loading, and each library is compiled first). A git package's `build` is run only with `allow_git`, as
-/// fetching one shouldn't be running its code: it's said as a warning instead. Nothing is run for
-/// another system: its libraries aren't built here. It's the `extern` pass of the build, when
+/// fetching one shouldn't be running its code: it's said as a warning instead. For another system
+/// the C code is compiled, but no `build` is run: what one makes is for the system som runs on. It's the `extern` pass of the build, when
 /// there's anything to run.
 pub fn build_packages(
     path: &Path,
     options: &Options,
     allow_git: bool,
 ) -> Result<Vec<Warning>, Vec<Error>> {
-    if options.toolchain.target.is_cross() {
-        return Ok(Vec::new());
-    }
     let root = load::program_folder(path);
     let order = in_build_order(&root, options)?;
     if order
@@ -402,7 +399,11 @@ fn run_steps(
                 output: failure.output,
             })]);
         }
-        for step in &package.build {
+        let steps = match toolchain.target.is_cross() {
+            true => &[][..],
+            false => &package.build[..],
+        };
+        for step in steps {
             let shown = shown(step);
             if found.git.is_some() && !allow_git {
                 skipped.push(Warning::BuildSkipped {

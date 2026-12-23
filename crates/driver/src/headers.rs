@@ -239,7 +239,7 @@ impl HeaderImport<'_> {
                 // Found in its own folder, it's linked by its file, which is all the imported
                 // declarations, written elsewhere, have to find it by.
                 let own_file = (library_file.as_ref())
-                    .filter(|_| own_folder.is_some() && !self.toolchain.target.is_cross())
+                    .filter(|_| own_folder.is_some())
                     .map(|file| file.display().to_string());
                 let library = own_file.as_deref().or(self.library);
                 let (generated, origins) = (self.generate(&path, library, library_file.as_deref()))
