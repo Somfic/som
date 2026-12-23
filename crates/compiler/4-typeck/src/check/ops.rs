@@ -90,6 +90,8 @@ impl Checker<'_> {
             |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Fn { .. } | Ty::FnItem(..));
         let pointers = (pointer(self, found) || reference(self, found) || function(self, found))
             && pointer(self, target);
+        // An address C gave, as the function that's there: `dlsym(…) as fn(i32) -> i32`.
+        let called = pointer(self, found) && matches!(self.u.shallow_ty(target), Ty::Fn { .. });
         // C's text is a pointer to its bytes: `bytes as cstr`, `text as *u8`.
         let cstr = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::CStr);
         let c_text = (cstr(self, found) && pointer(self, target))
@@ -111,6 +113,7 @@ impl Checker<'_> {
         let built_in = enum_number
             || number_enum
             || pointers
+            || called
             || c_text
             || char_code
             || self.restate(found, target)

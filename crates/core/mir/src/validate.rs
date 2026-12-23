@@ -314,9 +314,10 @@ impl Validator<'_> {
         let reference = |t: TypeId| matches!(types.get(t), Ty::Ref { .. });
         // C's text is a pointer to its bytes: `bytes as cstr`, `text as *u8`.
         let cstr = |t: TypeId| matches!(types.get(t), Ty::CStr);
-        // A function's address, for C to call back.
+        // A function's address, for C to call back, and one C gave.
         let function = |t: TypeId| matches!(types.get(t), Ty::Fn { .. });
         let pointers = ((pointer(from) || reference(from) || function(from)) && pointer(ty))
+            || (pointer(from) && function(ty))
             || (cstr(from) && pointer(ty))
             || (pointer(from) && cstr(ty));
         // A character is the number it's written with.

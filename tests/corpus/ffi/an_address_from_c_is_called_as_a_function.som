@@ -1,0 +1,24 @@
+// expect: exit 42
+
+/// An address C gives, `found as fn(i32) -> i32`, is called as the function that's there: here the handlers
+/// `signal` had before.
+extern {
+    fn signal(which: i32, handler: *) -> *
+    fn abs(n: i32) -> i32
+}
+
+@const INTERRUPT: i32 = 2
+
+fn twice(n: i32) -> i32 = n * 2
+fn mark(n: i32) { signal(n, twice as *) }
+
+fn main() -> i32 {
+    signal(INTERRUPT, twice as *)
+    let before = signal(INTERRUPT, mark as *) as fn(i32) -> i32
+    // One that returns nothing is C's `void` function.
+    let marks = signal(INTERRUPT, abs as *) as fn(i32)
+    marks(INTERRUPT)
+    let after = signal(INTERRUPT, abs as *) as fn(i32) -> i32
+    let positive = signal(INTERRUPT, abs as *) as fn(i32) -> i32
+    before(10) + after(10) + positive(-2)
+}
