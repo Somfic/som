@@ -219,6 +219,19 @@ impl Window {
     /// Opens a window `width` by `height` (in points: more pixels on a high density screen),
     /// called `title`, which can be resized.
     pub fn open(title: cstr, width: u32, height: u32) -> Window {
+        let made = Window::made(title, width, height)
+        sdl_raise_window(made.window)
+        made
+    }
+
+    /// As `open`, behind the windows there are, with the keys left to the one that has them: for a program that only draws a picture and ends.
+    pub fn open_behind(title: cstr, width: u32, height: u32) -> Window {
+        sdl_set_hint("SDL_MAC_BACKGROUND_APP", "1")
+        sdl_set_hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0")
+        Window::made(title, width, height)
+    }
+
+    fn made(title: cstr, width: u32, height: u32) -> Window {
         // On a Wayland desktop SDL picks X11 first, through XWayland, which has no fractional scale: the window is drawn at one pixel
         // to a point and stretched by the compositor, so everything is soft. Wayland first, then, and X11 where there is none.
         @if LINUX {
@@ -230,7 +243,6 @@ impl Window {
             flags = flags | SDL_WINDOW_METAL
         }
         let window = sdl_create_window(title, width as i32, height as i32, flags)
-        sdl_raise_window(window)
         let mut layer: * = null()
         @if MACOS {
             layer = sdl_metal_get_layer(sdl_metal_create_view(window))
