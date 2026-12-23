@@ -8,7 +8,8 @@ use som_mir::*;
 /// (`som_threads_busy`, in `threads.c`): in `example/cc`, all text, that takes 18% longer than one
 /// thread's, and always counting so 89%. A literal's count, all ones, is left alone: it's never freed, and may be
 /// read-only. Whoever counts one more already owns what's counted, so nothing is ordered by
-/// it; the last to let go sees all that every other thread did with it.
+/// it; the last to let go sees all that every other thread did with it. Alone, the count is read
+/// after `som_threads_busy` is: read before, it could miss what a thread that has just finished left.
 const COUNTING: [(&str, &str, &str); 3] = [
     (
         "som_owners",
@@ -23,10 +24,9 @@ const COUNTING: [(&str, &str, &str); 3] = [
 ",
         "extern uintptr_t som_threads_busy;
 static inline void som_retain(uintptr_t* count) {
-    uintptr_t owners = __atomic_load_n(count, __ATOMIC_RELAXED);
-    if (owners == UINTPTR_MAX) return;
+    if (__atomic_load_n(count, __ATOMIC_RELAXED) == UINTPTR_MAX) return;
     if (__atomic_load_n(&som_threads_busy, __ATOMIC_ACQUIRE)) __atomic_fetch_add(count, 1, __ATOMIC_RELAXED);
-    else *count = owners + 1;
+    else *count += 1;
 }
 ",
     ),
@@ -38,10 +38,9 @@ static inline void som_retain(uintptr_t* count) {
 ",
         "extern uintptr_t som_threads_busy;
 static inline _Bool som_release(uintptr_t* count) {
-    uintptr_t owners = __atomic_load_n(count, __ATOMIC_RELAXED);
-    if (owners == UINTPTR_MAX) return 0;
+    if (__atomic_load_n(count, __ATOMIC_RELAXED) == UINTPTR_MAX) return 0;
     if (__atomic_load_n(&som_threads_busy, __ATOMIC_ACQUIRE)) return __atomic_fetch_sub(count, 1, __ATOMIC_ACQ_REL) == 1;
-    return (*count = owners - 1) == 0;
+    return --*count == 0;
 }
 ",
     ),
