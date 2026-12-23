@@ -528,7 +528,16 @@ use som::parallel
 let doubled = parallel::map(heights.len, i => heights[i] * 2.0)
 ```
 
-Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. A type whose own raw pointers other threads may use says so with `@Parallel` above it, as `@Copy` is written; what else is in it is still checked. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
+Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
+
+A type that holds a raw pointer, of a C library say, can say itself that other threads may use what it points to, with `@Parallel` above it:
+
+```som
+@Parallel
+struct Picture { pixels: *u8, width: i32, name: string }
+```
+
+Nothing checks that about the pointer, so it has to be true. The rest of the struct is checked as ever: with an `Rc` in it, it's an error.
 
 ### Beside the program
 
@@ -1002,6 +1011,7 @@ close_window()
 Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
 ```som live
+use som::gpu
 use sdl
 use wgpu
 
@@ -1010,7 +1020,7 @@ struct Waves { pub time: f32 }
 
 /// Runs on the GPU for each pixel. It's compiled to WGSL while compiling, and it's still an
 /// ordinary som function: callable, and testable, on the CPU.
-fn stripes(frag: Fragment, u: &Waves) -> Color {
+fn stripes(frag: gpu::Fragment, u: &Waves) -> Color {
     let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     rgb(k, k * 0.5, 1.0 - k)
 }
@@ -1036,13 +1046,13 @@ A shader pays for all the code in it, on some GPUs even for an `if` it never tak
 ```som
 struct Ground { sea: bool, kind: u32 }
 
-fn shade(frag: Fragment, ground: &Ground) -> Color {
+fn shade(frag: gpu::Fragment, ground: &Ground) -> Color {
     @variant if ground.sea { return waves(frag) }
     @variant match ground.kind { 0 => rock(frag), 1 => sand(frag), _ => grass(frag) }
 }
 ```
 
-Which version it is, is picked for each draw, before the GPU starts, by what the program gave its uniforms. So it goes by uniforms, whole numbers or `bool`s, with `!`, `&&` and `||`: what differs from pixel to pixel is an error. A version is made the first time it's drawn with. Past 64 of one shader, one with all of the code does for the rest, and the program says so. On the CPU it's an `if` as any other.
+Which version it is, is picked for each draw, before the GPU starts, by what the program gave its uniforms. So it goes by uniforms, whole numbers or `bool`s, with `!`, `&&` and `||`: what differs from pixel to pixel is an error. A version is made the first time it's drawn with, beside the program: until it's there, one with all of the code is drawn, which gives the same picture. `build` on a `Material` or `Shader` makes those you name ahead, and waits for them. Past 64 of one shader, one with all of the code does for the rest, and the program says so. On the CPU it's an `if` as any other.
 
 `som run --profile` says where one may help: an `if` on a `bool` uniform, in a shader that takes long, with a loop, texture lookups or a lot of code behind it that didn't always run.
 

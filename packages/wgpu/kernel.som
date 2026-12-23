@@ -247,28 +247,38 @@ impl Gpu {
         self.run_each(&mut untimed, count, kernel)
     }
 
-    /// How many kernels have been loaded, each version of one counted.
-    mod fn kernels_loaded(&self) -> usize = self.kernels.len
+    /// How many kernels have been loaded, each version of one counted, but for the general ones made.
+    mod fn kernels_loaded(&self) -> usize {
+        let mut all = 0
+        for kept in self.kernels.as_slice() {
+            let (made, building) = kept.versions.counts()
+            all += made + building
+        }
+        all
+    }
 
-    /// Where the kernel whose source is `wgsl` is kept, in the version of it for what `packing` holds: loaded the first time. One that `fills` a buffer, or gives nothing.
+    /// Where the kernel whose source is `wgsl` is kept, in the version of it for what `packing` holds, or until that's made, the general one: loaded the first time. One that `fills` a buffer, or gives nothing.
     fn kernel_at(&mut self, wgsl: string, packing: &Packing, fills: bool) -> usize {
         let source = wgsl.c_str as *
-        let mut made = 0
-        for cached, i in self.kernels.as_slice() if cached.source == source {
-            if cached.picking.count == 0 || cached.version.is(&cached.picking.version(packing)) { return i }
-            made += 1
-        }
-        let picking = Picking::of(Share::share(&wgsl))
-        let mut version = picking.version(packing)
-        if made >= MOST_VERSIONS {
-            version = Version::general_one()
-            for cached, i in self.kernels.as_slice() if cached.source == source && cached.version.is(&version) {
-                return i
+        let (device, frame) = (self.device, self.frames)
+        for kept, i in self.kernels.as_slice_mut() if kept.source == source {
+            let wanted = kept.versions.picking.version(packing)
+            for version in kept.versions.to_begin(&wanted, frame, wgsl).as_slice() {
+                kept.versions.begun(
+                    version
+                    kernel_beside(KernelRecipe::of(device, &kept.bindings, wgsl, version, kept.versions.picking))
+                )
             }
-            said_too_many(Share::share(&wgsl))
+            kept.pipeline = kept.versions.pick(&wanted)
+            return i
         }
-        let state = load_kernel(self, wgsl, packing, fills, &version, &picking)
-        self.kernels.push(Cached { source, version, picking, state })
+        let bindings = bindings(self, packing, fills)
+        let mut versions: Versions<WGPUComputePipelineImpl> = Versions::none_yet()
+        versions.picking = Picking::of(Share::share(&wgsl))
+        let first = versions.picking.version(packing)
+        let made = KernelRecipe::of(device, &bindings, wgsl, first, versions.picking).made()
+        versions.start(made, frame)
+        self.kernels.push(Kept { source, pipeline: made.pipeline, bindings, versions })
         self.kernels.len - 1
     }
 }
@@ -281,39 +291,40 @@ fn groups_of(len: usize) -> (u32, u32) {
     (across as u32, ((groups + across - 1) / across) as u32)
 }
 
-/// What a kernel keeps once it's loaded, apart from its source.
-mod struct KernelState {
-    pipeline: WGPUComputePipelineImpl
-    bindings: Bindings
-}
+/// All a version of a kernel is made from, so that it can be made while the program goes on: wgpu's own may be used by any thread, and are kept until it's made.
+@Parallel
+struct KernelRecipe { device: WGPUDeviceImpl, layout: WGPUPipelineLayoutImpl, wgsl: string, version: Version, picking: Picking }
 
-impl Copy for KernelState {}
+@task
+fn kernel_beside(recipe: KernelRecipe) -> Made<WGPUComputePipelineImpl> = recipe.made()
 
-/// Loads `version` of the kernel whose WGSL is `wgsl`, which `picking` picks: one that `fills` a buffer, or one that gives nothing.
-fn load_kernel(
-    gpu: &mut Gpu
-    wgsl: string
-    packing: &Packing
-    fills: bool
-    version: &Version
-    picking: &Picking
-) -> KernelState {
-    let module = shader_module(gpu.device, wgsl)
-    let constants = version.constants(picking, picking)
-    let bindings = bindings(gpu, packing, fills)
-    let d = WGPUComputePipelineDescriptor {
-        label: label(wgsl.c_str)
-        layout: bindings.pipeline_layout
-        compute: WGPUComputeState {
-            module
-            entry_point: view("cs_main")
-            constant_count: constants.len
-            constants: constants.as_ptr() as *
-            ..WGPUComputeState::INIT
-        }
-        ..WGPUComputePipelineDescriptor::INIT
+impl KernelRecipe {
+    fn of(device: WGPUDeviceImpl, bindings: &Bindings, wgsl: string, version: Version, picking: Picking) -> KernelRecipe {
+        wgpu_device_add_ref(device)
+        wgpu_pipeline_layout_add_ref(bindings.pipeline_layout)
+        KernelRecipe { device, layout: bindings.pipeline_layout, wgsl, version, picking }
     }
-    KernelState { pipeline: wgpu_device_create_compute_pipeline(gpu.device, &d), bindings }
+
+    /// Made: what takes long.
+    fn made(self) -> Made<WGPUComputePipelineImpl> {
+        let constants = self.version.constants(&self.picking, &self.picking)
+        let d = WGPUComputePipelineDescriptor {
+            label: label(self.wgsl.c_str)
+            layout: self.layout
+            compute: WGPUComputeState {
+                module: shader_module(self.device, self.wgsl)
+                entry_point: view("cs_main")
+                constant_count: constants.len
+                constants: constants.as_ptr() as *
+                ..WGPUComputeState::INIT
+            }
+            ..WGPUComputePipelineDescriptor::INIT
+        }
+        let pipeline = wgpu_device_create_compute_pipeline(self.device, &d)
+        wgpu_pipeline_layout_release(self.layout)
+        wgpu_device_release(self.device)
+        Made { version: self.version, pipeline }
+    }
 }
 
 impl Gpu {
@@ -350,20 +361,20 @@ impl Gpu {
     fn dispatch(&mut self, timer: &mut Timer, wgsl: string, packing: &Packing, id: u32, len: usize) {
         let at = self.kernel_at(wgsl, packing, id != 0)
         let kept = self.kernels.as_slice().get_ref(at) else return
-        let mut state = kept.state
-        let group = state.bindings.group(self, packing, id)
+        let (pipeline, mut bindings) = (kept.pipeline, kept.bindings)
+        let group = bindings.group(self, packing, id)
         let mut kept = self.kernels.as_slice_mut().get_mut(at) else return
-        kept.state = state
-        let offset = self.uniforms(&packing.words as *, state.bindings.size as usize)
+        kept.bindings = bindings
+        let offset = self.uniforms(&packing.words as *, bindings.size as usize)
         let (across, down) = groups_of(len)
         if !timer.made {
-            let pass = self.compute_pass_of(wgsl.c_str, len as u64, state.bindings.tallies)
+            let pass = self.compute_pass_of(wgsl.c_str, len as u64, bindings.tallies)
             // Named in a GPU debugger by where its kernel is written, as its WGSL's first line says.
             wgpu_compute_pass_encoder_push_debug_group(pass, label(wgsl.c_str))
-            wgpu_compute_pass_encoder_set_pipeline(pass, state.pipeline)
+            wgpu_compute_pass_encoder_set_pipeline(pass, pipeline)
             wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
             @if PROFILING {
-                wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
+                wgpu_compute_pass_encoder_set_bind_group(pass, 1, bindings.tallies_group, 0, &offset)
             }
             wgpu_compute_pass_encoder_dispatch_workgroups(pass, across, down, 1)
             wgpu_compute_pass_encoder_pop_debug_group(pass)
@@ -378,10 +389,10 @@ impl Gpu {
             ..WGPUComputePassDescriptor::INIT
         }
         let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor)
-        wgpu_compute_pass_encoder_set_pipeline(pass, state.pipeline)
+        wgpu_compute_pass_encoder_set_pipeline(pass, pipeline)
         wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
         @if PROFILING {
-            wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
+            wgpu_compute_pass_encoder_set_bind_group(pass, 1, bindings.tallies_group, 0, &offset)
         }
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, across, down, 1)
         wgpu_compute_pass_encoder_end(pass)

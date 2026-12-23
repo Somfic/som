@@ -484,6 +484,47 @@ closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present(
 - `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
   `~`) and `text_width`, in points. Its shader is a function in `packages/wgpu` like any other.
 
+## `@variant`: only the code a draw needs
+
+A GPU gives a shader what its largest way through needs, so code behind an `if` that isn't taken can
+still slow it down. `@variant` before an `if` or a `match` has a version compiled for each way it goes:
+
+```som
+@Copy
+struct Ground { sea: bool, kind: u32, time: f32 }
+
+fn shade(frag: gpu::Fragment, ground: &Ground) -> Color {
+    @variant if ground.sea { return waves(frag, ground.time) }
+    @variant match ground.kind {
+        0 => rock(frag)
+        1 => sand(frag)
+        _ => grass(frag)
+    }
+}
+```
+
+The version is picked for each draw or run of a kernel, on the CPU, by what the uniforms hold. So the
+condition goes by uniforms alone, whole numbers or `bool`s, with `!`, `&&` and `||`. What differs from
+pixel to pixel is an error. On the CPU it's a plain `if`.
+
+- **Only versions that are used are made.** The first one is made where the shader is loaded. Another
+  is made on another core while the program goes on, and until it's there a general one, with all of the
+  code, is drawn with: the picture is the same, only slower to draw. That one is made some 30 frames
+  after the shader is loaded. A frame waits only if it needs a new version before then.
+- **`build` makes them ahead**, on a loading screen say, and waits for them. `Material` and `Shader` have it:
+  `material.build(&mut gpu, &[land, sea])`, with uniforms as they'll be drawn with.
+- **At most 64 of one shader are made.** The rest are drawn with the general one, and the program says so.
+
+It's worth it before an `if` with a lot behind it (loops, texture lookups) that goes the same way for a
+whole draw. Before a small one it gains nothing, and one on a number that changes each frame makes
+versions all the time. `som run --profile` counts how often each `if` on a `bool` uniform goes each way,
+and says where one may help:
+
+```
+▪ try `@variant` on the `if` at main.som:15  if asked.rough { x += bumps(x) }
+  `asked.rough` is a uniform, and what's behind it in `of`, a loop, never ran: a version without it may be faster
+```
+
 ## Seeing the WGSL
 
 `som build --emit wgsl` writes every shader asked for as the GPU gets it, a file each next to

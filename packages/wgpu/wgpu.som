@@ -3,7 +3,7 @@
     // canvas: `webgpu.js`, beside this file, gives what's used of it.
     use extern "webgpu.js" from "webgpu.h"
     extern "webgpu.js" {
-        mod fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32
+        pkg fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32
     }
 } else {
     use extern "wgpu_native" from "webgpu.h"
@@ -293,8 +293,8 @@ pub struct Gpu {
     mod taking_outer: bool
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
     /// found again by its source.
-    kernels: List<Cached<KernelState>>
-    shaders: List<Cached<ShaderState>>
+    kernels: List<Kept<WGPUComputePipelineImpl>>
+    mod shaders: List<Kept<WGPURenderPipelineImpl>>
     /// With `--profile`, each pass timed on the GPU.
     profile: GpuProfile
     /// Whether the GPU traces rays itself, through acceleration structures: this build of
@@ -362,12 +362,12 @@ fn describe(adapter: WGPUAdapterImpl) -> Described {
 
 /// What a kernel or shader keeps once it's loaded, by its WGSL: the same closure's is the
 /// same text of the program, in the same place, each time.
-mod struct Cached<S> {
+mod struct Kept<P> {
     mod source: *
-    /// Which of its versions it is (`@variant`), and what picks one.
-    mod version: Version
-    mod picking: Picking
-    mod state: S
+    /// The one of its `versions` (`@variant`) it runs with now.
+    mod pipeline: P
+    mod bindings: Bindings
+    mod versions: Versions<P>
 }
 
 /// What a callback fills in, and whether it has: an adapter, a device, a buffer mapped. The

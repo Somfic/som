@@ -147,7 +147,7 @@ while window.frame() {
     gpu.frame(&window)
     let time = window.time()
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
-    gpu.fullscreen((frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0))
+    gpu.fullscreen((frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y))
     gpu.present()
 }
 ```

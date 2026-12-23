@@ -2,6 +2,7 @@
 
 use som::gpu
 use som::io
+use som::task
 
 /// How many versions of one are made: past them, one that has every way's code in it and reads the uniforms does for the rest.
 mod @const MOST_VERSIONS: usize = 64
@@ -82,6 +83,110 @@ impl Version {
     }
 }
 
+/// How many frames after a shader is loaded its general version is begun, for when another is wanted: not along with all else a program loads at its start, which that would hold up.
+@const SETTLED_FRAMES: u32 = 30
+
+/// A version made: `pipeline` is wgpu's, which any thread may use.
+@Copy @Parallel
+mod struct Made<P> { mod version: Version, mod pipeline: P }
+
+/// A version being made beside the program.
+struct Building<P> { version: Version, job: task::Job<Made<P>> }
+
+/// The versions of one shader, kernel or pair of shaders drawn together, by what picks them. Until one is made, the general one is drawn with, which does the same but slower.
+mod struct Versions<P> {
+    mod picking: Picking
+    current: Made<P>
+    made: List<Made<P>>
+    building: List<Building<P>>
+    loaded_in: u32
+    said_too_many: bool
+}
+
+impl<P: Copy> Versions<P> {
+    mod fn none_yet() -> Versions<P> = Versions {
+        picking: Picking::none_at_all()
+        current: zeroed()
+        made: List::empty()
+        building: List::empty()
+        loaded_in: 0
+        said_too_many: false
+    }
+
+    /// Keeps `first`, made in frame `frame`: the one drawn with.
+    mod fn start(&mut self, first: Made<P>, frame: u32) {
+        .loaded_in = frame
+        .current = first
+        .made.push(first)
+    }
+
+    /// Those to begin in frame `frame`, for `wanted` to be drawn with, of the shader `wgsl`.
+    mod fn to_begin(&mut self, wanted: &Version, frame: u32, wgsl: string) -> Array<Version, 2> {
+        let mut begin: Array<Version, 2> = Array::empty()
+        if .picking.count == 0 { return begin }
+        .gather()
+        let general = Version::general_one()
+        let too_many = !.current.version.is(wanted) && !.has(wanted) && .specific() >= MOST_VERSIONS
+        if too_many && !.said_too_many {
+            said_too_many(wgsl)
+            .said_too_many = true
+        }
+        if !too_many && !.has(wanted) { begin.push(*wanted) }
+        if (too_many || frame - .loaded_in >= SETTLED_FRAMES) && !.has(&general) { begin.push(general) }
+        begin
+    }
+
+    mod fn begun(&mut self, version: Version, job: task::Job<Made<P>>) = .building.push(Building { version, job })
+
+    /// What to draw with for `wanted`: waited for only where the general one isn't there either.
+    mod fn pick(&mut self, wanted: &Version) -> P {
+        if .picking.count == 0 || .current.version.is(wanted) { return .current.pipeline }
+        let general = Version::general_one()
+        if .made_as(wanted) == none && .made_as(&general) == none {
+            .finish(if .is_building(wanted) { wanted } else { &general })
+        }
+        .current = .made_as(wanted) else .made_as(&general) else .current
+        .current.pipeline
+    }
+
+    /// Waits for `version`, if it's still being made.
+    mod fn finish(&mut self, version: &Version) {
+        let at = .building.as_slice().position(one => one.version.is(version)) else return
+        let one = .building.swap_remove(at) else return
+        .made.push(one.job.wait())
+    }
+
+    /// Whether `version` has been made, or is being.
+    mod fn has(&self, version: &Version) -> bool = .is_building(version)
+        || .made.as_slice().any(made => made.version.is(version))
+
+    /// How many have been made, but for the general one, and how many are still being, that one too.
+    mod fn counts(&self) -> (usize, usize) = (.made.as_slice().count(made => !made.version.general), .building.len)
+
+    fn specific(&self) -> usize = .made.as_slice().count(made => !made.version.general)
+        + .building.as_slice().count(one => !one.version.general)
+
+    fn is_building(&self, version: &Version) -> bool = .building.as_slice().any(one => one.version.is(version))
+
+    fn made_as(&self, version: &Version) -> Made<P>? {
+        for made in .made.as_slice() if made.version.is(version) { return made }
+        none
+    }
+
+    /// Takes in those that are done.
+    fn gather(&mut self) {
+        let mut done: List<Made<P>> = List::empty()
+        for one in &mut .building {
+            let made = one.job.poll() else continue
+            done.push(made)
+        }
+        for made in &done {
+            .building.retain(one => !one.version.is(&made.version))
+            .made.push(made)
+        }
+    }
+}
+
 /// The names of a shader's constants: their numbers.
 @const NAMES: [cstr; 17] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
 
@@ -149,11 +254,11 @@ fn each_version_of_a_kernel_does_what_its_uniforms_say() {
         gpu.read(&items, &mut made)
         for x, i in made { assert(x == asked_of(i, &asked), "{round}, {i}: {x}, not {asked_of(i, &asked)}") }
     }
-    assert(gpu.kernels_loaded() == MOST_VERSIONS + 1, "{gpu.kernels_loaded()} versions")
-    // What doesn't pick a version makes none.
+    assert(gpu.kernels_loaded() == MOST_VERSIONS, "{gpu.kernels_loaded()} versions")
+    // Another closure is another kernel, with one version of its own.
     let asked = Asked { doubled: true, kind: 0, added: 1000.0 }
     gpu.fill(&mut items, i => asked_of(i, &asked))
-    assert(gpu.kernels_loaded() <= MOST_VERSIONS + 2, "{gpu.kernels_loaded()} versions")
+    assert(gpu.kernels_loaded() == MOST_VERSIONS + 1, "{gpu.kernels_loaded()} versions")
 }
 
 @Copy
@@ -167,6 +272,21 @@ fn corner_at(corner: At, asked: &Asked) -> gpu::Vertex<f32> = gpu::Vertex {
 fn tinted(passed: f32, asked: &Asked) -> Color<Translucent> {
     @variant if asked.doubled { return rgba(1.0, 0.0, 0.0, 1.0) }
     rgba(0.0, 1.0, 0.0, 1.0)
+}
+
+@test
+fn a_kernel_does_the_same_while_its_version_is_made() {
+    let mut gpu = Gpu::headless()
+    let mut items: gpu::Buffer<f32> = gpu.buffer(4)
+    // The general one is begun once it has run for a while, and then another version is wanted.
+    for round in 0..12 {
+        gpu.frames += 20
+        let asked = Asked { doubled: round >= 6, kind: 1, added: round as f32 }
+        gpu.fill(&mut items, i => asked_of(i, &asked))
+        let mut made = [0.0f32; 4]
+        gpu.read(&items, &mut made)
+        for x, i in made { assert(x == asked_of(i, &asked), "{round}, {i}: {x}, not {asked_of(i, &asked)}") }
+    }
 }
 
 /// A triangle over all of a picture.

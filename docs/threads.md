@@ -57,8 +57,10 @@ A job dropped where it's asked for is an error, as it may never be started.
 
 - **`Parallel`, a trait the compiler gives**: numbers, and structs, enums, arrays, tuples and references of
   what is `Parallel`, and a closure if all it captures is. Not a `*T`, nor what holds one, unless it says
-  so itself: in `std`, `Alloc<T>` where `T` is (so `List`, `Map`, `Set` and `Queue` are), `string` and
-  `Error`. Not `Rc`, and not `any Shape`, which may hold anything. A type parameter has to say it. The
+  so itself, with `@Parallel` above it. That vouches for its own raw pointers and C handles, and nothing
+  else: another field that isn't is an error, and so is a `*T` to what isn't.
+  `impl Parallel for Pool {}` vouches for all that's in it. In `std` it's said of `Alloc<T>` where `T` is (so `List`, `Map`, `Set` and `Queue` are), `string`,
+  `Arc`, `Job` and `Error`. Not `Rc`, and not `any Shape`, which may hold anything. A type parameter has to say it. The
   error names the field that's the cause: `ground.kids` holds `Rc<i32>`. It's `4-typeck/src/contents.rs`,
   asked last, of types nothing can decide any further.
 - **`parallel`** asks it of what the closure captures and of the items. The loop ends before the call does,

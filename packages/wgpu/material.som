@@ -252,16 +252,6 @@ pub struct Items {
 
 fn items_of<T>() -> Items = Items { outputs: outputs_of<T>(), bytes: size_of<T>() }
 
-/// A version of a material (`@variant`), and its pipeline.
-@Copy @Parallel
-struct MadeVersion { version: Version, pipeline: WGPURenderPipelineImpl }
-
-/// How many frames after a material is loaded its general version is begun, for when another is wanted.
-@const SETTLED_FRAMES: u32 = 30
-
-/// One being made beside the program.
-struct Building { version: Version, job: task::Job<MadeVersion> }
-
 /// A texture a material draws to.
 @Copy
 struct DrawnTo { format: WGPUTextureFormat, written: bool }
@@ -289,7 +279,7 @@ struct Recipe {
 }
 
 @task
-fn made_beside<A>(recipe: Recipe) -> MadeVersion = recipe.made<A>()
+fn made_beside<A>(recipe: Recipe) -> Made<WGPURenderPipelineImpl> = recipe.made<A>()
 
 /// A vertex shader and the fragment shader drawn with it, which takes what the vertex
 /// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
@@ -304,15 +294,7 @@ pub struct Material<A, U, K> {
     loaded: bool
     /// The one of its `versions` it's drawn with now.
     pipeline: WGPURenderPipelineImpl
-    /// What picks a version of it (`@variant`), the one drawn with now, and those made so far.
-    picking: Picking
-    version: Version
-    versions: List<MadeVersion>
-    /// Those still being made: until one is, the general one is drawn with, which gives the same picture.
-    building: List<Building>
-    /// The frame it was loaded in.
-    loaded_in: u32
-    said_too_many: bool
+    versions: Versions<WGPURenderPipelineImpl>
     /// Those to make along with its first draw (`build`).
     planned: List<Version>
     bindings: Bindings
@@ -359,12 +341,7 @@ impl<A, P> Material<A, (), P> {
             fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
-            picking: Picking::none_at_all()
-            version: Version::general_one()
-            versions: List::empty()
-            building: List::empty()
-            loaded_in: 0
-            said_too_many: false
+            versions: Versions::none_yet()
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -411,12 +388,7 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             fragment_rays: ""
             loaded: false
             pipeline: zeroed()
-            picking: Picking::none_at_all()
-            version: Version::general_one()
-            versions: List::empty()
-            building: List::empty()
-            loaded_in: 0
-            said_too_many: false
+            versions: Versions::none_yet()
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -455,12 +427,7 @@ impl<A, U, P> Material<A, U, P> {
             fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
-            picking: Picking::none_at_all()
-            version: Version::general_one()
-            versions: List::empty()
-            building: List::empty()
-            loaded_in: 0
-            said_too_many: false
+            versions: Versions::none_yet()
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -521,12 +488,7 @@ impl<A, U> Material<A, U, DepthOnly> {
             fragment_rays: ""
             loaded: false
             pipeline: zeroed()
-            picking: Picking::none_at_all()
-            version: Version::general_one()
-            versions: List::empty()
-            building: List::empty()
-            loaded_in: 0
-            said_too_many: false
+            versions: Versions::none_yet()
             planned: List::empty()
             bindings: zeroed()
             to_image: false
@@ -1294,22 +1256,22 @@ impl<A, U, K> Material<A, U, K> {
             let into = &mut packing as *
             gpu::each_uniform(uniforms, (i, name, value) => pack(into, value))
             self.read_shaders(gpu, uniforms)
-            self.planned.push(self.picking.version(&packing))
+            self.planned.push(self.versions.picking.version(&packing))
         }
         if self.loaded { self.make_planned(gpu) }
     }
 
     fn make_planned(&mut self, gpu: &mut Gpu) {
         for version in &self.planned.copied() { self.begin(gpu, &version) }
-        for version in &self.planned.copied() { self.finish(&version) }
+        for version in &self.planned.copied() { self.versions.finish(&version) }
         self.planned.clear()
     }
 
     /// How many versions of it have been made, but for the general one.
-    mod fn versions_made(&self) -> usize = self.versions.as_slice().count(made => !made.version.general)
+    mod fn versions_made(&self) -> usize = self.versions.counts()[0]
 
     /// How many are still being made, the general one too.
-    mod fn versions_building(&self) -> usize = self.building.len
+    mod fn versions_building(&self) -> usize = self.versions.counts()[1]
 
     fn read_shaders(&mut self, gpu: &Gpu, uniforms: &U) {
         // Shaders written as closures: the pair it's first drawn with, each compiled taking
@@ -1324,87 +1286,34 @@ impl<A, U, K> Material<A, U, K> {
             self.vertex = self.vertex_rays
             self.fragment = self.fragment_rays
         }
-        self.picking = Picking::of(Share::share(&self.vertex)).with(&Picking::of(Share::share(&self.fragment)))
+        self.versions.picking = Picking::of(Share::share(&self.vertex)).with(&Picking::of(Share::share(&self.fragment)))
     }
 
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing, uniforms: &U) {
         self.read_shaders(gpu, uniforms)
         self.bindings = bindings(gpu, packing, false)
         self.loaded = true
-        self.loaded_in = gpu.frames
-        let first = self.picking.version(packing)
+        let first = self.versions.picking.version(packing)
+        self.planned.retain(version => !version.is(&first))
         for version in &self.planned.copied() { self.begin(gpu, &version) }
-        if self.is_building(&first) { self.finish(&first) } else { self.keep(self.recipe(gpu, first).made<A>()) }
+        self.versions.start(self.recipe(gpu, first).made<A>(), gpu.frames)
         self.make_planned(gpu)
-        let _drawn = self.has(&first)
+        self.pipeline = self.versions.pick(&first)
     }
 
     /// Has it drawn with the version of it for the uniforms in `packing`, or until that's made, the general one.
     fn pick(&mut self, gpu: &mut Gpu, packing: &Packing) {
-        if self.picking.count == 0 { return }
-        self.gather()
-        let general = Version::general_one()
-        // Not along with all else a program loads at its start, which that would hold up.
-        if gpu.frames - self.loaded_in >= SETTLED_FRAMES { self.begin(gpu, &general) }
-        let wanted = self.picking.version(packing)
-        if self.version.is(&wanted) || self.has(&wanted) { return }
-        let mut next = wanted
-        if self.versions.len + self.building.len <= MOST_VERSIONS {
-            self.begin(gpu, &wanted)
-        } else if !self.is_building(&wanted) {
-            next = general
-            self.begin(gpu, &general)
-            if !self.said_too_many {
-                said_too_many(Share::share(if self.depth_only { &self.vertex } else { &self.fragment }))
-                self.said_too_many = true
-            }
-        }
-        if self.has(&general) { return }
-        self.finish(&next)
-        let _drawn = self.has(&next)
+        let wanted = self.versions.picking.version(packing)
+        let wgsl = if self.depth_only { self.vertex } else { self.fragment }
+        for version in self.versions.to_begin(&wanted, gpu.frames, wgsl).as_slice() { self.begin(gpu, &version) }
+        self.pipeline = self.versions.pick(&wanted)
     }
-
-    /// Whether `version` has been made: it's then drawn with.
-    fn has(&mut self, version: &Version) -> bool {
-        for made in &self.versions {
-            if made.version.is(version) {
-                self.version = *version
-                self.pipeline = made.pipeline
-                return true
-            }
-        }
-        false
-    }
-
-    fn is_building(&self, version: &Version) -> bool = self.building.as_slice().any(one => one.version.is(version))
 
     /// Has `version` made beside the program, if it hasn't been and isn't.
     fn begin(&mut self, gpu: &Gpu, version: &Version) {
-        if self.is_building(version) || self.versions.as_slice().any(made => made.version.is(version)) { return }
-        self.building.push(Building { version: *version, job: made_beside<A>(self.recipe(gpu, *version)) })
+        if self.versions.has(version) { return }
+        self.versions.begun(*version, made_beside<A>(self.recipe(gpu, *version)))
     }
-
-    /// Waits for `version`, if it's still being made.
-    fn finish(&mut self, version: &Version) {
-        let at = self.building.as_slice().position(one => one.version.is(version)) else return
-        let one = self.building.swap_remove(at) else return
-        self.keep(one.job.wait())
-    }
-
-    /// Takes in those that are done.
-    fn gather(&mut self) {
-        let mut done: List<MadeVersion> = List::empty()
-        for one in &mut self.building {
-            let made = one.job.poll() else continue
-            done.push(made)
-        }
-        for made in &done {
-            self.keep(made)
-            self.building.retain(one => !one.version.is(&made.version))
-        }
-    }
-
-    fn keep(&mut self, made: MadeVersion) { self.versions.push(made) }
 
     /// What `version` of it is made from.
     fn recipe(&self, gpu: &Gpu, version: Version) -> Recipe {
@@ -1433,7 +1342,7 @@ impl<A, U, K> Material<A, U, K> {
             layout: self.bindings.pipeline_layout
             vertex: self.vertex
             fragment: self.fragment
-            picking: self.picking
+            picking: self.versions.picking
             version
             targets
             blend
@@ -1456,7 +1365,7 @@ impl<A, U, K> Material<A, U, K> {
 
 impl Recipe {
     /// Made, for corners that are `A`s: what takes long.
-    fn made<A>(self) -> MadeVersion {
+    fn made<A>(self) -> Made<WGPURenderPipelineImpl> {
         let vertex_module = shader_module(self.device, self.vertex)
         let fragment_module = if self.depth_only { zeroed() } else { shader_module(self.device, self.fragment) }
         let vertex_constants = self.version.constants(&Picking::of(Share::share(&self.vertex)), &self.picking)
@@ -1529,6 +1438,6 @@ impl Recipe {
         let pipeline = wgpu_device_create_render_pipeline(self.device, &d)
         wgpu_pipeline_layout_release(self.layout)
         wgpu_device_release(self.device)
-        MadeVersion { version: self.version, pipeline }
+        Made { version: self.version, pipeline }
     }
 }

@@ -71,12 +71,17 @@ Each point has its section in `docs/tour.md`.
   is only needed to write the type, `Job<Mesh>`.
 - In a shader, `@variant if u.sea { … }` and `@variant match u.kind { … }` compile a version for each way, picked
   per draw by the uniform: only `bool`, `u32` and `i32` uniforms, joined with `!`, `&&`, `||`. It's a plain `if` on the CPU.
+  A version is built beside the program when first drawn with, and one with all of the code is drawn until it's there;
+  `material.build(&mut gpu, &[…])` makes them ahead. At most 64 a shader, so not on a number that changes each frame.
+  `som run --profile` says which `if`s are worth it.
 - C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
 
 ## Checking
 
 - `som check <path>` checks a program, file or folder without building it. `som run`, `som test`
   and `som build` do what they say, and `som format` lays files out the one way.
+  `som test --filter <name>` runs only the tests with that in their name, `--target web` builds for the
+  browser, and `som run <path> --profile` times each function and each of the GPU's passes.
 - Use `target/debug/som` from this repo after `cargo build`, not an installed `som`.
 - Once a change checks, run `som format` on the files you changed and `som check --fix` on the
   program, then look over what the fix changed and check again. A fix that breaks or changes
