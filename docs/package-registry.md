@@ -142,7 +142,7 @@ the namespace `stb::` (`use stb as s` renames it): the header is found in the pa
   sees C: a C++ library gets its `extern "C"` header from the glue.
 - **When:** the links are made wherever the package is read, so `som check` and the editor
   import its headers (fetching runs no code, so it isn't asked about); compiling is `som build`,
-  `som run` and `som test`'s, before anything is checked. Each file is compiled again only if it
+  `som run`, `som test` and `som check`'s, before anything is checked. Each file is compiled again only if it
   or a file it read changed, or how. Each library is a line of the build's progress, `extern`, with its `clone`, `patch` and `build` beside it.
   Nothing is compiled for another system yet.
 - **Where it is:** a folder like `libs/<name>` in the package's `.build/extern/<name>/`: the library,
@@ -174,16 +174,16 @@ Package {
 - **`run(program, args)`** is a `Command` (`std/package/package.som`); its `folder` is where it's
   run, relative to the `@package.som`, the package's own by default. `make` isn't special: cmake or a
   script is written the same way, and what to build for which system is for `@if`.
-- **When:** `som build`, `som run` and `som test` run the `build` of the program's `@package.som`
+- **When:** `som build`, `som run`, `som test` and `som check` run the `build` of the program's `@package.som`
   and of each package it uses, a package's after those of the ones it uses, before anything is
-  checked: the checks read the libraries. `som check` and the editor run nothing, and say
+  checked: the checks read the libraries. The editor runs nothing, and says
   how to build when a library isn't there. It's one `extern` step of the build's progress, and
   only there if something runs.
 - **Left to the program it runs:** som doesn't know what's up to date. `make` does, and a build
   that has nothing to do is quick.
 - **Another system:** nothing is run for `--platform` of another: the libraries here aren't its.
-- **None of it is run until it's accepted**, nor is C code compiled: `som build` shows what it would run and asks, and
-  `som build --accept` says yes beforehand, for a script or CI. It's asked about again only when it changes
+- **None of it is run until it's trusted**, nor is C code compiled: `som build` shows what it would run and asks, and
+  `som build --trust` says yes beforehand, for a script or CI. It's asked about again only when it changes
   (`docs/build-plan.md`).
 - **A failure** shows what the program printed.
 

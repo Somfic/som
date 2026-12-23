@@ -85,7 +85,7 @@ enum Command {
         #[command(flatten)]
         build: BuildArgs,
     },
-    /// Check a program for errors without compiling it
+    /// Check a program for errors without compiling it: only the C code of its packages is, if it changed
     Check {
         /// The program: a .som file, or a directory of them
         #[arg(default_value = ".")]
@@ -94,6 +94,8 @@ enum Command {
         /// program's own files, hints only with `--hints`. What's left is shown
         #[arg(long)]
         fix: bool,
+        #[command(flatten)]
+        trust: TrustArgs,
         #[command(flatten)]
         check: CheckArgs,
     },
@@ -152,6 +154,19 @@ enum Command {
     },
 }
 
+/// What's run besides som: the C code of the program's packages, and their commands.
+#[derive(Args)]
+struct TrustArgs {
+    /// Trust the C code and commands of the program's packages, which are run to build it. You're asked again
+    /// only when they change
+    #[arg(long)]
+    trust: bool,
+
+    /// Show the C code and commands of the program's packages, and do nothing
+    #[arg(long, conflicts_with = "trust")]
+    plan: bool,
+}
+
 #[derive(Args)]
 struct BuildArgs {
     #[command(flatten)]
@@ -160,14 +175,8 @@ struct BuildArgs {
     #[arg(short, long)]
     verbose: bool,
 
-    /// Accept what the build runs besides som, the C code and commands of its packages, and build. It's
-    /// asked about again only when that changes
-    #[arg(long)]
-    accept: bool,
-
-    /// Show everything the build runs besides som, and build nothing
-    #[arg(long, conflicts_with = "accept")]
-    plan: bool,
+    #[command(flatten)]
+    trust: TrustArgs,
 
     /// How much the C compiler optimizes: 0 (none), 1, 2, 3 (most), s (small), z (smallest)
     #[arg(
@@ -512,8 +521,8 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
 
     match cli.command {
-        Command::Run { path, build, .. } | Command::Test { path, build, .. } if build.plan => {
-            show_plan(&[path], &build, &targets(&build.check))
+        Command::Run { path, build, .. } | Command::Test { path, build, .. } if build.trust.plan => {
+            show_plan(&[path], &build.check, &targets(&build.check))
         }
         Command::Run { path, build, args } => run(&path, &build, &args, false),
         Command::Test { path, build, filter } => {
@@ -564,8 +573,8 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 ]);
                 return ExitCode::FAILURE;
             }
-            if build.plan {
-                return show_plan(&found, &build, &targets);
+            if build.trust.plan {
+                return show_plan(&found, &build.check, &targets);
             }
             let mut ok = true;
             for target in &targets {
@@ -623,8 +632,11 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
-        Command::Check { path, fix, check } => {
+        Command::Check { path, fix, trust, check } => {
             let targets = targets(&check);
+            if trust.plan {
+                return show_plan(&[path], &check, &targets);
+            }
             if !emits_apart(&check, &targets) {
                 return ExitCode::FAILURE;
             }
@@ -632,6 +644,12 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             for target in &targets {
                 let output = default_output(&path, target);
                 progress::start(format!("checking {}", program_name(&output)), &output);
+                // Its functions are checked against the C libraries made of it.
+                if !build_extern(&path, &check, &trust, target, "som check") {
+                    progress::finish(false);
+                    ok = false;
+                    continue;
+                }
                 let (checked, said) = match fix {
                     true => ui::kept(|| compile(&path, &check, target, &output, false)),
                     false => (compile(&path, &check, target, &output, false), Vec::new()),
@@ -1355,10 +1373,10 @@ fn report(path: &Path, failed: Failed) {
 }
 
 /// Compiles the C code of the package at `path` and the packages it uses, and runs their `build`s, once that's
-/// accepted: whether it could. `command` is what was typed.
-fn build_extern(path: &Path, build: &BuildArgs, target: &Target, command: &str) -> bool {
-    let planned = match som_driver::Plan::of(path, &options(&build.check, target, false)) {
-        Ok(plan) if !plan::accepted(&plan, build.accept, command, path) => return false,
+/// trusted: whether it could. `command` is what was typed.
+fn build_extern(path: &Path, check: &CheckArgs, trust: &TrustArgs, target: &Target, command: &str) -> bool {
+    let planned = match som_driver::Plan::of(path, &options(check, target, false)) {
+        Ok(plan) if !plan::trusted(&plan, trust.trust, command, path) => return false,
         Ok(plan) => plan.run(),
         Err(errors) => Err(errors),
     };
@@ -1366,14 +1384,14 @@ fn build_extern(path: &Path, build: &BuildArgs, target: &Target, command: &str) 
 }
 
 /// `--plan`: shows what building each of `paths` for each of `targets` runs.
-fn show_plan(paths: &[PathBuf], build: &BuildArgs, targets: &[Target]) -> ExitCode {
+fn show_plan(paths: &[PathBuf], check: &CheckArgs, targets: &[Target]) -> ExitCode {
     let mut code = ExitCode::SUCCESS;
     for target in targets {
         for path in paths {
             if paths.len() * targets.len() > 1 {
                 println!("== {} {}", path.display(), target.triple().map_or("", |t| t.name()));
             }
-            match som_driver::Plan::of(path, &options(&build.check, target, false)) {
+            match som_driver::Plan::of(path, &options(check, target, false)) {
                 Ok(plan) => plan::show(&plan),
                 Err(errors) => {
                     report_errors(path, errors);
@@ -1410,7 +1428,7 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
     let started = std::time::SystemTime::now();
-    let extern_built = build_extern(path, build, target, "som build");
+    let extern_built = build_extern(path, &build.check, &build.trust, target, "som build");
     let key = fresh_key(path, build, target);
     let exe = target.executable(&output);
     // Nothing's changed since it was built: building it again would make the same.
@@ -1530,7 +1548,7 @@ fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
     );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
-    if !build_extern(folder, build, target, "som build") {
+    if !build_extern(folder, &build.check, &build.trust, target, "som build") {
         progress::finish(false);
         return false;
     }
@@ -1700,7 +1718,7 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     let output = default_output(path, target);
     progress::start(format!("building {}", program_name(&output)), &output);
     let command = if test { "som test" } else { "som run" };
-    let checked = build_extern(path, build, target, command)
+    let checked = build_extern(path, &build.check, &build.trust, target, command)
         .then(|| compile(path, &build.check, target, &output, test))
         .flatten();
     let Some(checked) = checked else {

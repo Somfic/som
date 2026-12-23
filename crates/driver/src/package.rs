@@ -519,11 +519,16 @@ pub(crate) fn in_build_order(root: &Path, options: &Options) -> Result<Vec<Step>
         users: &mut HashMap<PathBuf, Vec<String>>,
         order: &mut Vec<Step>,
     ) -> Result<(), Vec<Error>> {
-        let Some(file) = package_file(&found.folder) else {
+        // The program's by the path it was given, as what's wrong in it is said at that.
+        let folder = match found.folder == crate::load::tidy(root) {
+            true => root,
+            false => &found.folder,
+        };
+        let Some(file) = package_file(folder) else {
             return Ok(());
         };
         let package = cached(&file, options)?;
-        for used in dependencies(&found.folder, root, options)? {
+        for used in dependencies(folder, root, options)? {
             let seen = users.contains_key(&used.folder);
             users
                 .entry(used.folder.clone())

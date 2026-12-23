@@ -8,7 +8,7 @@ const PROGRAM: &str = "fn main() -> i32 {\n    let x = 40;\n    x + 2\n}\n";
 fn som(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_som"))
         .current_dir(dir)
-        .env("SOM_ACCEPTED", dir.join(".accepted"))
+        .env("SOM_TRUSTED", dir.join(".trusted"))
         .args(args)
         .output()
         .expect("som runs")
@@ -550,18 +550,16 @@ fn a_package_builds_what_its_package_file_says_before_the_program_is_built() {
     write("shapes/shapes.som", "pub fn area(w: i32, h: i32) -> i32 = w * h\n");
     let log = dir.path().join("log");
 
-    // Checking runs nothing: an editor's checks mustn't start programs.
-    let out = som(&dir.path().join("app"), &["check", "."]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(!log.exists());
+    // Nothing is, until it's trusted, the program's own too: checking needs what it makes, so it asks as well.
+    for command in ["run", "check"] {
+        let out = som(&dir.path().join("app"), &[command, "."]);
+        let printed = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && printed.contains("runs      sh -c \"echo app"), "{printed}");
+        assert!(printed.contains(&format!("`som {command} --trust`")), "{printed}");
+        assert!(!log.exists());
+    }
 
-    // Nor does building, until what it runs is accepted, the program's own too.
-    let out = som(&dir.path().join("app"), &["run", "."]);
-    let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("runs      sh -c \"echo app"), "{printed}");
-    assert!(!log.exists());
-
-    let out = som(&dir.path().join("app"), &["run", "--accept", "."]);
+    let out = som(&dir.path().join("app"), &["run", "--trust", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "shapes\ntwo words\napp\n");
 }
@@ -575,14 +573,14 @@ fn a_build_that_fails_says_what_it_printed() {
         "Package { name: \"app\"\n    build: [run(\"sh\", [\"-c\", \"echo no compiler >&2; exit 3\"])] }\n",
     )
     .unwrap();
-    let out = som(dir.path(), &["run", "--accept", "."]);
+    let out = som(dir.path(), &["run", "--trust", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{printed}");
     assert!(printed.contains("failed (exit status: 3)") && printed.contains("no compiler"), "{printed}");
 }
 
 #[test]
-fn what_a_package_runs_is_shown_and_not_run_until_it_is_accepted() {
+fn what_a_package_runs_is_shown_and_not_run_until_it_is_trusted() {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
@@ -613,24 +611,24 @@ fn what_a_package_runs_is_shown_and_not_run_until_it_is_accepted() {
         let out = som_with_cache(&dir, &app, args);
         assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     };
-    refused(&["shapes  example.invalid/me/libs/shapes at 01234567, used by app", "runs      touch built at 01234567", "`som run --accept`"]);
+    refused(&["shapes  example.invalid/me/libs/shapes at 01234567, used by app", "runs      touch built at 01234567", "`som run --trust`"]);
     let plan = stdout(&som_with_cache(&dir, &app, &["build", "--plan"]));
-    assert!(plan.contains("touch built") && !plan.contains("(accepted)"), "{plan}");
+    assert!(plan.contains("touch built") && !plan.contains("(trusted)"), "{plan}");
     assert!(!built(0));
 
-    runs(&["run", "--accept", "."]);
+    runs(&["run", "--trust", "."]);
     assert!(built(0));
     // It's kept, for the next time.
     runs(&["run", "."]);
     let plan = stdout(&som_with_cache(&dir, &app, &["build", "--plan"]));
-    assert!(plan.contains("(accepted)"), "{plan}");
+    assert!(plan.contains("(trusted)"), "{plan}");
 
     // The same command can do something else at another commit.
     at(1);
     refused(&["- runs      touch built at 01234567", "+ runs      touch built at 12345678"]);
     assert!(!built(1));
-    runs(&["run", "--accept", "."]);
-    // Both are accepted: two programs can use two of them.
+    runs(&["run", "--trust", "."]);
+    // Both are trusted: two programs can use two of them.
     at(0);
     runs(&["run", "."]);
 }
@@ -657,7 +655,7 @@ fn a_package_that_only_compiles_c_is_asked_about_when_how_it_does_changes() {
     let (code, printed) = run(&["run", "."]);
     assert!(code == Some(1) && printed.contains("compiles  demo of example.invalid/me/libs at 01234567: answer.c"), "{printed}");
     assert!(printed.contains("1 file with ") && !printed.contains("! "), "{printed}");
-    let (code, printed) = run(&["run", "--accept", "."]);
+    let (code, printed) = run(&["run", "--trust", "."]);
     assert_eq!(code, Some(42), "{printed}");
 
     // Another commit of the package that compiles the same, the same way.
@@ -867,11 +865,11 @@ fn c_package(files: &[(&str, &str)], uses: &str) -> (tempfile::TempDir, std::pat
     (dir, app)
 }
 
-/// `som` with what it runs accepted, but where that's what is tested.
+/// `som` with what it runs trusted, but where that's what is tested.
 fn run_with_cache(dir: &tempfile::TempDir, app: &Path, args: &[&str]) -> Output {
     let mut args = args.to_vec();
-    if matches!(args[0], "run" | "build") {
-        args.insert(1, "--accept");
+    if matches!(args[0], "run" | "build" | "check") {
+        args.insert(1, "--trust");
     }
     som_with_cache(dir, app, &args)
 }
@@ -880,7 +878,7 @@ fn som_with_cache(dir: &tempfile::TempDir, app: &Path, args: &[&str]) -> Output 
     Command::new(env!("CARGO_BIN_EXE_som"))
         .current_dir(app)
         .env("SOM_CACHE", dir.path().join("cache"))
-        .env("SOM_ACCEPTED", dir.path().join("accepted"))
+        .env("SOM_TRUSTED", dir.path().join("trusted"))
         .args(args)
         .output()
         .expect("som runs")
@@ -917,12 +915,12 @@ fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
     assert!(app.join(".build/extern/demo/wasm32-wasi/libdemo.a").is_file());
     assert_eq!(std::fs::metadata(&object).unwrap().modified().unwrap(), made);
 
-    // Checking compiles nothing: without the library it says how to make it.
+    // Checking makes it too, as the program is checked against it.
     std::fs::remove_dir_all(app.join(".build/extern/demo/obj")).unwrap();
     std::fs::remove_file(app.join(".build/extern/demo/libdemo.a")).unwrap();
     let out = run_with_cache(&dir, &app, &["check", "."]);
-    let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("it isn't built yet: `som build`"), "{printed}");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(app.join(".build/extern/demo/libdemo.a").is_file());
 }
 
 #[test]
@@ -937,8 +935,8 @@ fn a_package_checked_before_its_c_library_is_made_finds_it_once_it_is() {
     .unwrap();
     std::fs::write(lib.join("lib.som"), "use demo\n\npub fn answer() -> i32 = demo::demo_answer()\n").unwrap();
     std::fs::write(app.join("main.som"), "use lib\n\nfn main() -> i32 = lib::answer()\n").unwrap();
-    // Checking compiles nothing, and keeps the package as it was checked.
-    let out = run_with_cache(&dir, &app, &["check", "."]);
+    // This compiles nothing, as an editor doesn't, and keeps the package as it was checked.
+    let out = run_with_cache(&dir, &app, &["api", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && printed.contains("it isn't built yet"), "{printed}");
     let out = run_with_cache(&dir, &app, &["run", "."]);

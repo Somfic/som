@@ -1,5 +1,5 @@
-//! What a build runs besides som, shown before it does: `som build` asks about what hasn't been accepted, or stops where
-//! nobody can answer; `--accept` accepts it, and `--plan` only shows it all (`docs/build-plan.md`).
+//! What a build runs besides som, shown before it does: `som build` asks about what isn't trusted yet, or stops where
+//! nobody can answer; `--trust` says it is, and `--plan` only shows it all (`docs/build-plan.md`).
 
 use std::io::{IsTerminal, Write};
 use std::path::Path;
@@ -11,26 +11,26 @@ use som_term::{style, text};
 
 use crate::{progress, ui};
 
-/// Whether `plan` may be run: it was accepted before, is with `--accept`, or is now, by who's asked. `command` is what
+/// Whether `plan` may be run: it was trusted before, is with `--trust`, or is now, by who's asked. `command` is what
 /// was typed, `som build`, and `path` what of.
-pub fn accepted(plan: &Plan, accept: bool, command: &str, path: &Path) -> bool {
-    let new: Vec<&Planned> = plan.unaccepted().collect();
+pub fn trusted(plan: &Plan, trust: bool, command: &str, path: &Path) -> bool {
+    let new: Vec<&Planned> = plan.untrusted().collect();
     if new.is_empty() {
         return true;
     }
-    if accept {
+    if trust {
         keep(plan, &new);
         return true;
     }
     progress::hide();
-    let mut shown = format!("This build runs code of {} you haven't accepted.\n\n", packages(new.len()));
+    let mut shown = format!("This runs code of {} you haven't said you trust.\n\n", packages(new.len()));
     for package in &new {
         shown.push_str(&package_text(package, false, som_term::color()));
     }
     let before = plan.packages.len() - new.len();
     if before > 0 {
         let are = if before == 1 { "is" } else { "are" };
-        shown.push_str(&format!("  {} more {are} as you accepted before.\n\n", packages(before)));
+        shown.push_str(&format!("  {} more {are} as you trusted before.\n\n", packages(before)));
     }
     eprint!("{shown}");
     let yes = can_answer().then(ask);
@@ -41,31 +41,31 @@ pub fn accepted(plan: &Plan, accept: bool, command: &str, path: &Path) -> bool {
             true
         }
         Some(false) => {
-            ui::error("not accepted, so nothing has been run");
+            ui::error("not trusted, so nothing has been run");
             false
         }
         None => {
             let again = match path == Path::new(".") {
-                true => format!("{command} --accept"),
-                false => format!("{command} --accept {}", path.display()),
+                true => format!("{command} --trust"),
+                false => format!("{command} --trust {}", path.display()),
             };
             ui::diagnostic(
-                &Diagnostic::error("nothing has been run: it has to be accepted first, and nobody can be asked here")
-                    .with_hint(msg![message::command(again), " accepts it, and builds"]),
+                &Diagnostic::error("nothing has been run: you have to say you trust it first, and nobody can be asked here")
+                    .with_hint(msg![message::command(again), " says so, and goes on"]),
             );
             false
         }
     }
 }
 
-/// Shows everything `plan` runs, what's accepted too.
+/// Shows everything `plan` runs, what's trusted too.
 pub fn show(plan: &Plan) {
     let color = std::io::stdout().is_terminal() && som_term::color();
     if plan.packages.is_empty() {
-        println!("This build runs nothing but som.");
+        println!("This runs nothing but som.");
         return;
     }
-    println!("This build runs code of {}.\n", packages(plan.packages.len()));
+    println!("This runs code of {}.\n", packages(plan.packages.len()));
     for package in &plan.packages {
         print!("{}", package_text(package, true, color));
     }
@@ -79,11 +79,11 @@ fn packages(count: usize) -> String {
 }
 
 fn keep(plan: &Plan, new: &[&Planned]) {
-    if let Err(e) = plan.accept() {
-        ui::diagnostic(&Diagnostic::warning(format!("what you accepted will be asked again: {e}")));
+    if let Err(e) = plan.trust() {
+        ui::diagnostic(&Diagnostic::warning(format!("what you trust will be asked again: {e}")));
     }
     let names: Vec<&str> = new.iter().map(|p| p.name.as_str()).collect();
-    ui::success("accepted", names.join(", "));
+    ui::success("trusted", names.join(", "));
 }
 
 /// Whether there's someone to ask: a terminal both ways, and not a machine that builds by itself, which can have
@@ -94,7 +94,7 @@ fn can_answer() -> bool {
 }
 
 fn ask() -> bool {
-    eprint!("Accept this and build? [y/N] ");
+    eprint!("Trust this and go on? [y/N] ");
     let _ = std::io::stderr().flush();
     let asked = std::time::Instant::now();
     let mut answer = String::new();
@@ -113,8 +113,8 @@ fn package_text(package: &Planned, whole: bool, color: bool) -> String {
         false => format!("used by {}", package.used_by.join(", ")),
     };
     let mut out = format!("  {name}  {}, {used_by}", short(&package.place));
-    if whole && matches!(package.state, State::Accepted) {
-        out.push_str(&dim(" (accepted)"));
+    if whole && matches!(package.state, State::Trusted) {
+        out.push_str(&dim(" (trusted)"));
     }
     out.push('\n');
     match &package.state {

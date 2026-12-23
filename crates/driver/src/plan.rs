@@ -1,9 +1,9 @@
 //! What a build runs besides som: the C code the program's packages are built with, how it's compiled, and the
-//! programs each `build` starts. Whoever builds it accepts that first, and what they accepted is kept on this
+//! programs each `build` starts. Whoever builds it says they trust that first, and what they trusted is kept on this
 //! computer, so it's asked about again only when it changes (`docs/build-plan.md`).
 //!
-//! `~/.som/accepted/` has a file for each package, named after its repository, or its folder if it's of this
-//! computer. Its first line is that name, whole; then each thing that was accepted of it, the lines of the plan,
+//! `~/.som/trusted/` has a file for each package, named after its repository, or its folder if it's of this
+//! computer. Its first line is that name, whole; then each thing that was trusted of it, the lines of the plan,
 //! after an empty line. Several, as two programs can use a package at two commits.
 
 use std::path::{Path, PathBuf};
@@ -33,9 +33,9 @@ pub struct Planned {
     key: String,
 }
 
-/// Whether what a package runs was accepted.
+/// Whether what a package runs is trusted.
 pub enum State {
-    Accepted,
+    Trusted,
     New,
     /// It was, but it was these lines then.
     Changed(Vec<String>),
@@ -45,7 +45,7 @@ pub enum State {
 pub struct Line {
     /// `runs`, `compiles`, `flags`: what's said is about.
     pub verb: &'static str,
-    /// What's accepted, with the verb: a change to it is asked about again.
+    /// What's trusted, with the verb: a change to it is asked about again.
     pub text: String,
     /// More, to see what it comes down to, which isn't compared.
     pub details: Vec<String>,
@@ -88,17 +88,17 @@ impl Plan {
         })
     }
 
-    /// Those that weren't accepted as they are.
-    pub fn unaccepted(&self) -> impl Iterator<Item = &Planned> {
-        (self.packages.iter()).filter(|p| !matches!(p.state, State::Accepted))
+    /// Those that aren't trusted as they are.
+    pub fn untrusted(&self) -> impl Iterator<Item = &Planned> {
+        (self.packages.iter()).filter(|p| !matches!(p.state, State::Trusted))
     }
 
-    /// Keeps that all of it is accepted, for the next build: or why it can't be kept.
-    pub fn accept(&self) -> Result<(), String> {
-        self.unaccepted().try_for_each(Planned::accept)
+    /// Keeps that all of it is trusted, for the next time: or why it can't be kept.
+    pub fn trust(&self) -> Result<(), String> {
+        self.untrusted().try_for_each(Planned::trust)
     }
 
-    /// Runs it, accepted or not: that's for who calls this.
+    /// Runs it, trusted or not: that's for who calls this.
     pub fn run(&self) -> Result<(), Vec<Error>> {
         match self.packages.is_empty() {
             true => Ok(()),
@@ -305,15 +305,15 @@ fn plain(text: &str) -> String {
         .collect()
 }
 
-/// Where what's accepted is kept: `$SOM_ACCEPTED`, or `~/.som/accepted`. Not in the program's folder: a repository
-/// could say its own commands are accepted.
+/// Where what's trusted is kept: `$SOM_TRUSTED`, or `~/.som/trusted`. Not in the program's folder: a repository
+/// could say its own commands are.
 fn folder() -> Result<PathBuf, String> {
-    if let Some(folder) = std::env::var_os("SOM_ACCEPTED").filter(|f| !f.is_empty()) {
+    if let Some(folder) = std::env::var_os("SOM_TRUSTED").filter(|f| !f.is_empty()) {
         return Ok(PathBuf::from(folder));
     }
     std::env::home_dir()
         .filter(|home| home.is_absolute())
-        .map(|home| home.join(".som").join("accepted"))
+        .map(|home| home.join(".som").join("trusted"))
         .ok_or_else(|| "there's no home folder to keep it in".to_string())
 }
 
@@ -334,8 +334,8 @@ fn file_of(key: &str) -> Result<PathBuf, String> {
     Ok(folder()?.join(format!("{}-{hash:016x}", &name[start..])))
 }
 
-/// What was accepted of `key`, each the lines of a plan, the last accepted last.
-fn accepted(key: &str) -> Vec<Vec<String>> {
+/// What was trusted of `key`, each the lines of a plan, the last one last.
+fn trusted(key: &str) -> Vec<Vec<String>> {
     let text = file_of(key).and_then(|file| std::fs::read_to_string(file).map_err(|e| e.to_string()));
     let text = text.unwrap_or_default();
     let mut blocks = text
@@ -347,7 +347,7 @@ fn accepted(key: &str) -> Vec<Vec<String>> {
     }
 }
 
-/// Whether `lines` were accepted of `key`: all of it, but for another system what was accepted can also have the
+/// Whether `lines` were trusted of `key`: all of it, but for another system what was trusted can also have the
 /// commands that aren't run for it.
 fn state(key: &str, lines: &[Line], cross: bool) -> State {
     let lines: Vec<String> = lines.iter().map(Line::kept).collect();
@@ -355,19 +355,19 @@ fn state(key: &str, lines: &[Line], cross: bool) -> State {
     let same = |block: &Vec<String>| {
         (block.iter().filter(|line| !(cross && line.starts_with(&runs)))).eq(lines.iter())
     };
-    let mut before = accepted(key);
+    let mut before = trusted(key);
     match before.iter().any(same) {
-        true => State::Accepted,
+        true => State::Trusted,
         false => before.pop().map_or(State::New, State::Changed),
     }
 }
 
 impl Planned {
-    /// Keeps that it's accepted as it is.
-    fn accept(&self) -> Result<(), String> {
+    /// Keeps that it's trusted as it is.
+    fn trust(&self) -> Result<(), String> {
         let file = file_of(&self.key)?;
         let mut blocks = vec![vec![self.key.clone()]];
-        blocks.extend(accepted(&self.key));
+        blocks.extend(trusted(&self.key));
         blocks.push(self.lines.iter().map(Line::kept).collect());
         let text = (blocks.iter())
             .map(|block| block.join("\n") + "\n")

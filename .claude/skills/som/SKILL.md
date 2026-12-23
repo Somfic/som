@@ -82,6 +82,8 @@ Each point has its section in `docs/tour.md`.
   and `som build` do what they say, and `som format` lays files out the one way.
   `som test --filter <name>` runs only the tests with that in their name, `--target web` builds for the
   browser, and `som run <path> --profile` times each function and each of the GPU's passes.
+- All of these first compile the C code of the program's packages and run their `build` commands, and stop with exit code 1
+  and what that would be if it isn't trusted yet. Read it, and add `--trust` if it's what you expect of those packages.
 - Use `target/debug/som` from this repo after `cargo build`, not an installed `som`.
 - Once a change checks, run `som format` on the files you changed and `som check --fix` on the
   program, then look over what the fix changed and check again. A fix that breaks or changes

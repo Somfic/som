@@ -187,13 +187,13 @@ jobs:
           for dir in std example/*/; do
             dir=${dir%/}
             [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
-            if ! out=$("$som" check "$dir" 2>&1); then
+            if ! out=$("$som" check --trust "$dir" 2>&1); then
               echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
               continue
             fi
-            "$som" check --hints --fix "$dir" > /dev/null 2>&1 || true
+            "$som" check --trust --hints --fix "$dir" > /dev/null 2>&1 || true
             "$som" format "$dir" > /dev/null 2>&1 || true
-            if ! out=$("$som" check "$dir" 2>&1); then
+            if ! out=$("$som" check --trust "$dir" 2>&1); then
               echo "::error title=$dir doesn't check once fixed::$(why "$out")"
               broken=1
             fi
