@@ -842,6 +842,26 @@ fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
 }
 
 #[test]
+fn a_package_checked_before_its_c_library_is_made_finds_it_once_it_is() {
+    let (dir, app) = c_package(&ANSWER, "local(\"../lib\")");
+    let lib = dir.path().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(
+        lib.join("@package.som"),
+        "Package { name: \"lib\"\n    uses: [Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", header: \"answer.h\", sources: [\"answer.c\"] }] }\n",
+    )
+    .unwrap();
+    std::fs::write(lib.join("lib.som"), "use demo\n\npub fn answer() -> i32 = demo::demo_answer()\n").unwrap();
+    std::fs::write(app.join("main.som"), "use lib\n\nfn main() -> i32 = lib::answer()\n").unwrap();
+    // Checking compiles nothing, and keeps the package as it was checked.
+    let out = run_with_cache(&dir, &app, &["check", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("it isn't built yet"), "{printed}");
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn the_package_s_own_c_is_compiled_with_what_it_is_built_with() {
     let (dir, app) = c_package(
         &ANSWER,

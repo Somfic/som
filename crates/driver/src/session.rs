@@ -311,7 +311,7 @@ impl Session {
         let chain = Chain::of(&folder, options)?;
         let used: Vec<String> = chain.libraries.iter().map(|l| l.stamp.clone()).collect();
         let used: Vec<&str> = used.iter().map(String::as_str).collect();
-        let stamp = library_stamp(&chain.std.1, &used, &name, &folder);
+        let stamp = library_stamp(&chain.std.1, &used, &name, &folder, &options.toolchain.target);
         let root = chain.root.clone();
         let before = chain.saved_or_check(options)?;
         let unit = (name.clone(), folder.clone());
@@ -382,7 +382,7 @@ impl Chain {
                 .filter(|l| uses.contains(&l.unit.0))
                 .map(|l| l.stamp.as_str())
                 .collect();
-            let stamp = library_stamp(&std_stamp, &used, &unit.0, &unit.1);
+            let stamp = library_stamp(&std_stamp, &used, &unit.0, &unit.1, &toolchain.target);
             libraries.push(Member {
                 path: build.join(format!("{}.sompkg", unit.0)),
                 unit,
@@ -570,14 +570,48 @@ fn stamp(root: &Path, toolchain: &toolchain::Toolchain) -> String {
 
 /// What library `name` in `folder` has to have been saved with: the standard library's
 /// stamp `std`, the stamps of the libraries it uses, `used`, and every file of the library's,
-/// its headers and scripts too.
-fn library_stamp(std: &str, used: &[&str], name: &str, folder: &Path) -> String {
+/// its headers and scripts too, and the C libraries made of the C code it's built with, for `target`.
+fn library_stamp(
+    std: &str,
+    used: &[&str],
+    name: &str,
+    folder: &Path,
+    target: &toolchain::Target,
+) -> String {
     let mut h = DefaultHasher::new();
     std.hash(&mut h);
     used.hash(&mut h);
     name.hash(&mut h);
     hash_files(folder, |_| true, &mut h);
+    hash_made(folder, target, &mut h);
     format!("// som {name} v{FORMAT} {:016x}", h.finish())
+}
+
+/// Hashes the C libraries made for `target` in the package in `folder`, `.build/extern/<name>/lib<name>.a`, by
+/// path, size and time: what's imported of one is what it has, and names its file, and one that isn't made is
+/// an error that's kept with the package.
+fn hash_made(folder: &Path, target: &toolchain::Target, h: &mut DefaultHasher) {
+    let made = folder
+        .join(toolchain::BUILD_DIR)
+        .join(crate::extern_code::EXTERN_DIR);
+    let Ok(entries) = std::fs::read_dir(made) else {
+        return;
+    };
+    let mut libraries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    libraries.sort();
+    for library in libraries {
+        let Some(name) = library.file_name() else {
+            continue;
+        };
+        for dir in crate::extern_dir::library_dirs(&library, target) {
+            for file in target.library_files(&name.to_string_lossy()) {
+                let path = dir.join(file);
+                if let Ok(meta) = std::fs::metadata(&path) {
+                    (path, meta.len(), meta.modified().ok()).hash(h);
+                }
+            }
+        }
+    }
 }
 
 /// Hashes the files in `dir` and its folders that are `wanted`, by path and contents.
