@@ -138,7 +138,6 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [x] Match guards (`pat if cond`): no explanation that they don't exist.
   Fixed (2026-12-06).
 - [ ] `Vec::new` doesn't get the `List` hint that `Vec<T>` gets.
-- [ ] A string literal inside `"{…}"` ends the outer string; the error talks about braces instead of the quote. Suggest binding it to a variable.
 
 ### Faded hints
 
