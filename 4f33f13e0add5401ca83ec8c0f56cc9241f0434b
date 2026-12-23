@@ -1,0 +1,2629 @@
+version 0.41.2
+source builtins.som fbe415941f868f37
+source bytes/bytes.som 5120ade093341185
+source compress/compress.som 67647f4bac96afc8
+source data/array.som ee0610a7b82232cf
+source data/char.som 13dfb6adb620fe77
+source data/color.som d517ea3449c9e6bb
+source data/list.som af0c9d7a2bbb2c29
+source data/map.som ef92127688a31613
+source data/matrix.som d17154e44d7232e8
+source data/quat.som d1122e58c60de709
+source data/queue.som d012c85427468d5e
+source data/set.som 6eaae51848d2993e
+source data/sort.som 21a8445dcd1e5eed
+source data/string.som 6fb1724996508e86
+source data/transform.som bcda797cca96dc7f
+source data/vector.som e6da5f0163762e38
+source error.som 94cedcc8aaeb2ff4
+source gpu/accelerated.som 7d26a405f93bac50
+source gpu/buffer.som 72f1cc1dee3b410c
+source gpu/camera.som d0a740202998973b
+source gpu/gpu.som b18316ab624ea43b
+source gpu/grid.som d32bee88922c14d0
+source gpu/history.som 683df47d89655456
+source gpu/image.som af32af9c901d54eb
+source gpu/ray/mesh.som 0653f69474a917c4
+source gpu/ray/packed.som e4d47e50dc5b7b71
+source gpu/ray/ray.som 3d95081446eab1ec
+source gpu/ray/scene.som de0b9960a054afe9
+source gpu/ray/tree.som 9d5f9e867c2623c5
+source gpu/ray/walk.som ba7e27bd45b12d1d
+source gpu/reproject.som 44a6d7b0d423f576
+source gpu/texture.som 6fc1b091e919ed50
+source gpu/uniform.som e108a92b4bad7ae0
+source gpu/window.som 23eaf31118f6f43e
+source hash.som b793bfde5083ac9d
+source io/dir.som 35608e3bf3e0fea5
+source io/env.som 76398f572a6e3e61
+source io/error.som 7e4f6272da45fe47
+source io/file.som 0540acee6e7ad6f8
+source io/process.som 7fb690e7748c8f09
+source io/std.som 9b4fe52588606e2c
+source iter/adapter.som ddfbce18b7a1be9d
+source iter/collect.som 797ccf590bf1753c
+source iter/comparable.som 38a9f0c1ade13cca
+source iter/copies.som 066868658f03bd35
+source iter/indexing.som 0dcaefe8c4678962
+source iter/iter.som 486281a7c7974426
+source iter/map.som a09919f0d564ca8d
+source iter/more.som b14f3701ad210cef
+source iter/range.som 5de7e3a9465884d6
+source iter/totals.som 51c18b1f093006db
+source iter/where.som c61d6a96fb9a7a8c
+source math.som 1327746653c1fbcb
+source mem/alloc.som 874c613990f86bb8
+source mem/arc.som 82bc98512d8f86e2
+source mem/mem.som c89b05c65789da7d
+source mem/rc.som e9ed699dd13379a4
+source noise/blue.som 47643a670688777c
+source noise/noise.som eaf81645f6c24ba7
+source package/package.som 2644e22dbd9b51d7
+source parallel/parallel.som b93a4558e9aa1ad3
+source parse.som 2593e69fb81b8803
+source prelude.som 9354290bd11779a4
+source profile/profile.som e0a23c154519a699
+source random.som 8c7327ac311edd7f
+source task/task.som 31b99f74adb1dad7
+source testing.som b243abe95395b1b7
+source traits.som 3342b4fcae147b57
+source tuple.som ecbdf5c399aaee9e
+source wgsl/wgsl.som a5369cb5286ebd99
+mod som
+enum Os { Linux, MacOs, Windows, Web }
+const OS: Os = Os::Linux
+const LINUX: bool = true
+const MACOS: bool = false
+const WINDOWS: bool = false
+const WEB: bool = false
+const GPU: bool = false
+const PROFILING: bool = false
+const GPU_SUPPORTS_RAY_QUERIES: bool = false
+struct Failure { message: string, at: Location, impossible: bool }
+struct Location { file: cstr, line: u32, column: u32, function: cstr }
+impl Copy for Location
+fn print_failure(failure: &Failure)
+fn assert_eq<T: Eq>(actual: T, expected: T)
+fn assert_eq<T: Eq>(actual: T, expected: T, error_message: string)
+fn assert(predicate: bool)
+fn assert(predicate: bool, error_message: string)
+struct Error { .. }
+impl Parallel for Error
+impl Drop for Error
+enum Outcome<T> { Ok(T), Failed(Error) }
+impl Display for Error
+struct Hasher { .. }
+impl Hasher {
+    fn new() -> Hasher
+    prop finish: u64
+    fn new(seed: u64) -> Hasher
+    fn write(&mut self, byte: u8)
+    fn write(&mut self, bytes: &[u8])
+    fn write(&mut self, n: u64)
+}
+trait Hash {
+    fn hash(&self, hasher: &mut Hasher)
+}
+any Hash
+attribute Hash
+impl<T: Hash, N: usize> Hash for [T; N]
+impl<T: Hash> Hash for &T
+impl Hash for u8
+impl Hash for u64
+impl Hash for u16
+impl Hash for u32
+impl Hash for usize
+impl Hash for i8
+impl Hash for i16
+impl Hash for i32
+impl Hash for i64
+impl Hash for isize
+impl Hash for u128
+impl Hash for i128
+impl Hash for bool
+impl<T: Integer> Hash for T
+impl f32 {
+    const PI: f32 = 3.14159265358979323846
+    const TAU: f32 = 6.28318530717958647692
+    const E: f32 = 2.71828182845904523536
+    const SQRT_2: f32 = 1.41421356237309504880
+    const LN_2: f32 = 0.69314718055994530942
+    const LN_10: f32 = 2.30258509299404568402
+    const MAX: f32 = 3.40282347e38
+    const MIN: f32 = -3.40282347e38
+    const EPSILON: f32 = 1.1920929e-7
+    const INFINITY: f32 = 1.0 / 0.0
+    const NEG_INFINITY: f32 = -1.0 / 0.0
+    fn pow(self, power: f32) -> f32
+    fn sqrt(self) -> f32
+    fn sin(self) -> f32
+    fn sinh(self) -> f32
+    fn cos(self) -> f32
+    fn cosh(self) -> f32
+    fn tan(self) -> f32
+    fn tanh(self) -> f32
+    fn atan2(y: f32, x: f32) -> f32
+    fn asin(self) -> f32
+    fn acos(self) -> f32
+    fn atan(self) -> f32
+    fn asinh(self) -> f32
+    fn acosh(self) -> f32
+    fn atanh(self) -> f32
+    fn to_radians(self) -> f32
+    fn to_degrees(self) -> f32
+    fn hypot(self, other: f32) -> f32
+    fn cbrt(self) -> f32
+    fn inverse_sqrt(self) -> f32
+    fn exp2(self) -> f32
+    fn log10(self) -> f32
+    fn rem(self, other: f32) -> f32
+    fn modulo(self, other: f32) -> f32
+    fn saturate(self) -> f32
+    fn exp(self) -> f32
+    fn ln(self) -> f32
+    fn log2(self) -> f32
+    fn abs(self) -> f32
+    fn sign(self) -> f32
+    fn signum(self) -> f32
+    fn floor(self) -> f32
+    fn ceil(self) -> f32
+    fn round(self) -> f32
+    fn trunc(self) -> f32
+    fn fract(self) -> f32
+    fn min(self, other: f32) -> f32
+    fn max(self, other: f32) -> f32
+    fn clamp(self, low: f32, high: f32) -> f32
+    fn mix(self, to: f32, t: f32) -> f32
+    fn step(self, edge: f32) -> f32
+    fn smoothstep(self, low: f32, high: f32) -> f32
+}
+impl f64 {
+    const PI: f64 = 3.14159265358979323846
+    const HALF_PI: f64 = PI / 2.0
+    const TAU: f64 = 6.28318530717958647692
+    const E: f64 = 2.71828182845904523536
+    const SQRT_2: f64 = 1.41421356237309504880
+    const LN_2: f64 = 0.69314718055994530942
+    const LN_10: f64 = 2.30258509299404568402
+    const MAX: f64 = 1.7976931348623157e308
+    const MIN: f64 = -1.7976931348623157e308
+    const EPSILON: f64 = 2.220446049250313e-16
+    const INFINITY: f64 = 1.0 / 0.0
+    const NEG_INFINITY: f64 = -1.0 / 0.0
+    fn pow(self, power: f64) -> f64
+    fn sqrt(self) -> f64
+    fn abs(self) -> f64
+    fn sign(self) -> f64
+    fn signum(self) -> f64
+    fn floor(self) -> f64
+    fn ceil(self) -> f64
+    fn round(self) -> f64
+    fn trunc(self) -> f64
+    fn exp(self) -> f64
+    fn ln(self) -> f64
+    fn log2(self) -> f64
+    fn fract(self) -> f64
+    fn mix(self, to: f64, t: f64) -> f64
+    fn step(self, edge: f64) -> f64
+    fn smoothstep(self, low: f64, high: f64) -> f64
+    fn min(self, other: f64) -> f64
+    fn max(self, other: f64) -> f64
+    fn clamp(self, low: f64, high: f64) -> f64
+    fn sin(rads: f64) -> f64
+    fn sinh(rads: f64) -> f64
+    fn cos(rads: f64) -> f64
+    fn cosh(rads: f64) -> f64
+    fn asin(self) -> f64
+    fn acos(self) -> f64
+    fn atan(self) -> f64
+    fn atan2(y: f64, x: f64) -> f64
+    fn asinh(self) -> f64
+    fn acosh(self) -> f64
+    fn atanh(self) -> f64
+    fn to_radians(self) -> f64
+    fn to_degrees(self) -> f64
+    fn hypot(self, other: f64) -> f64
+    fn cbrt(self) -> f64
+    fn exp2(self) -> f64
+    fn log10(self) -> f64
+    fn rem(self, other: f64) -> f64
+    fn modulo(self, other: f64) -> f64
+    fn saturate(self) -> f64
+    fn tan(rads: f64) -> f64
+    fn tanh(rads: f64) -> f64
+}
+impl i8 {
+    fn min(self, other: i8) -> i8 @contract result <= self && result <= other
+    fn max(self, other: i8) -> i8 @contract result >= self && result >= other
+    fn clamp(self, low: i8, high: i8) -> i8 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> i8
+}
+impl i16 {
+    fn min(self, other: i16) -> i16 @contract result <= self && result <= other
+    fn max(self, other: i16) -> i16 @contract result >= self && result >= other
+    fn clamp(self, low: i16, high: i16) -> i16 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> i16
+}
+impl i32 {
+    fn min(self, other: i32) -> i32 @contract result <= self && result <= other
+    fn max(self, other: i32) -> i32 @contract result >= self && result >= other
+    fn clamp(self, low: i32, high: i32) -> i32 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> i32
+}
+impl i64 {
+    fn min(self, other: i64) -> i64 @contract result <= self && result <= other
+    fn max(self, other: i64) -> i64 @contract result >= self && result >= other
+    fn clamp(self, low: i64, high: i64) -> i64 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> i64
+}
+impl i128 {
+    fn min(self, other: i128) -> i128 @contract result <= self && result <= other
+    fn max(self, other: i128) -> i128 @contract result >= self && result >= other
+    fn clamp(self, low: i128, high: i128) -> i128 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> i128
+}
+impl isize {
+    fn min(self, other: isize) -> isize @contract result <= self && result <= other
+    fn max(self, other: isize) -> isize @contract result >= self && result >= other
+    fn clamp(self, low: isize, high: isize) -> isize @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> isize
+}
+impl u8 {
+    fn min(self, other: u8) -> u8 @contract result <= self && result <= other
+    fn max(self, other: u8) -> u8 @contract result >= self && result >= other
+    fn clamp(self, low: u8, high: u8) -> u8 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> u8
+}
+impl u16 {
+    fn min(self, other: u16) -> u16 @contract result <= self && result <= other
+    fn max(self, other: u16) -> u16 @contract result >= self && result >= other
+    fn clamp(self, low: u16, high: u16) -> u16 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> u16
+}
+impl u32 {
+    fn min(self, other: u32) -> u32 @contract result <= self && result <= other
+    fn max(self, other: u32) -> u32 @contract result >= self && result >= other
+    fn clamp(self, low: u32, high: u32) -> u32 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> u32
+}
+impl u64 {
+    fn min(self, other: u64) -> u64 @contract result <= self && result <= other
+    fn max(self, other: u64) -> u64 @contract result >= self && result >= other
+    fn clamp(self, low: u64, high: u64) -> u64 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> u64
+}
+impl u128 {
+    fn min(self, other: u128) -> u128 @contract result <= self && result <= other
+    fn max(self, other: u128) -> u128 @contract result >= self && result >= other
+    fn clamp(self, low: u128, high: u128) -> u128 @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> u128
+}
+impl usize {
+    fn min(self, other: usize) -> usize @contract result <= self && result <= other
+    fn max(self, other: usize) -> usize @contract result >= self && result >= other
+    fn clamp(self, low: usize, high: usize) -> usize @contract low > high || result >= low && result <= high
+    fn pow(self, power: u32) -> usize
+}
+impl u8 {
+    fn gcd(self, other: u8) -> u8
+    fn modulo(self, other: u8) -> u8 @require other != 0
+    fn div_ceil(self, other: u8) -> u8 @require other != 0
+    fn lcm(self, other: u8) -> u8
+}
+impl u16 {
+    fn gcd(self, other: u16) -> u16
+    fn modulo(self, other: u16) -> u16 @require other != 0
+    fn div_ceil(self, other: u16) -> u16 @require other != 0
+    fn lcm(self, other: u16) -> u16
+}
+impl u32 {
+    fn gcd(self, other: u32) -> u32
+    fn modulo(self, other: u32) -> u32 @require other != 0
+    fn div_ceil(self, other: u32) -> u32 @require other != 0
+    fn lcm(self, other: u32) -> u32
+}
+impl u64 {
+    fn gcd(self, other: u64) -> u64
+    fn modulo(self, other: u64) -> u64 @require other != 0
+    fn div_ceil(self, other: u64) -> u64 @require other != 0
+    fn lcm(self, other: u64) -> u64
+}
+impl u128 {
+    fn gcd(self, other: u128) -> u128
+    fn modulo(self, other: u128) -> u128 @require other != 0
+    fn div_ceil(self, other: u128) -> u128 @require other != 0
+    fn lcm(self, other: u128) -> u128
+}
+impl usize {
+    fn gcd(self, other: usize) -> usize
+    fn modulo(self, other: usize) -> usize @require other != 0
+    fn div_ceil(self, other: usize) -> usize @require other != 0
+    fn lcm(self, other: usize) -> usize
+}
+impl i8 {
+    fn gcd(self, other: i8) -> i8
+    fn abs(self) -> i8
+    fn signum(self) -> i8
+    fn modulo(self, other: i8) -> i8 @require other != 0
+    fn div_ceil(self, other: i8) -> i8 @require other != 0
+    fn lcm(self, other: i8) -> i8
+}
+impl i16 {
+    fn gcd(self, other: i16) -> i16
+    fn abs(self) -> i16
+    fn signum(self) -> i16
+    fn modulo(self, other: i16) -> i16 @require other != 0
+    fn div_ceil(self, other: i16) -> i16 @require other != 0
+    fn lcm(self, other: i16) -> i16
+}
+impl i32 {
+    fn gcd(self, other: i32) -> i32
+    fn abs(self) -> i32
+    fn signum(self) -> i32
+    fn modulo(self, other: i32) -> i32 @require other != 0
+    fn div_ceil(self, other: i32) -> i32 @require other != 0
+    fn lcm(self, other: i32) -> i32
+}
+impl i64 {
+    fn gcd(self, other: i64) -> i64
+    fn abs(self) -> i64
+    fn signum(self) -> i64
+    fn modulo(self, other: i64) -> i64 @require other != 0
+    fn div_ceil(self, other: i64) -> i64 @require other != 0
+    fn lcm(self, other: i64) -> i64
+}
+impl i128 {
+    fn gcd(self, other: i128) -> i128
+    fn abs(self) -> i128
+    fn signum(self) -> i128
+    fn modulo(self, other: i128) -> i128 @require other != 0
+    fn div_ceil(self, other: i128) -> i128 @require other != 0
+    fn lcm(self, other: i128) -> i128
+}
+impl isize {
+    fn gcd(self, other: isize) -> isize
+    fn abs(self) -> isize
+    fn signum(self) -> isize
+    fn modulo(self, other: isize) -> isize @require other != 0
+    fn div_ceil(self, other: isize) -> isize @require other != 0
+    fn lcm(self, other: isize) -> isize
+}
+impl i64 {
+    fn parse(text: string) -> i64?
+}
+impl u64 {
+    fn parse(text: string) -> u64?
+}
+impl i8 {
+    fn parse(text: string) -> i8?
+}
+impl i16 {
+    fn parse(text: string) -> i16?
+}
+impl i32 {
+    fn parse(text: string) -> i32?
+}
+impl isize {
+    fn parse(text: string) -> isize?
+}
+impl u8 {
+    fn parse(text: string) -> u8?
+}
+impl u16 {
+    fn parse(text: string) -> u16?
+}
+impl u32 {
+    fn parse(text: string) -> u32?
+}
+impl usize {
+    fn parse(text: string) -> usize?
+}
+impl f64 {
+    fn parse(text: string) -> f64?
+}
+impl f32 {
+    fn parse(text: string) -> f32?
+}
+use som::data
+use som::iter
+type Predicate<T> = fn(T) -> bool
+struct Random { .. }
+impl Random {
+    fn new(seed: u32) -> Random
+    fn new(a: u32, b: u32) -> Random
+    fn new(a: u32, b: u32, c: u32) -> Random
+    fn next_u32(&mut self) -> u32
+    fn next(&mut self) -> f32
+    fn range(&mut self, low: f32, high: f32) -> f32
+    fn below(&mut self, n: u32) -> u32
+    fn chance(&mut self, p: f32) -> bool
+    fn halton(index: u32, base: u32) -> f32 @require base > 1
+    fn direction(&mut self) -> Vector<3, f32>
+}
+struct Manual<T> { value: T }
+trait From<T> {
+    fn from(value: T) -> Self
+}
+trait Cast<T> {
+    fn cast(self) -> T
+}
+trait Downcast<T> {
+    fn downcast(self) -> T?
+}
+trait Default {
+    fn default() -> Self
+}
+impl Default for u8
+impl Default for u16
+impl Default for u32
+impl Default for u64
+impl Default for u128
+impl Default for usize
+impl Default for i8
+impl Default for i16
+impl Default for i32
+impl Default for i64
+impl Default for i128
+impl Default for isize
+impl Default for f32
+impl Default for f64
+impl Default for bool
+fn default<T: Default>() -> T
+trait One {
+    fn one() -> Self
+}
+impl One for u8
+impl One for u16
+impl One for u32
+impl One for u64
+impl One for u128
+impl One for usize
+impl One for i8
+impl One for i16
+impl One for i32
+impl One for i64
+impl One for i128
+impl One for isize
+impl One for f32
+impl One for f64
+trait Add<Other, Output> {
+    fn add(&self, other: &Other) -> Output
+}
+any Add<Other, Output>
+trait AddTo<Other> {
+    fn add_to(&mut self, other: &Other)
+}
+any AddTo<Other>
+trait Subtract<Other, Output> {
+    fn subtract(&self, other: &Other) -> Output
+}
+any Subtract<Other, Output>
+trait Multiply<Other, Output> {
+    fn multiply(&self, other: &Other) -> Output
+}
+any Multiply<Other, Output>
+trait Divide<Other, Output> {
+    fn divide(&self, other: &Other) -> Output
+}
+any Divide<Other, Output>
+trait Negate<Output> {
+    fn negate(&self) -> Output
+}
+any Negate<Output>
+enum Ordering { Less, Equal, Greater }
+impl Copy for Ordering
+impl Eq for Ordering
+impl Hash for Ordering
+trait Compare {
+    fn compare(&self, other: &Self) -> Ordering
+}
+trait Copy
+attribute Copy
+trait Sized {
+    pub prop len: usize
+    pub prop is_empty: bool = …
+}
+any Sized
+trait Display {
+    prop display_len: usize
+    fn display(&self, to: *u8)
+    pub fn to_string(&self) -> string = …
+}
+any Display
+trait Share {
+    fn share(&self) -> Self
+}
+trait Parallel
+attribute Parallel
+trait Owned
+fn drop<T>(_value: T)
+trait Drop {
+    fn drop(&mut self)
+}
+any Drop
+trait Eq {
+    fn eq(&self, other: &Self) -> bool
+}
+attribute Eq
+trait Enum
+trait Integer: Copy + Compare + Eq + Add
+impl<T: Integer> Default for T
+impl<T: Integer> One for T
+impl<T: som::Enum> Display for T
+impl<T: Eq, N: usize> Eq for [T; N]
+struct Tuple2<N0, N1, A, B> { 0: A, 1: B }
+impl Copy for Tuple2<N0, N1, A, B>
+impl Eq for Tuple2<N0, N1, A, B>
+impl Hash for Tuple2<N0, N1, A, B>
+struct Tuple3<N0, N1, N2, A, B, C> { 0: A, 1: B, 2: C }
+impl Copy for Tuple3<N0, N1, N2, A, B, C>
+impl Eq for Tuple3<N0, N1, N2, A, B, C>
+impl Hash for Tuple3<N0, N1, N2, A, B, C>
+struct Tuple4<N0, N1, N2, N3, A, B, C, D> { 0: A, 1: B, 2: C, 3: D }
+impl Copy for Tuple4<N0, N1, N2, N3, A, B, C, D>
+impl Eq for Tuple4<N0, N1, N2, N3, A, B, C, D>
+impl Hash for Tuple4<N0, N1, N2, N3, A, B, C, D>
+struct Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E> { 0: A, 1: B, 2: C, 3: D, 4: E }
+impl Copy for Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E>
+impl Eq for Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E>
+impl Hash for Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E>
+struct Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F> { 0: A, 1: B, 2: C, 3: D, 4: E, 5: F }
+impl Copy for Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F>
+impl Eq for Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F>
+impl Hash for Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F>
+struct Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G> { 0: A, 1: B, 2: C, 3: D, 4: E, 5: F, 6: G }
+impl Copy for Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G>
+impl Eq for Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G>
+impl Hash for Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G>
+struct Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H> { 0: A, 1: B, 2: C, 3: D, 4: E, 5: F, 6: G, 7: H }
+impl Copy for Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H>
+impl Eq for Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H>
+impl Hash for Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H>
+mod som::mem
+struct Alloc<T> { .. }
+impl Parallel for Alloc<T>
+impl<T> Alloc<T> {
+    prop capacity: usize
+    prop is_empty: bool
+    fn empty() -> Alloc<T> @effect .capacity = 0
+    fn with_capacity(capacity: usize) -> Alloc<T> @effect .capacity = capacity
+    fn grow(&mut self) @effect .capacity += 1 or more
+    fn resize(&mut self, capacity: usize) @effect .capacity = capacity
+    fn put_at(&mut self, index: usize, value: T) @require index < .capacity @unchanged .capacity
+    fn take_at(&mut self, index: usize) -> T @require index < .capacity @unchanged .capacity
+    fn at(&self, index: usize) -> &T @require index < .capacity
+    fn at_mut(&mut self, index: usize) -> &mut T @require index < .capacity @unchanged .capacity
+    fn slice(&self, len: usize) -> &[T] @require len <= .capacity
+    fn slice_mut(&mut self, len: usize) -> &mut [T] @require len <= .capacity @unchanged .capacity
+}
+impl<T> Drop for Alloc<T>
+impl<T: Copy> Alloc<T> {
+    fn filled(capacity: usize, value: T) -> Alloc<T> @effect .capacity = capacity
+    fn fill(&mut self, value: T) @unchanged .capacity
+}
+struct Arc<T> { .. }
+impl Parallel for Arc<T>
+impl<T> Arc<T> {
+    fn new(value: T) -> Arc<T>
+    fn get(&self) -> &T
+    prop count: usize
+}
+impl<T> Share for Arc<T>
+impl<T> Drop for Arc<T>
+fn null() -> *
+fn null<T>() -> *T
+fn leave(_p: &mut *)
+fn zeroed<T>() -> T
+fn size_of<T>() -> usize
+fn align_of<T>() -> usize
+fn type_id<T>() -> u64
+fn type_name<T>() -> string
+fn forget<T>(_value: T)
+fn swap<T>(a: &mut T, b: &mut T)
+struct Rc<T> { .. }
+impl<T> Rc<T> {
+    fn new(value: T) -> Rc<T>
+    fn get(&self) -> &T
+    prop count: usize
+}
+impl<T> Share for Rc<T>
+impl<T> Drop for Rc<T>
+mod som::gpu
+struct Accelerated { id: u32 }
+impl Copy for Accelerated
+struct Intersection { hit: bool, t: f32, instance: u32, triangle: u32, weights: Vector<2, f32>, front: bool }
+impl Copy for Intersection
+impl Accelerated {
+    fn nearest(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> Intersection
+    fn any(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> bool
+}
+impl From<&Accelerated> for Uniform
+struct Buffer<T> { id: u32, len: usize }
+impl Copy for Buffer<T>
+struct Reading<T> { id: u32, len: usize }
+impl<T> Buffer<T> {
+    fn get(&self, i: usize) -> T @require i < .len
+    fn clamped(&self, _i: usize) -> T
+}
+impl<T> From<&Buffer<T>> for Uniform
+struct Synced<T, N: usize> { .. }
+impl<T: Copy, N: usize> Synced<T, N> {
+    fn new(id: u32, items: [T; N]) -> Synced<T, N>
+    fn get(&self, i: usize) -> T @require i < N
+}
+impl<T, N: usize> Sized for Synced<T, N>
+impl<T, N: usize> Index<Item = T> for Synced<T, N>
+impl<T, N: usize> IndexMut for Synced<T, N>
+impl<T, N: usize> From<&Synced<T, N>> for Uniform
+struct Sending { id: u32, items: *, size: usize, version: u32 }
+impl Copy for Sending
+struct Atomic<T> { id: u32, len: usize }
+impl Copy for Atomic<T>
+impl<T> Atomic<T> {
+    fn plain(&self) -> Buffer<T>
+    fn get(&self, i: usize) -> T @require i < .len
+    fn set(&self, i: usize, _value: T) @require i < .len
+    fn add(&self, i: usize, _value: T) -> T @require i < .len
+    fn sub(&self, i: usize, _value: T) -> T @require i < .len
+    fn min(&self, i: usize, _value: T) -> T @require i < .len
+    fn max(&self, i: usize, _value: T) -> T @require i < .len
+    fn and_bits(&self, i: usize, _value: T) -> T @require i < .len
+    fn or_bits(&self, i: usize, _value: T) -> T @require i < .len
+    fn xor_bits(&self, i: usize, _value: T) -> T @require i < .len
+    fn exchange(&self, i: usize, _value: T) -> T @require i < .len
+}
+const GROUP: usize = 64
+struct Shared<T, N: usize> { .. }
+impl<T, N: usize> Shared<T, N> {
+    fn get(&self, i: usize) -> T @require i < N
+    fn set(&self, i: usize, _value: T) @require i < N
+}
+fn shared<T, N: usize>() -> Shared<T, N>
+fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A
+fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(items: &Buffer<T>, pick: P, start: A, step: F) -> A
+impl<T> From<&Atomic<T>> for Uniform
+impl<T> Buffer<T> {
+    fn scattered(self) -> Scattered<T>
+}
+struct Scattered<T> { id: u32, len: usize }
+impl Copy for Scattered<T>
+impl<T> Scattered<T> {
+    fn get(&self, i: usize) -> T @require i < .len
+    fn clamped(&self, _i: usize) -> T
+    fn set(&self, i: usize, _value: T) @require i < .len
+}
+impl<T> From<&Scattered<T>> for Uniform
+struct Camera { eye: Vec3, forward: Vec3, right: Vec3, up: Vec3, near: f32, far: f32 }
+impl Copy for Camera
+impl Camera {
+    const FOCAL: f32 = 1.2
+    const NEAR: f32 = 1.0
+    const FAR: f32 = 20000.0
+    fn looking(eye: Vector<3, f32>, at: Vector<3, f32>) -> Camera
+    fn range(&self, near: f32, far: f32) -> Camera
+    fn ray(&self, p: Vector<2, f32>) -> Ray
+    fn ndc_of(&self, position: Vector<3, f32>, aspect: f32) -> Vector<2, f32>
+    fn through(&self, ndc: Vector<2, f32>, aspect: f32, ahead: f32) -> Vector<3, f32>
+    fn same_view(&self, other: &Camera) -> bool
+    fn pixel_direction(&self, x: f32, y: f32, width: f32, height: f32) -> Vector<3, f32>
+    fn clip(&self, position: Vector<3, f32>, aspect: f32, jitter: Vector<2, f32>) -> Vector<4, f32>
+    fn clip_reversed(&self, position: Vector<3, f32>, aspect: f32, jitter: Vector<2, f32>) -> Vector<4, f32>
+    fn project(&self, position: Vector<3, f32>, width: f32, height: f32) -> Vector<3, f32>
+}
+struct Fragment { uv: Vector<2, f32>, color: Color<Translucent>, position: Vector<4, f32>, size: Vector<2, f32> }
+impl Copy for Fragment
+impl Fragment {
+    prop pixel: Vector<2, f32>
+    prop from_middle: Vector<2, f32>
+    prop centered: Vector<2, f32>
+}
+trait Pixel
+impl<A: Alpha, S: ColorSpace> Pixel for Color<A, S>
+struct Vertex<S> { position: Vector<4, f32>, passed: S }
+impl<S: Copy> Copy for Vertex<S>
+struct Shaders<V, F> { vertex: V, fragment: F }
+fn fragment<F>(_entry: F) -> string
+fn vertex<F>(_entry: F) -> string
+fn compute<F>(_entry: F) -> string
+fn fragment_with_ray_queries<F>(_entry: F) -> string
+fn vertex_with_ray_queries<F>(_entry: F) -> string
+fn compute_with_ray_queries<F>(_entry: F) -> string
+struct Compiled<U> { wgsl: string }
+impl<U> Compiled<U> {
+    fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U>
+    fn closure(entry: &U) -> Compiled<U>
+    fn each<F: fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F)
+}
+fn lane() -> usize @contract result < GROUP
+fn group() -> usize
+fn variant<T>(value: T) -> T
+fn barrier()
+fn discard()
+fn changes(x: f32) -> Vector<2, f32>
+fn pixel() -> Vector<2, f32>
+fn instance() -> u32
+trait Cells {
+    pub fn cell(&self, x: i32, y: i32) -> i32
+}
+any Cells
+struct Grid { width: i32, height: i32, texture: Texture, .. }
+impl Grid {
+    fn new(width: i32, height: i32) -> Grid
+    fn of(width: i32, height: i32, cells: &[i32]) -> Grid
+    fn set(&mut self, x: i32, y: i32, value: i32)
+}
+impl Cells for Grid
+impl Cells for Texture
+struct History<I: Copy> { .. }
+impl<I: Copy> History<I> {
+    fn new(before: I, now: I, frames: u32) -> History<I>
+    prop mut frames: u32
+    fn next_is_fresh(&self, frame: u32) -> bool
+    fn latest(&self) -> &I
+    fn begin<F: fn(&mut I) -> bool>(&mut self, frame: u32, fit: F) -> Step<I>
+}
+struct Step<I: Copy> { before: I, now: I, fresh: bool, .. }
+impl<I: Copy> Step<I> {
+    prop age: u32
+    prop frames: u32
+    fn blend(&self) -> f32
+    fn invalidate(&mut self)
+    fn finish(self) -> I
+}
+impl<I: Copy> Drop for Step<I>
+struct Area { width: u32, height: u32 }
+impl Copy for Area
+struct Corner { index: usize?, weight: f32 }
+impl Copy for Corner
+impl Area {
+    prop len: usize
+    fn holds(&self, x: i32, y: i32) -> bool
+    fn index(&self, x: i32, y: i32) -> usize?
+    fn index(&self, at: Vector<2, i32>) -> usize?
+    fn around(&self, p: Vector<2, f32>) -> [Corner; 4]
+}
+struct Image<T> { id: u32, width: usize, height: usize }
+impl Copy for Image<T>
+impl<T> Image<T> {
+    prop len: usize
+    fn get(&self, _p: Vector<2, i32>) -> T
+    fn get(&self, _x: i32, _y: i32) -> T
+    fn pixel(&self, uv: Vector<2, f32>) -> Vector<2, i32>
+    fn uv(&self, p: Vector<2, i32>) -> Vector<2, f32>
+    fn sample(&self, _uv: Vector<2, f32>) -> T
+}
+impl<T> From<&Image<T>> for Uniform
+trait Seen {
+    pub fn place(&self) -> Vector<3, f32>
+    pub fn facing(&self) -> Vector<3, f32>
+    pub fn is_sky(&self) -> bool
+    pub fn before(&self) -> Vector<3, f32> = …
+    pub fn moved(&self) -> bool = …
+}
+any Seen
+trait Seeing<S> {
+    pub fn at(&self, p: Vector<2, i32>) -> S
+    pub fn columns(&self) -> usize
+    pub fn rows(&self) -> usize
+}
+any Seeing<S>
+impl<S> Seeing<S> for Image<S>
+struct Reprojection { pixels: [Vec2i; 4], weights: [f32; 4] }
+impl Reprojection {
+    fn nowhere() -> Reprojection
+    fn exact(p: Vector<2, i32>) -> Reprojection
+    fn total(&self) -> f32
+    fn same_surface<S: Seen, I: Seeing<S>>(last: &I, here: &S, q: Vector<2, i32>, depth: f32) -> bool
+    fn of<S: Seen, I: Seeing<S>>(last: &I, from: Camera, now: Camera, here: &S, p: Vector<2, i32>) -> Reprojection
+    fn of_shifted<S: Seen, I: Seeing<S>>(last: &I, from: Camera, now: Camera, here: &S, p: Vector<2, i32>, shift: Vector<2, f32>) -> Reprojection
+    fn find<S: Seen, I: Seeing<S>>(last: &I, from: Camera, here: &S) -> Reprojection
+    fn find_shifted<S: Seen, I: Seeing<S>>(last: &I, from: Camera, here: &S, shift: Vector<2, f32>) -> Reprojection
+}
+trait Texel {
+    type Storage
+    pub fn channels() -> usize
+    pub fn of(channels: Vector<4, f32>) -> Self
+    pub fn texel(self) -> Vector<4, f32>
+    pub fn load<S: Holds<Self>>(texture: &Texture<Self, S>, x: i32, y: i32) -> Self = …
+}
+impl Texel<Storage = Float> for f32
+impl Texel<Storage = Float> for Vector<2, f32>
+impl Texel<Storage = Float> for Vector<4, f32>
+impl Texel<Storage = Byte> for Color
+impl Texel<Storage = Byte> for Color<Translucent>
+impl Texel<Storage = Half> for Color<Linear>
+impl Texel<Storage = Half> for Color<Translucent, Linear>
+impl Texel<Storage = Unsigned> for u32
+impl Texel<Storage = Signed> for i32
+impl Texel<Storage = Signed> for Vector<2, i32>
+impl Texel<Storage = Signed> for Vector<4, i32>
+trait Holds<T> {
+    pub fn kind() -> Stored?
+}
+enum Stored { Byte, Half, Float, Signed, Unsigned, Rgb10A2, Bc1, Bc3, Bc4, Bc5 }
+impl Copy for Stored
+impl Eq for Stored
+struct Byte
+impl Copy for Byte
+struct Half
+impl Copy for Half
+struct Float
+impl Copy for Float
+struct Signed
+impl Copy for Signed
+struct Unsigned
+impl Copy for Unsigned
+struct Rgb10A2
+impl Copy for Rgb10A2
+struct Bc1
+impl Copy for Bc1
+struct Bc3
+impl Copy for Bc3
+struct Bc4
+impl Copy for Bc4
+struct Bc5
+impl Copy for Bc5
+struct Chosen
+impl Copy for Chosen
+impl<T: Texel> Holds<T> for Byte
+impl<T: Texel> Holds<T> for Half
+impl<T: Texel> Holds<T> for Float
+impl<T: Texel> Holds<T> for Unsigned
+impl<T: Texel> Holds<T> for Signed
+impl<T: Texel + FourChannels> Holds<T> for Rgb10A2
+impl Holds<Color> for Bc1
+impl Holds<Vector<4, f32>> for Bc1
+impl Holds<Color<Translucent>> for Bc3
+impl Holds<Vector<4, f32>> for Bc3
+impl Holds<f32> for Bc4
+impl Holds<Vector<2, f32>> for Bc5
+impl<T: Texel> Holds<T> for Chosen
+trait Drawable
+trait Writable<T>
+trait FourChannels
+impl FourChannels for Vector<4, f32>
+impl FourChannels for Color
+impl FourChannels for Color<Translucent>
+impl FourChannels for Color<Linear>
+impl FourChannels for Color<Translucent, Linear>
+impl<T: Texel + FourChannels> Writable<T> for Byte
+impl<T: Texel + FourChannels> Writable<T> for Half
+impl<T: Texel> Writable<T> for Float
+trait Loadable
+impl Loadable for Byte
+impl Loadable for Bc1
+impl Loadable for Bc3
+impl Loadable for Bc4
+impl Loadable for Bc5
+impl Loadable for Chosen
+impl Drawable for Byte
+impl Drawable for Half
+impl Drawable for Float
+impl Drawable for Rgb10A2
+impl Drawable for Signed
+impl Drawable for Unsigned
+struct Texture<T: Texel, S: Holds<T>> { id: u32, width: i32, height: i32 }
+impl Copy for Texture<T, S>
+impl<T: Texel, S: Holds<T>> Texture<T, S> {
+    fn chosen(self) -> Texture<T, Chosen>
+    fn sample(&self, uv: Vector<2, f32>) -> T
+    fn sample_smooth(&self, uv: Vector<2, f32>) -> T
+    fn sample_lod(&self, uv: Vector<2, f32>, lod: f32) -> T
+    fn sample_grad(&self, uv: Vector<2, f32>, ddx: Vector<2, f32>, ddy: Vector<2, f32>) -> T
+    prop len: usize
+    fn pixel(&self, uv: Vector<2, f32>) -> Vector<2, i32>
+    fn uv(&self, p: Vector<2, i32>) -> Vector<2, f32>
+    fn get(&self, x: i32, y: i32) -> T
+    fn get(&self, p: Vector<2, i32>) -> T
+}
+struct TextureArray<T: Texel, S: Holds<T>> { id: u32, width: i32, height: i32, layers: i32, levels: i32 }
+impl Copy for TextureArray<T, S>
+impl<T: Texel, S: Holds<T>> TextureArray<T, S> {
+    fn sample(&self, uv: Vector<2, f32>, layer: i32) -> T
+    fn sample_smooth(&self, uv: Vector<2, f32>, layer: i32) -> T
+    fn sample_lod(&self, uv: Vector<2, f32>, layer: i32, lod: f32) -> T
+    fn sample_grad(&self, uv: Vector<2, f32>, layer: i32, ddx: Vector<2, f32>, ddy: Vector<2, f32>) -> T
+}
+impl<T: Texel, S: Holds<T>> From<&TextureArray<T, S>> for Uniform
+struct Cube<T: Texel, S: Holds<T>> { id: u32, size: i32, levels: i32 }
+impl Copy for Cube<T, S>
+impl<T: Texel, S: Holds<T>> Cube<T, S> {
+    fn sample(&self, dir: Vector<3, f32>) -> T
+    fn sample_smooth(&self, dir: Vector<3, f32>) -> T
+    fn sample_lod(&self, dir: Vector<3, f32>, lod: f32) -> T
+}
+impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform
+struct Volume<T: Texel, S: Holds<T>> { id: u32, width: i32, height: i32, depth: i32 }
+impl Copy for Volume<T, S>
+impl<T: Texel, S: Holds<T>> Volume<T, S> {
+    fn sample(&self, uvw: Vector<3, f32>) -> T
+    fn sample_smooth(&self, uvw: Vector<3, f32>) -> T
+    fn get(&self, p: Vector<3, i32>) -> T
+}
+impl<T: Texel, S: Holds<T> + Writable<T>> Volume<T, S> {
+    fn written(self) -> WrittenVolume<T, S>
+}
+impl<T: Texel, S: Holds<T>> From<&Volume<T, S>> for Uniform
+struct WrittenVolume<T: Texel, S: Writable<T>> { id: u32, width: i32, height: i32, depth: i32 }
+impl Copy for WrittenVolume<T, S>
+impl<T: Texel, S: Writable<T>> WrittenVolume<T, S> {
+    fn set(&self, p: Vector<3, i32>, value: T)
+}
+impl<T: Texel, S: Writable<T>> From<&WrittenVolume<T, S>> for Uniform
+struct DepthMap { id: u32, width: i32, height: i32, layers: i32, reversed: bool }
+impl Copy for DepthMap
+impl DepthMap {
+    fn compare(&self, uv: Vector<2, f32>, layer: i32, depth: f32) -> f32
+    fn load(&self, x: i32, y: i32, layer: i32) -> f32
+}
+impl From<&DepthMap> for Uniform
+impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
+    fn written(self) -> Written<T, S>
+}
+struct Written<T: Texel, S: Writable<T>> { id: u32, width: i32, height: i32 }
+impl Copy for Written<T, S>
+impl<T: Texel, S: Writable<T>> Written<T, S> {
+    fn set(&self, p: Vector<2, i32>, value: T)
+}
+impl<T: Texel, S: Writable<T>> From<&Written<T, S>> for Uniform
+impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform
+fn each_uniform<U, F: fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F)
+enum Uniform { Float(f32), Int(i32), Uint(u32), Bool(bool), Vec2([f32; 2]), Vec3([f32; 3]), Vec4([f32; 4]), Texture(Texture), Depth(DepthMap), Layers(TextureArray), Cube(Cube), Volume(Volume), Numbers(Numbers), Buffer(u32), Synced(Sending), Image(u32, u32), Atomic(u32), Written(u32), WrittenVolume(u32), Accelerated(u32), Matrix(Numbers), Pad }
+impl Copy for Uniform
+struct Numbers { size: i32, ints: bool, count: i32, data: * }
+impl Copy for Numbers
+impl From<&f32> for Uniform
+impl From<&i32> for Uniform
+impl From<&u32> for Uniform
+impl From<&usize> for Uniform
+impl From<&bool> for Uniform
+impl From<&Vector<2, f32>> for Uniform
+impl From<&Vector<3, f32>> for Uniform
+impl From<&Vector<4, f32>> for Uniform
+impl<N: usize> From<&[Vector<2, f32>; N]> for Uniform
+impl<N: usize> From<&[Vector<3, f32>; N]> for Uniform
+impl<N: usize> From<&[Vector<4, f32>; N]> for Uniform
+impl<N: usize> From<&[f32; N]> for Uniform
+impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform
+impl<N: usize> From<&[u32; N]> for Uniform
+impl<N: usize> From<&[i32; N]> for Uniform
+impl<N: usize> From<&Vector<N, i32>> for Uniform
+impl<N: usize> From<&Vector<N, u32>> for Uniform
+enum WindowKind { Canvas, Metal, Win32, Wayland, Xlib }
+impl Eq for WindowKind
+impl Copy for WindowKind
+struct WindowHandle { kind: WindowKind, display: *, window: *, number: u64 }
+impl Copy for WindowHandle
+trait Window {
+    pub fn handle(&self) -> WindowHandle
+    pub fn pixels(&self) -> Vector<2, i32>
+    pub fn points(&self) -> Vector<2, i32>
+}
+any Window
+mod som::gpu::ray
+struct Mesh { positions: List<Vec3>, indices: List<u32>, tree: Tree }
+impl Mesh {
+    fn new(positions: &[Vector<3, f32>], indices: &[u32]) -> Mesh
+    prop triangles: usize
+    prop bounds: Bounds
+    fn corners(&self, t: u32) -> [Vector<3, f32>; 3]?
+    fn trace(&self, ray: Ray) -> Hit?
+    fn blocked(&self, ray: Ray) -> bool
+    fn meet(&self, t: u32, ray: Ray, far: f32) -> Hit?
+}
+fn triangle(ray: Ray, a: Vector<3, f32>, b: Vector<3, f32>, c: Vector<3, f32>, far: f32) -> Hit?
+struct Placed { mesh: u32, tag: u32, transform: Mat4, inverse: Mat4 }
+impl Copy for Placed
+struct Top { nodes: List<Node>, order: List<u32>, placed: List<Instance>, parts: List<u32> }
+struct Triangle { a: Vec3, b: Vec3, c: Vec3 }
+impl Copy for Triangle
+struct Leaf { a: Vec3, triangle: u32, b: Vec3, c: Vec3, .. }
+impl Copy for Leaf
+struct Instance { inverse: Mat4, root: u32, first: u32, tag: u32, merged: u32 }
+impl Copy for Instance
+struct Packed { nodes: List<Node>, order: List<u32>, placed: List<Instance>, triangles: List<Triangle>, leaves: List<Leaf>, parts: List<u32> }
+impl Packed {
+    fn trace(&self, ray: Ray) -> Hit?
+    fn blocked(&self, ray: Ray) -> bool
+}
+struct Traced { nodes: gpu::Buffer<Node>, order: gpu::Buffer<u32>, placed: gpu::Buffer<Instance>, triangles: gpu::Buffer<Triangle>, leaves: gpu::Buffer<Leaf>, parts: gpu::Buffer<u32>, accelerated: gpu::Accelerated }
+impl Copy for Traced
+impl Traced {
+    fn room(&self) -> usize
+    fn takes_top(&self, scene: &Scene) -> bool
+    fn trace(&self, ray: Ray) -> Hit?
+    fn blocked(&self, ray: Ray) -> bool
+}
+trait Layout: Nodes {
+    pub fn instance(&self, i: u32) -> Instance?
+    pub fn triangle(&self, i: u32) -> Triangle?
+    pub fn leaf(&self, i: u32) -> Leaf?
+    pub fn part(&self, i: u32) -> u32?
+}
+impl Nodes for Packed
+impl Layout for Packed
+impl Nodes for Traced
+impl Layout for Traced
+const FAR: f32 = 1.0e30
+const DEPTH: i32 = 32
+const SCENE_DEPTH: i32 = 16
+struct Stack<N: usize>
+impl Copy for Stack<N>
+struct Ray { origin: Vec3, dir: Vec3, near: f32, far: f32 }
+impl Copy for Ray
+impl Ray {
+    fn new(origin: Vector<3, f32>, dir: Vector<3, f32>) -> Ray
+    fn at(&self, t: f32) -> Vector<3, f32>
+    fn moved(&self, m: Matrix<4, 4, f32>) -> Ray
+}
+struct Hit { t: f32, placed: u32, tag: u32, triangle: u32, weights: Vec2, front: bool, normal: Vec3 }
+impl Copy for Hit
+impl Hit {
+    fn blend<N: usize>(&self, a: Vector<N, f32>, b: Vector<N, f32>, c: Vector<N, f32>) -> Vector<N, f32>
+}
+struct Bounds { low: Vec3, high: Vec3 }
+impl Copy for Bounds
+impl Bounds {
+    fn empty() -> Bounds
+    fn around(a: Vector<3, f32>, b: Vector<3, f32>, c: Vector<3, f32>) -> Bounds
+    fn grow(&self, p: Vector<3, f32>) -> Bounds
+    fn join(&self, other: Bounds) -> Bounds
+    fn distance(&self, p: Vector<3, f32>) -> f32
+    prop centre: Vector<3, f32>
+    prop area: f32
+    fn entered(&self, ray: Ray, inverse: Vector<3, f32>, far: f32) -> f32?
+    fn entered_scaled(&self, ray: Ray, inverse: Vector<3, f32>, scaled: Vector<3, f32>, far: f32) -> f32?
+    fn moved(&self, m: Matrix<4, 4, f32>) -> Bounds
+}
+fn inverse(dir: Vector<3, f32>) -> Vector<3, f32>
+struct Scene { meshes: List<Mesh>, placed: List<Placed>, tree: Tree, merged: Merged }
+struct Merged { first: u32, count: u32, starts: List<u32>, owners: List<u32>, tree: Tree, parts: List<u32> }
+impl Merged {
+    fn has(&self, mesh: u32) -> bool
+    fn stands_at(&self, p: u32) -> bool
+    prop triangles: usize
+}
+impl Scene {
+    fn empty() -> Scene
+    fn add(&mut self, mesh: Mesh) -> u32
+    fn clear(&mut self)
+    fn place(&mut self, mesh: u32, transform: Matrix<4, 4, f32>, tag: u32)
+    fn build(&mut self)
+    fn trace(&self, ray: Ray) -> Hit?
+    fn blocked(&self, ray: Ray) -> bool
+}
+impl Scene {
+    fn packed(&self) -> Packed
+    fn packed_with_room(&self, room: usize) -> Packed
+    fn top(&self, room: usize) -> Top
+    fn fits(&self, room: usize) -> bool
+    fn room(&self) -> usize
+}
+struct Node { low: Vec3, start: u32, high: Vec3, count: u32 }
+impl Copy for Node
+impl Node {
+    prop bounds: Bounds
+    prop is_leaf: bool
+}
+struct Tree { nodes: List<Node>, order: List<u32> }
+impl Tree {
+    fn build(boxes: &[Bounds]) -> Tree
+    fn build_within(boxes: &[Bounds], depth: usize) -> Tree
+    fn refit(&mut self, boxes: &[Bounds])
+    prop bounds: Bounds
+    fn walk<F: fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit?
+    fn near<F: fn(u32, f32) -> f32?>(&self, point: Vector<3, f32>, reach: f32, distance: F) -> (u32, f32)?
+    fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool
+}
+trait Nodes {
+    pub fn node(&self, i: u32) -> Node?
+    pub fn item(&self, i: u32) -> u32?
+}
+any Nodes
+impl Nodes for Tree
+fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32, ray: Ray, _size: Stack<N>, meet: F) -> Hit?
+fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray: Ray, _size: Stack<N>, meets: F) -> bool
+fn nearest<S: Nodes, F: fn(&S, u32, f32) -> f32?, N: usize>(tree: &S, root: u32, point: Vector<3, f32>, reach: f32, _size: Stack<N>, distance: F) -> (u32, f32)?
+mod som::data
+struct ArrayIntoIter<T, N: usize> { .. }
+impl<T, N: usize> IterOwned<Iter = ArrayIntoIter<T, N>> for [T; N]
+impl<T, N: usize> Iterator<Item = T> for ArrayIntoIter<T, N>
+impl<T, N: usize> Drop for ArrayIntoIter<T, N>
+fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] @contract make(i) => i < N
+impl<T> Sized for [T]
+impl<T> Index<Item = T> for [T]
+impl<T> IndexMut for [T]
+impl<T, N: usize> Sized for [T; N]
+impl<T, N: usize> Index<Item = T> for [T; N]
+impl<T, N: usize> IndexMut for [T; N]
+struct Array<T, N: usize> { .. }
+impl<T, N: usize> Array<T, N> {
+    prop is_empty: bool
+    prop is_full: bool
+    fn empty() -> Array<T, N> @effect .len = 0
+    fn push(&mut self, value: T) @effect .len += 1
+    fn pop(&mut self) -> T? @effect .len -= 1
+    fn as_ptr(&self) -> *T
+    fn as_slice(&self) -> &[T]
+    fn as_slice_mut(&mut self) -> &mut [T] @unchanged .len
+    fn clear(&mut self) @effect .len = 0
+}
+impl<T, N: usize> Sized for Array<T, N>
+impl<T, N: usize> Index<Item = T> for Array<T, N>
+impl<T, N: usize> IndexMut for Array<T, N>
+impl<T, N: usize> Default for Array<T, N>
+impl<T, N: usize> Collect<T> for Array<T, N>
+impl<T: Copy, N: usize> Collect<&T> for Array<T, N>
+struct ArrayValues<T, N: usize> { .. }
+impl<T, N: usize> IterOwned<Iter = ArrayValues<T, N>> for Array<T, N>
+impl<T, N: usize> Iterator<Item = T> for ArrayValues<T, N>
+impl<T, N: usize> Drop for ArrayValues<T, N>
+impl<T, N: usize, M: usize> From<[T; M]> for Array<T, N>
+impl<T: Copy, N: usize> From<&[T]> for Array<T, N>
+impl<T, N: usize> Drop for Array<T, N>
+impl char {
+    fn is_whitespace(self) -> bool
+    fn is_digit(self) -> bool
+    fn is_alphanumeric(self) -> bool
+}
+impl u8 {
+    fn is_whitespace(self) -> bool
+    fn is_digit(self) -> bool
+    fn is_alphanumeric(self) -> bool
+}
+impl u8 {
+    fn is_alpha(self) -> bool
+    fn is_upper(self) -> bool
+    fn is_lower(self) -> bool
+    fn to_upper(self) -> u8
+    fn to_lower(self) -> u8
+}
+impl char {
+    fn is_alpha(self) -> bool
+    fn is_upper(self) -> bool
+    fn is_lower(self) -> bool
+    fn to_upper(self) -> char
+    fn to_lower(self) -> char
+    fn from_hex(digit: u4) -> char
+    fn len_utf8(self) -> usize
+}
+impl Display for char
+type Color<A: Alpha, S: ColorSpace> = distinct Vector<@channels(A), f32>
+enum Alpha { Opaque, Translucent }
+impl Copy for Alpha
+impl Eq for Alpha
+impl Hash for Alpha
+fn channels(alpha: Alpha) -> usize
+enum ColorSpace { Linear, Screen }
+fn rgb(r: f32, g: f32, b: f32) -> Color<Alpha::Opaque, ColorSpace::Screen>
+fn rgb(hex: u32) -> Color<Alpha::Opaque, ColorSpace::Screen>
+fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<Alpha::Translucent, ColorSpace::Screen>
+fn rgba(color: Color<Alpha::Opaque, ColorSpace::Screen>, a: f32) -> Color<Alpha::Translucent, ColorSpace::Screen>
+fn linear(r: f32, g: f32, b: f32) -> Color<Alpha::Opaque, ColorSpace::Linear>
+fn kelvin(kelvin: f32) -> Color<Alpha::Opaque, ColorSpace::Linear>
+fn hsv(hue: f32, saturation: f32, value: f32) -> Color<Alpha::Opaque, ColorSpace::Screen>
+fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color<Alpha::Opaque, ColorSpace::Screen>
+impl Color {
+    const BLACK: Color = rgb(0.0, 0.0, 0.0)
+    const WHITE: Color = rgb(1.0, 1.0, 1.0)
+    const GREY: Color = rgb(0.5, 0.5, 0.5)
+    const RED: Color = rgb(1.0, 0.0, 0.0)
+    const GREEN: Color = rgb(0.0, 1.0, 0.0)
+    const BLUE: Color = rgb(0.0, 0.0, 1.0)
+    const YELLOW: Color = rgb(1.0, 1.0, 0.0)
+    const CYAN: Color = rgb(0.0, 1.0, 1.0)
+    const MAGENTA: Color = rgb(1.0, 0.0, 1.0)
+    const ORANGE: Color = rgb(1.0, 0.5, 0.0)
+    const PURPLE: Color = rgb(0.5, 0.0, 1.0)
+    const PINK: Color = rgb(1.0, 0.4, 0.7)
+    const BROWN: Color = rgb(0.55, 0.35, 0.15)
+    const TRANSPARENT: Color<Translucent> = rgba(0.0, 0.0, 0.0, 0.0)
+    fn to_linear(&self) -> Color<Alpha::Opaque, ColorSpace::Linear>
+}
+impl Color<Linear> {
+    fn to_screen(&self) -> Color<Alpha::Opaque, ColorSpace::Screen>
+    fn reinhard(&self) -> Color<Alpha::Opaque, ColorSpace::Linear>
+    fn aces(&self) -> Color<Alpha::Opaque, ColorSpace::Linear>
+    fn agx(&self) -> Color<Alpha::Opaque, ColorSpace::Linear>
+}
+impl Color<Linear> {
+    fn gt7(&self) -> Color<Alpha::Opaque, ColorSpace::Linear>
+}
+impl<A: Alpha, S: ColorSpace> Color<A, S> {
+    use Vector::mix
+    use Vector::clamp
+    use Vector::abs
+    use Vector::min
+    use Vector::max
+    use Vector::min_component
+    use Vector::max_component
+    use Vector::pow
+    use Vector::sqrt
+    prop luminance: f32
+    fn with_alpha(&self, alpha: f32) -> Color<Alpha::Translucent, S>
+    prop r: f32
+    prop g: f32
+    prop b: f32
+    prop a: f32 @if A == Translucent
+    prop rr: Vector<2, f32>
+    prop rrr: Color<Alpha::Opaque, S>
+    prop rrrr: Color<Alpha::Translucent, S>
+    prop rrrg: Color<Alpha::Translucent, S>
+    prop rrrb: Color<Alpha::Translucent, S>
+    prop rrra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rrg: Color<Alpha::Opaque, S>
+    prop rrgr: Color<Alpha::Translucent, S>
+    prop rrgg: Color<Alpha::Translucent, S>
+    prop rrgb: Color<Alpha::Translucent, S>
+    prop rrga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rrb: Color<Alpha::Opaque, S>
+    prop rrbr: Color<Alpha::Translucent, S>
+    prop rrbg: Color<Alpha::Translucent, S>
+    prop rrbb: Color<Alpha::Translucent, S>
+    prop rrba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rra: Color<Alpha::Opaque, S> @if A == Translucent
+    prop rrar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rrag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rrab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rraa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rg: Vector<2, f32>
+    prop rgr: Color<Alpha::Opaque, S>
+    prop rgrr: Color<Alpha::Translucent, S>
+    prop rgrg: Color<Alpha::Translucent, S>
+    prop rgrb: Color<Alpha::Translucent, S>
+    prop rgra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rgg: Color<Alpha::Opaque, S>
+    prop rggr: Color<Alpha::Translucent, S>
+    prop rggg: Color<Alpha::Translucent, S>
+    prop rggb: Color<Alpha::Translucent, S>
+    prop rgga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rgb: Color<Alpha::Opaque, S>
+    prop rgbr: Color<Alpha::Translucent, S>
+    prop rgbg: Color<Alpha::Translucent, S>
+    prop rgbb: Color<Alpha::Translucent, S>
+    prop rgba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rga: Color<Alpha::Opaque, S> @if A == Translucent
+    prop rgar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rgag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rgab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rgaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rb: Vector<2, f32>
+    prop rbr: Color<Alpha::Opaque, S>
+    prop rbrr: Color<Alpha::Translucent, S>
+    prop rbrg: Color<Alpha::Translucent, S>
+    prop rbrb: Color<Alpha::Translucent, S>
+    prop rbra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rbg: Color<Alpha::Opaque, S>
+    prop rbgr: Color<Alpha::Translucent, S>
+    prop rbgg: Color<Alpha::Translucent, S>
+    prop rbgb: Color<Alpha::Translucent, S>
+    prop rbga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rbb: Color<Alpha::Opaque, S>
+    prop rbbr: Color<Alpha::Translucent, S>
+    prop rbbg: Color<Alpha::Translucent, S>
+    prop rbbb: Color<Alpha::Translucent, S>
+    prop rbba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rba: Color<Alpha::Opaque, S> @if A == Translucent
+    prop rbar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rbag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rbab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rbaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ra: Vector<2, f32> @if A == Translucent
+    prop rar: Color<Alpha::Opaque, S> @if A == Translucent
+    prop rarr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rarg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rarb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rara: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rag: Color<Alpha::Opaque, S> @if A == Translucent
+    prop ragr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ragg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ragb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rab: Color<Alpha::Opaque, S> @if A == Translucent
+    prop rabr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rabg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop rabb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raa: Color<Alpha::Opaque, S> @if A == Translucent
+    prop raar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop raaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gr: Vector<2, f32>
+    prop grr: Color<Alpha::Opaque, S>
+    prop grrr: Color<Alpha::Translucent, S>
+    prop grrg: Color<Alpha::Translucent, S>
+    prop grrb: Color<Alpha::Translucent, S>
+    prop grra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop grg: Color<Alpha::Opaque, S>
+    prop grgr: Color<Alpha::Translucent, S>
+    prop grgg: Color<Alpha::Translucent, S>
+    prop grgb: Color<Alpha::Translucent, S>
+    prop grga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop grb: Color<Alpha::Opaque, S>
+    prop grbr: Color<Alpha::Translucent, S>
+    prop grbg: Color<Alpha::Translucent, S>
+    prop grbb: Color<Alpha::Translucent, S>
+    prop grba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gra: Color<Alpha::Opaque, S> @if A == Translucent
+    prop grar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop grag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop grab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop graa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gg: Vector<2, f32>
+    prop ggr: Color<Alpha::Opaque, S>
+    prop ggrr: Color<Alpha::Translucent, S>
+    prop ggrg: Color<Alpha::Translucent, S>
+    prop ggrb: Color<Alpha::Translucent, S>
+    prop ggra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ggg: Color<Alpha::Opaque, S>
+    prop gggr: Color<Alpha::Translucent, S>
+    prop gggg: Color<Alpha::Translucent, S>
+    prop gggb: Color<Alpha::Translucent, S>
+    prop ggga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ggb: Color<Alpha::Opaque, S>
+    prop ggbr: Color<Alpha::Translucent, S>
+    prop ggbg: Color<Alpha::Translucent, S>
+    prop ggbb: Color<Alpha::Translucent, S>
+    prop ggba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gga: Color<Alpha::Opaque, S> @if A == Translucent
+    prop ggar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ggag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ggab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ggaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gb: Vector<2, f32>
+    prop gbr: Color<Alpha::Opaque, S>
+    prop gbrr: Color<Alpha::Translucent, S>
+    prop gbrg: Color<Alpha::Translucent, S>
+    prop gbrb: Color<Alpha::Translucent, S>
+    prop gbra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gbg: Color<Alpha::Opaque, S>
+    prop gbgr: Color<Alpha::Translucent, S>
+    prop gbgg: Color<Alpha::Translucent, S>
+    prop gbgb: Color<Alpha::Translucent, S>
+    prop gbga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gbb: Color<Alpha::Opaque, S>
+    prop gbbr: Color<Alpha::Translucent, S>
+    prop gbbg: Color<Alpha::Translucent, S>
+    prop gbbb: Color<Alpha::Translucent, S>
+    prop gbba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gba: Color<Alpha::Opaque, S> @if A == Translucent
+    prop gbar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gbag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gbab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gbaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ga: Vector<2, f32> @if A == Translucent
+    prop gar: Color<Alpha::Opaque, S> @if A == Translucent
+    prop garr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop garg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop garb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gara: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gag: Color<Alpha::Opaque, S> @if A == Translucent
+    prop gagr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gagg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gagb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gab: Color<Alpha::Opaque, S> @if A == Translucent
+    prop gabr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gabg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gabb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaa: Color<Alpha::Opaque, S> @if A == Translucent
+    prop gaar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop gaaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop br: Vector<2, f32>
+    prop brr: Color<Alpha::Opaque, S>
+    prop brrr: Color<Alpha::Translucent, S>
+    prop brrg: Color<Alpha::Translucent, S>
+    prop brrb: Color<Alpha::Translucent, S>
+    prop brra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop brg: Color<Alpha::Opaque, S>
+    prop brgr: Color<Alpha::Translucent, S>
+    prop brgg: Color<Alpha::Translucent, S>
+    prop brgb: Color<Alpha::Translucent, S>
+    prop brga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop brb: Color<Alpha::Opaque, S>
+    prop brbr: Color<Alpha::Translucent, S>
+    prop brbg: Color<Alpha::Translucent, S>
+    prop brbb: Color<Alpha::Translucent, S>
+    prop brba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bra: Color<Alpha::Opaque, S> @if A == Translucent
+    prop brar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop brag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop brab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop braa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bg: Vector<2, f32>
+    prop bgr: Color<Alpha::Opaque, S>
+    prop bgrr: Color<Alpha::Translucent, S>
+    prop bgrg: Color<Alpha::Translucent, S>
+    prop bgrb: Color<Alpha::Translucent, S>
+    prop bgra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bgg: Color<Alpha::Opaque, S>
+    prop bggr: Color<Alpha::Translucent, S>
+    prop bggg: Color<Alpha::Translucent, S>
+    prop bggb: Color<Alpha::Translucent, S>
+    prop bgga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bgb: Color<Alpha::Opaque, S>
+    prop bgbr: Color<Alpha::Translucent, S>
+    prop bgbg: Color<Alpha::Translucent, S>
+    prop bgbb: Color<Alpha::Translucent, S>
+    prop bgba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bga: Color<Alpha::Opaque, S> @if A == Translucent
+    prop bgar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bgag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bgab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bgaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bb: Vector<2, f32>
+    prop bbr: Color<Alpha::Opaque, S>
+    prop bbrr: Color<Alpha::Translucent, S>
+    prop bbrg: Color<Alpha::Translucent, S>
+    prop bbrb: Color<Alpha::Translucent, S>
+    prop bbra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bbg: Color<Alpha::Opaque, S>
+    prop bbgr: Color<Alpha::Translucent, S>
+    prop bbgg: Color<Alpha::Translucent, S>
+    prop bbgb: Color<Alpha::Translucent, S>
+    prop bbga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bbb: Color<Alpha::Opaque, S>
+    prop bbbr: Color<Alpha::Translucent, S>
+    prop bbbg: Color<Alpha::Translucent, S>
+    prop bbbb: Color<Alpha::Translucent, S>
+    prop bbba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bba: Color<Alpha::Opaque, S> @if A == Translucent
+    prop bbar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bbag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bbab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bbaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ba: Vector<2, f32> @if A == Translucent
+    prop bar: Color<Alpha::Opaque, S> @if A == Translucent
+    prop barr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop barg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop barb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bara: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bag: Color<Alpha::Opaque, S> @if A == Translucent
+    prop bagr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bagg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bagb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop bab: Color<Alpha::Opaque, S> @if A == Translucent
+    prop babr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop babg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop babb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baa: Color<Alpha::Opaque, S> @if A == Translucent
+    prop baar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop baaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ar: Vector<2, f32> @if A == Translucent
+    prop arr: Color<Alpha::Opaque, S> @if A == Translucent
+    prop arrr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arrg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arrb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arg: Color<Alpha::Opaque, S> @if A == Translucent
+    prop argr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop argg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop argb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arb: Color<Alpha::Opaque, S> @if A == Translucent
+    prop arbr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arbg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arbb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ara: Color<Alpha::Opaque, S> @if A == Translucent
+    prop arar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop arab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop araa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ag: Vector<2, f32> @if A == Translucent
+    prop agr: Color<Alpha::Opaque, S> @if A == Translucent
+    prop agrr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agrg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agrb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agg: Color<Alpha::Opaque, S> @if A == Translucent
+    prop aggr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aggg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aggb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agb: Color<Alpha::Opaque, S> @if A == Translucent
+    prop agbr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agbg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agbb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aga: Color<Alpha::Opaque, S> @if A == Translucent
+    prop agar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop agaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop ab: Vector<2, f32> @if A == Translucent
+    prop abr: Color<Alpha::Opaque, S> @if A == Translucent
+    prop abrr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abrg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abrb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abra: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abg: Color<Alpha::Opaque, S> @if A == Translucent
+    prop abgr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abgg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abgb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abb: Color<Alpha::Opaque, S> @if A == Translucent
+    prop abbr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abbg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abbb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aba: Color<Alpha::Opaque, S> @if A == Translucent
+    prop abar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop abaa: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aa: Vector<2, f32> @if A == Translucent
+    prop aar: Color<Alpha::Opaque, S> @if A == Translucent
+    prop aarr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aarg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aarb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aara: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aag: Color<Alpha::Opaque, S> @if A == Translucent
+    prop aagr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aagg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aagb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaga: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aab: Color<Alpha::Opaque, S> @if A == Translucent
+    prop aabr: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aabg: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aabb: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaba: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaa: Color<Alpha::Opaque, S> @if A == Translucent
+    prop aaar: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaag: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaab: Color<Alpha::Translucent, S> @if A == Translucent
+    prop aaaa: Color<Alpha::Translucent, S> @if A == Translucent
+}
+impl<A: Alpha, S: ColorSpace> Copy for Color<A, S>
+struct List<T> { .. } @contract .len <= .mem.capacity
+impl<T> List<T> {
+    prop is_empty: bool
+    fn empty() -> List<T> @effect .len = 0
+    fn with_capacity(capacity: usize) -> List<T> @effect .len = 0
+    fn push(&mut self, value: T) @effect .len += 1 @unchanged each
+    fn pop(&mut self) -> T? @effect .len -= 1 @unchanged each
+    fn insert(&mut self, i: usize, value: T) @effect .len += 1
+    fn remove(&mut self, i: usize) -> T?
+    fn swap_remove(&mut self, i: usize) -> T?
+    fn retain<F: fn(&T) -> bool>(&mut self, keep: F)
+    prop slice: &[T]
+    fn as_slice(&self) -> &[T]
+    fn as_slice_mut(&mut self) -> &mut [T] @unchanged .len
+    fn clear(&mut self) @effect .len = 0 @unchanged each
+}
+impl<T: Copy> List<T> {
+    fn copied(&self) -> List<T>
+}
+impl<T> Sized for List<T>
+impl<T> Index<Item = T> for List<T>
+impl<T> IndexMut for List<T>
+impl<T> Default for List<T>
+impl<T> Collect<T> for List<T>
+impl<T: Copy> Collect<&T> for List<T>
+struct ListIntoIter<T> { .. } @contract .next <= .list.len
+impl<T> IterOwned<Iter = ListIntoIter<T>> for List<T>
+impl<T> Iterator<Item = T> for ListIntoIter<T>
+impl<T> Drop for ListIntoIter<T>
+impl<T> Drop for List<T>
+impl<T, N: usize> From<[T; N]> for List<T>
+impl<T: Copy> From<&[T]> for List<T>
+struct Pair<K, V> { value: V, .. }
+impl<K, V> Pair<K, V> {
+    prop key: &K
+}
+struct Map<K, V> { .. }
+impl<K: Eq + Hash, V> Map<K, V> {
+    fn empty() -> Map<K, V>
+    fn with_capacity(size: usize) -> Map<K, V>
+    fn get_pair(&self, key: &K) -> &Pair<K, V>?
+    fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>?
+    fn get(&self, key: &K) -> &V?
+    fn get_mut(&mut self, key: &K) -> &mut V?
+    fn insert(&mut self, key: K, value: V)
+}
+impl<K, V> Sized for Map<K, V>
+impl<K, V> IterRef<Iter = IndexIter<List<Pair<K, V>>>> for Map<K, V>
+impl<K, V> IterMut<Iter = IndexIterMut<List<Pair<K, V>>>> for Map<K, V>
+struct Matrix<C: usize, R: usize, T> { columns: [Vector<R, T>; C] }
+impl Copy for Matrix<C, R, T>
+impl Eq for Matrix<C, R, T>
+impl Hash for Matrix<C, R, T>
+type Mat2 = Matrix<2, 2>
+type Mat3 = Matrix<3, 3>
+type Mat4 = Matrix<4, 4>
+type DMat2 = Matrix<2, 2, f64>
+type DMat3 = Matrix<3, 3, f64>
+type DMat4 = Matrix<4, 4, f64>
+fn mat4<T>(x: Vector<4, T>, y: Vector<4, T>, z: Vector<4, T>, w: Vector<4, T>) -> Matrix<4, 4, T>
+fn mat3<T>(x: Vector<3, T>, y: Vector<3, T>, z: Vector<3, T>) -> Matrix<3, 3, T>
+fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T>
+impl<C: usize, R: usize> Matrix<C, R, f32> {
+    fn zero() -> Matrix<C, R, f32>
+    fn at(&self, column: usize, row: usize) -> f32
+    fn transposed(&self) -> Matrix<R, C, f32>
+}
+impl<N: usize> Matrix<N, N, f32> {
+    fn identity() -> Matrix<N, N, f32>
+}
+impl<C: usize, R: usize> Default for Matrix<C, R, f32>
+impl<N: usize> One for Matrix<N, N, f32>
+impl<C: usize, R: usize> Multiply<Vector<C, f32>, Vector<R, f32>> for Matrix<C, R, f32>
+impl<K: usize, C: usize, R: usize> Multiply<Matrix<C, K, f32>, Matrix<C, R, f32>> for Matrix<K, R, f32>
+impl<C: usize, R: usize> Multiply<f32> for Matrix<C, R, f32>
+impl<C: usize, R: usize> Add for Matrix<C, R, f32>
+impl<C: usize, R: usize> Subtract for Matrix<C, R, f32>
+impl Matrix<3, 3, f32> {
+    fn determinant(&self) -> f32
+    fn inverse(&self) -> Matrix<3, 3, f32>?
+    fn outer(a: Vector<3, f32>, b: Vector<3, f32>) -> Matrix<3, 3, f32>
+}
+impl Matrix<4, 4, f32> {
+    fn translation(by: Vector<3, f32>) -> Matrix<4, 4, f32>
+    fn scaling(by: Vector<3, f32>) -> Matrix<4, 4, f32>
+    fn rotation_x(angle: f32) -> Matrix<4, 4, f32>
+    fn rotation_y(angle: f32) -> Matrix<4, 4, f32>
+    fn rotation_z(angle: f32) -> Matrix<4, 4, f32>
+    fn perspective(fov: f32, aspect: f32, near: f32, far: f32) -> Matrix<4, 4, f32>
+    fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Matrix<4, 4, f32>
+    fn inverse(&self) -> Matrix<4, 4, f32>?
+    fn look_at(eye: Vector<3, f32>, target: Vector<3, f32>, up: Vector<3, f32>) -> Matrix<4, 4, f32>
+}
+impl<C: usize, R: usize> Matrix<C, R, f64> {
+    fn zero() -> Matrix<C, R, f64>
+    fn at(&self, column: usize, row: usize) -> f64
+    fn transposed(&self) -> Matrix<R, C, f64>
+}
+impl<N: usize> Matrix<N, N, f64> {
+    fn identity() -> Matrix<N, N, f64>
+}
+impl<C: usize, R: usize> Default for Matrix<C, R, f64>
+impl<N: usize> One for Matrix<N, N, f64>
+impl<C: usize, R: usize> Multiply<Vector<C, f64>, Vector<R, f64>> for Matrix<C, R, f64>
+impl<K: usize, C: usize, R: usize> Multiply<Matrix<C, K, f64>, Matrix<C, R, f64>> for Matrix<K, R, f64>
+impl<C: usize, R: usize> Multiply<f64> for Matrix<C, R, f64>
+impl<C: usize, R: usize> Add for Matrix<C, R, f64>
+impl<C: usize, R: usize> Subtract for Matrix<C, R, f64>
+impl Matrix<3, 3, f64> {
+    fn determinant(&self) -> f64
+    fn inverse(&self) -> Matrix<3, 3, f64>?
+    fn outer(a: Vector<3, f64>, b: Vector<3, f64>) -> Matrix<3, 3, f64>
+}
+impl Matrix<4, 4, f64> {
+    fn translation(by: Vector<3, f64>) -> Matrix<4, 4, f64>
+    fn scaling(by: Vector<3, f64>) -> Matrix<4, 4, f64>
+    fn rotation_x(angle: f64) -> Matrix<4, 4, f64>
+    fn rotation_y(angle: f64) -> Matrix<4, 4, f64>
+    fn rotation_z(angle: f64) -> Matrix<4, 4, f64>
+    fn perspective(fov: f64, aspect: f64, near: f64, far: f64) -> Matrix<4, 4, f64>
+    fn orthographic(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64) -> Matrix<4, 4, f64>
+    fn inverse(&self) -> Matrix<4, 4, f64>?
+    fn look_at(eye: Vector<3, f64>, target: Vector<3, f64>, up: Vector<3, f64>) -> Matrix<4, 4, f64>
+}
+impl<C: usize, R: usize> Cast<Matrix<C, R, f32>> for Matrix<C, R, f64>
+struct Quat<T> { x: T, y: T, z: T, w: T }
+impl Copy for Quat<T>
+type DQuat = Quat<f64>
+impl Quat<f32> {
+    fn identity() -> Quat<f32>
+    fn from_axis_angle(axis: Vector<3, f32>, angle: f32) -> Quat<f32>
+    fn rotation_x(angle: f32) -> Quat<f32>
+    fn rotation_y(angle: f32) -> Quat<f32>
+    fn rotation_z(angle: f32) -> Quat<f32>
+    prop inverse: Quat<f32>
+    fn rotate(&self, v: Vector<3, f32>) -> Vector<3, f32>
+    prop normalized: Quat<f32>
+    fn dot(&self, other: Quat<f32>) -> f32
+    fn nlerp(&self, to: Quat<f32>, t: f32) -> Quat<f32>
+    fn slerp(&self, to: Quat<f32>, t: f32) -> Quat<f32>
+    fn swing_twist(&self, axis: Vector<3, f32>) -> (Quat<f32>, Quat<f32>)
+}
+impl Multiply for Quat<f32>
+impl Cast<Quat<f32>> for Matrix<4, 4, f32>
+impl From<Quat<f32>> for Matrix<4, 4, f32>
+impl Quat<f64> {
+    fn identity() -> Quat<f64>
+    fn from_axis_angle(axis: Vector<3, f64>, angle: f64) -> Quat<f64>
+    fn rotation_x(angle: f64) -> Quat<f64>
+    fn rotation_y(angle: f64) -> Quat<f64>
+    fn rotation_z(angle: f64) -> Quat<f64>
+    prop inverse: Quat<f64>
+    fn rotate(&self, v: Vector<3, f64>) -> Vector<3, f64>
+    prop normalized: Quat<f64>
+    fn dot(&self, other: Quat<f64>) -> f64
+    fn nlerp(&self, to: Quat<f64>, t: f64) -> Quat<f64>
+    fn slerp(&self, to: Quat<f64>, t: f64) -> Quat<f64>
+    fn swing_twist(&self, axis: Vector<3, f64>) -> (Quat<f64>, Quat<f64>)
+}
+impl Multiply for Quat<f64>
+impl Cast<Quat<f64>> for Matrix<4, 4, f64>
+impl From<Quat<f64>> for Matrix<4, 4, f64>
+impl Cast<Quat> for Quat<f64>
+struct Queue<T> { .. } @contract .len <= .mem.capacity
+impl<T> Queue {
+    prop is_empty: bool
+    fn empty() -> Queue<T> @effect .len = 0
+    fn with_capacity(capacity: usize) -> Queue<T> @effect .len = 0
+    fn enqueue(&mut self, value: T) @effect .len += 1
+    fn dequeue(&mut self) -> T? @effect .len -= 1
+}
+impl<T> Sized for Queue<T>
+impl<T> Index<Item = T> for Queue<T>
+impl<T> IndexMut for Queue<T>
+struct QueueIntoIter<T> { .. }
+impl<T> IterOwned<Iter = QueueIntoIter<T>> for Queue<T>
+impl<T> Iterator<Item = T> for QueueIntoIter<T>
+impl<T> Drop for Queue<T>
+struct Set<T> { .. }
+impl<T: Eq + Hash> Set<T> {
+    fn empty() -> Set<T>
+    fn with_capacity(size: usize) -> Set<T>
+    fn insert(&mut self, value: T)
+    fn contains(&self, value: &T) -> bool
+}
+impl<T> Sized for Set<T>
+trait Ordered<Item> {
+    fn less(a: &Item, b: &Item) -> bool
+}
+impl<T: Compare> Ordered<T> for T
+trait Sort: IndexMut {
+    pub fn sort<O: Ordered<Self::Item>>(&mut self) @unchanged .len
+    pub fn sort<K: Compare, F: fn(&Self::Item) -> K>(&mut self, key: F) @unchanged .len
+    pub fn swap(&mut self, i: usize, j: usize) @require i < .len && j < .len @unchanged .len @unchanged each
+    pub fn reverse(&mut self) @unchanged .len
+}
+impl<C: IndexMut> Sort for C
+struct string { .. }
+impl Parallel for string
+impl string {
+    fn from_bytes(bytes: &[u8]) -> string
+    fn from_c(text: cstr) -> string
+    prop bytes: &[u8]
+    prop c_str: cstr
+    fn get(&self, index: usize) -> u8?
+    fn chars(&self) -> Chars
+    fn contains(&self, part: &string) -> bool
+    fn find(&self, part: &string) -> usize?
+    fn split(&self, sep: &string) -> List<string>
+    fn lines(&self) -> List<string>
+    fn starts_with(&self, part: &string) -> bool
+    fn ends_with(&self, part: &string) -> bool
+    fn slice(&self, start: usize, end: usize) -> string?
+    fn replace(&self, from: &string, to: &string) -> string
+    fn trim(&self) -> string
+    fn trim_start(&self) -> string
+    fn trim_end(&self) -> string
+}
+impl Share for string
+impl Drop for string
+impl Add for string
+impl AddTo for string
+impl Multiply<usize> for string
+impl Default for string
+impl Collect<char> for string
+impl Eq for string
+impl Compare for string
+impl From<cstr> for string
+impl Hash for string
+impl Sized for string
+impl Index<Item = u8> for string
+impl Display for u128
+impl Display for i128
+impl<T: Integer> Display for T
+impl Display for i64
+impl Display for u64
+impl Display for f64
+impl Display for i8
+impl Display for i16
+impl Display for i32
+impl Display for isize
+impl Display for u8
+impl Display for u16
+impl Display for u32
+impl Display for usize
+impl Display for f32
+impl Display for bool
+impl Display for string
+impl Display for cstr
+impl<T: Display> Display for &T
+impl<T: Display, N: usize> Display for [T; N]
+impl<T: Display> Display for T?
+struct Chars { .. }
+impl Iterator<Item = char> for Chars
+struct Transform { position: Vec3, rotation: Quat, scale: f32 }
+impl Copy for Transform
+impl Transform {
+    fn new(position: Vector<3, f32>, rotation: Quat<f32>) -> Transform
+    fn scaled(position: Vector<3, f32>, rotation: Quat<f32>, scale: f32) -> Transform
+    fn at(position: Vector<3, f32>) -> Transform
+    fn identity() -> Transform
+    fn point(&self, p: Vector<3, f32>) -> Vector<3, f32>
+    fn direction(&self, d: Vector<3, f32>) -> Vector<3, f32>
+    prop inverse: Transform
+}
+impl Multiply for Transform
+impl From<Transform> for Matrix<4, 4>
+type Vec2i = Vector<2, i32>
+type Vec3i = Vector<3, i32>
+type Vec4i = Vector<4, i32>
+type Vec2 = Vector<2, f32>
+type Vec3 = Vector<3, f32>
+type Vec4 = Vector<4, f32>
+type DVec2 = Vector<2, f64>
+type DVec3 = Vector<3, f64>
+type DVec4 = Vector<4, f64>
+fn vec2(x: f32, y: f32) -> Vector<2, f32>
+fn vec3(x: f32, y: f32, z: f32) -> Vector<3, f32>
+fn vec3(xy: Vector<2, f32>, z: f32) -> Vector<3, f32>
+fn vec4(x: f32, y: f32, z: f32, w: f32) -> Vector<4, f32>
+fn vec4(xyz: Vector<3, f32>, w: f32) -> Vector<4, f32>
+fn vec3(x: f32, yz: Vector<2, f32>) -> Vector<3, f32>
+fn vec4(x: f32, yzw: Vector<3, f32>) -> Vector<4, f32>
+fn vec4(xy: Vector<2, f32>, zw: Vector<2, f32>) -> Vector<4, f32>
+fn vec4(xy: Vector<2, f32>, z: f32, w: f32) -> Vector<4, f32>
+fn vec4(x: f32, y: f32, zw: Vector<2, f32>) -> Vector<4, f32>
+fn dvec2(x: f64, y: f64) -> Vector<2, f64>
+fn dvec3(x: f64, y: f64, z: f64) -> Vector<3, f64>
+fn dvec4(x: f64, y: f64, z: f64, w: f64) -> Vector<4, f64>
+fn vec2i(x: i32, y: i32) -> Vector<2, i32>
+fn vec3i(x: i32, y: i32, z: i32) -> Vector<3, i32>
+fn uv(u: f32, v: f32) -> Vector<2, f32>
+fn vec2(v: f32) -> Vector<2, f32>
+fn vec3(v: f32) -> Vector<3, f32>
+fn vec4(v: f32) -> Vector<4, f32>
+struct Vector<N: usize, T> { .. }
+impl Eq for Vector<N, T>
+impl Hash for Vector<N, T>
+impl<N: usize, T> Vector<N, T> {
+    fn new(components: [T; N]) -> Vector<N, T>
+}
+impl<N: usize, T: Copy> Vector<N, T> {
+    prop xx: Vector<2, T> @if 0 < N && 0 < N
+    prop xxx: Vector<3, T> @if 0 < N && 0 < N && 0 < N
+    prop xxxx: Vector<4, T> @if 0 < N && 0 < N && 0 < N && 0 < N
+    prop xxxy: Vector<4, T> @if 0 < N && 0 < N && 0 < N && 1 < N
+    prop xxxz: Vector<4, T> @if 0 < N && 0 < N && 0 < N && 2 < N
+    prop xxxw: Vector<4, T> @if 0 < N && 0 < N && 0 < N && 3 < N
+    prop xxy: Vector<3, T> @if 0 < N && 0 < N && 1 < N
+    prop xxyx: Vector<4, T> @if 0 < N && 0 < N && 1 < N && 0 < N
+    prop xxyy: Vector<4, T> @if 0 < N && 0 < N && 1 < N && 1 < N
+    prop xxyz: Vector<4, T> @if 0 < N && 0 < N && 1 < N && 2 < N
+    prop xxyw: Vector<4, T> @if 0 < N && 0 < N && 1 < N && 3 < N
+    prop xxz: Vector<3, T> @if 0 < N && 0 < N && 2 < N
+    prop xxzx: Vector<4, T> @if 0 < N && 0 < N && 2 < N && 0 < N
+    prop xxzy: Vector<4, T> @if 0 < N && 0 < N && 2 < N && 1 < N
+    prop xxzz: Vector<4, T> @if 0 < N && 0 < N && 2 < N && 2 < N
+    prop xxzw: Vector<4, T> @if 0 < N && 0 < N && 2 < N && 3 < N
+    prop xxw: Vector<3, T> @if 0 < N && 0 < N && 3 < N
+    prop xxwx: Vector<4, T> @if 0 < N && 0 < N && 3 < N && 0 < N
+    prop xxwy: Vector<4, T> @if 0 < N && 0 < N && 3 < N && 1 < N
+    prop xxwz: Vector<4, T> @if 0 < N && 0 < N && 3 < N && 2 < N
+    prop xxww: Vector<4, T> @if 0 < N && 0 < N && 3 < N && 3 < N
+    prop xy: Vector<2, T> @if 0 < N && 1 < N
+    prop xyx: Vector<3, T> @if 0 < N && 1 < N && 0 < N
+    prop xyxx: Vector<4, T> @if 0 < N && 1 < N && 0 < N && 0 < N
+    prop xyxy: Vector<4, T> @if 0 < N && 1 < N && 0 < N && 1 < N
+    prop xyxz: Vector<4, T> @if 0 < N && 1 < N && 0 < N && 2 < N
+    prop xyxw: Vector<4, T> @if 0 < N && 1 < N && 0 < N && 3 < N
+    prop xyy: Vector<3, T> @if 0 < N && 1 < N && 1 < N
+    prop xyyx: Vector<4, T> @if 0 < N && 1 < N && 1 < N && 0 < N
+    prop xyyy: Vector<4, T> @if 0 < N && 1 < N && 1 < N && 1 < N
+    prop xyyz: Vector<4, T> @if 0 < N && 1 < N && 1 < N && 2 < N
+    prop xyyw: Vector<4, T> @if 0 < N && 1 < N && 1 < N && 3 < N
+    prop xyz: Vector<3, T> @if 0 < N && 1 < N && 2 < N
+    prop xyzx: Vector<4, T> @if 0 < N && 1 < N && 2 < N && 0 < N
+    prop xyzy: Vector<4, T> @if 0 < N && 1 < N && 2 < N && 1 < N
+    prop xyzz: Vector<4, T> @if 0 < N && 1 < N && 2 < N && 2 < N
+    prop xyzw: Vector<4, T> @if 0 < N && 1 < N && 2 < N && 3 < N
+    prop xyw: Vector<3, T> @if 0 < N && 1 < N && 3 < N
+    prop xywx: Vector<4, T> @if 0 < N && 1 < N && 3 < N && 0 < N
+    prop xywy: Vector<4, T> @if 0 < N && 1 < N && 3 < N && 1 < N
+    prop xywz: Vector<4, T> @if 0 < N && 1 < N && 3 < N && 2 < N
+    prop xyww: Vector<4, T> @if 0 < N && 1 < N && 3 < N && 3 < N
+    prop xz: Vector<2, T> @if 0 < N && 2 < N
+    prop xzx: Vector<3, T> @if 0 < N && 2 < N && 0 < N
+    prop xzxx: Vector<4, T> @if 0 < N && 2 < N && 0 < N && 0 < N
+    prop xzxy: Vector<4, T> @if 0 < N && 2 < N && 0 < N && 1 < N
+    prop xzxz: Vector<4, T> @if 0 < N && 2 < N && 0 < N && 2 < N
+    prop xzxw: Vector<4, T> @if 0 < N && 2 < N && 0 < N && 3 < N
+    prop xzy: Vector<3, T> @if 0 < N && 2 < N && 1 < N
+    prop xzyx: Vector<4, T> @if 0 < N && 2 < N && 1 < N && 0 < N
+    prop xzyy: Vector<4, T> @if 0 < N && 2 < N && 1 < N && 1 < N
+    prop xzyz: Vector<4, T> @if 0 < N && 2 < N && 1 < N && 2 < N
+    prop xzyw: Vector<4, T> @if 0 < N && 2 < N && 1 < N && 3 < N
+    prop xzz: Vector<3, T> @if 0 < N && 2 < N && 2 < N
+    prop xzzx: Vector<4, T> @if 0 < N && 2 < N && 2 < N && 0 < N
+    prop xzzy: Vector<4, T> @if 0 < N && 2 < N && 2 < N && 1 < N
+    prop xzzz: Vector<4, T> @if 0 < N && 2 < N && 2 < N && 2 < N
+    prop xzzw: Vector<4, T> @if 0 < N && 2 < N && 2 < N && 3 < N
+    prop xzw: Vector<3, T> @if 0 < N && 2 < N && 3 < N
+    prop xzwx: Vector<4, T> @if 0 < N && 2 < N && 3 < N && 0 < N
+    prop xzwy: Vector<4, T> @if 0 < N && 2 < N && 3 < N && 1 < N
+    prop xzwz: Vector<4, T> @if 0 < N && 2 < N && 3 < N && 2 < N
+    prop xzww: Vector<4, T> @if 0 < N && 2 < N && 3 < N && 3 < N
+    prop xw: Vector<2, T> @if 0 < N && 3 < N
+    prop xwx: Vector<3, T> @if 0 < N && 3 < N && 0 < N
+    prop xwxx: Vector<4, T> @if 0 < N && 3 < N && 0 < N && 0 < N
+    prop xwxy: Vector<4, T> @if 0 < N && 3 < N && 0 < N && 1 < N
+    prop xwxz: Vector<4, T> @if 0 < N && 3 < N && 0 < N && 2 < N
+    prop xwxw: Vector<4, T> @if 0 < N && 3 < N && 0 < N && 3 < N
+    prop xwy: Vector<3, T> @if 0 < N && 3 < N && 1 < N
+    prop xwyx: Vector<4, T> @if 0 < N && 3 < N && 1 < N && 0 < N
+    prop xwyy: Vector<4, T> @if 0 < N && 3 < N && 1 < N && 1 < N
+    prop xwyz: Vector<4, T> @if 0 < N && 3 < N && 1 < N && 2 < N
+    prop xwyw: Vector<4, T> @if 0 < N && 3 < N && 1 < N && 3 < N
+    prop xwz: Vector<3, T> @if 0 < N && 3 < N && 2 < N
+    prop xwzx: Vector<4, T> @if 0 < N && 3 < N && 2 < N && 0 < N
+    prop xwzy: Vector<4, T> @if 0 < N && 3 < N && 2 < N && 1 < N
+    prop xwzz: Vector<4, T> @if 0 < N && 3 < N && 2 < N && 2 < N
+    prop xwzw: Vector<4, T> @if 0 < N && 3 < N && 2 < N && 3 < N
+    prop xww: Vector<3, T> @if 0 < N && 3 < N && 3 < N
+    prop xwwx: Vector<4, T> @if 0 < N && 3 < N && 3 < N && 0 < N
+    prop xwwy: Vector<4, T> @if 0 < N && 3 < N && 3 < N && 1 < N
+    prop xwwz: Vector<4, T> @if 0 < N && 3 < N && 3 < N && 2 < N
+    prop xwww: Vector<4, T> @if 0 < N && 3 < N && 3 < N && 3 < N
+    prop yx: Vector<2, T> @if 1 < N && 0 < N
+    prop yxx: Vector<3, T> @if 1 < N && 0 < N && 0 < N
+    prop yxxx: Vector<4, T> @if 1 < N && 0 < N && 0 < N && 0 < N
+    prop yxxy: Vector<4, T> @if 1 < N && 0 < N && 0 < N && 1 < N
+    prop yxxz: Vector<4, T> @if 1 < N && 0 < N && 0 < N && 2 < N
+    prop yxxw: Vector<4, T> @if 1 < N && 0 < N && 0 < N && 3 < N
+    prop yxy: Vector<3, T> @if 1 < N && 0 < N && 1 < N
+    prop yxyx: Vector<4, T> @if 1 < N && 0 < N && 1 < N && 0 < N
+    prop yxyy: Vector<4, T> @if 1 < N && 0 < N && 1 < N && 1 < N
+    prop yxyz: Vector<4, T> @if 1 < N && 0 < N && 1 < N && 2 < N
+    prop yxyw: Vector<4, T> @if 1 < N && 0 < N && 1 < N && 3 < N
+    prop yxz: Vector<3, T> @if 1 < N && 0 < N && 2 < N
+    prop yxzx: Vector<4, T> @if 1 < N && 0 < N && 2 < N && 0 < N
+    prop yxzy: Vector<4, T> @if 1 < N && 0 < N && 2 < N && 1 < N
+    prop yxzz: Vector<4, T> @if 1 < N && 0 < N && 2 < N && 2 < N
+    prop yxzw: Vector<4, T> @if 1 < N && 0 < N && 2 < N && 3 < N
+    prop yxw: Vector<3, T> @if 1 < N && 0 < N && 3 < N
+    prop yxwx: Vector<4, T> @if 1 < N && 0 < N && 3 < N && 0 < N
+    prop yxwy: Vector<4, T> @if 1 < N && 0 < N && 3 < N && 1 < N
+    prop yxwz: Vector<4, T> @if 1 < N && 0 < N && 3 < N && 2 < N
+    prop yxww: Vector<4, T> @if 1 < N && 0 < N && 3 < N && 3 < N
+    prop yy: Vector<2, T> @if 1 < N && 1 < N
+    prop yyx: Vector<3, T> @if 1 < N && 1 < N && 0 < N
+    prop yyxx: Vector<4, T> @if 1 < N && 1 < N && 0 < N && 0 < N
+    prop yyxy: Vector<4, T> @if 1 < N && 1 < N && 0 < N && 1 < N
+    prop yyxz: Vector<4, T> @if 1 < N && 1 < N && 0 < N && 2 < N
+    prop yyxw: Vector<4, T> @if 1 < N && 1 < N && 0 < N && 3 < N
+    prop yyy: Vector<3, T> @if 1 < N && 1 < N && 1 < N
+    prop yyyx: Vector<4, T> @if 1 < N && 1 < N && 1 < N && 0 < N
+    prop yyyy: Vector<4, T> @if 1 < N && 1 < N && 1 < N && 1 < N
+    prop yyyz: Vector<4, T> @if 1 < N && 1 < N && 1 < N && 2 < N
+    prop yyyw: Vector<4, T> @if 1 < N && 1 < N && 1 < N && 3 < N
+    prop yyz: Vector<3, T> @if 1 < N && 1 < N && 2 < N
+    prop yyzx: Vector<4, T> @if 1 < N && 1 < N && 2 < N && 0 < N
+    prop yyzy: Vector<4, T> @if 1 < N && 1 < N && 2 < N && 1 < N
+    prop yyzz: Vector<4, T> @if 1 < N && 1 < N && 2 < N && 2 < N
+    prop yyzw: Vector<4, T> @if 1 < N && 1 < N && 2 < N && 3 < N
+    prop yyw: Vector<3, T> @if 1 < N && 1 < N && 3 < N
+    prop yywx: Vector<4, T> @if 1 < N && 1 < N && 3 < N && 0 < N
+    prop yywy: Vector<4, T> @if 1 < N && 1 < N && 3 < N && 1 < N
+    prop yywz: Vector<4, T> @if 1 < N && 1 < N && 3 < N && 2 < N
+    prop yyww: Vector<4, T> @if 1 < N && 1 < N && 3 < N && 3 < N
+    prop yz: Vector<2, T> @if 1 < N && 2 < N
+    prop yzx: Vector<3, T> @if 1 < N && 2 < N && 0 < N
+    prop yzxx: Vector<4, T> @if 1 < N && 2 < N && 0 < N && 0 < N
+    prop yzxy: Vector<4, T> @if 1 < N && 2 < N && 0 < N && 1 < N
+    prop yzxz: Vector<4, T> @if 1 < N && 2 < N && 0 < N && 2 < N
+    prop yzxw: Vector<4, T> @if 1 < N && 2 < N && 0 < N && 3 < N
+    prop yzy: Vector<3, T> @if 1 < N && 2 < N && 1 < N
+    prop yzyx: Vector<4, T> @if 1 < N && 2 < N && 1 < N && 0 < N
+    prop yzyy: Vector<4, T> @if 1 < N && 2 < N && 1 < N && 1 < N
+    prop yzyz: Vector<4, T> @if 1 < N && 2 < N && 1 < N && 2 < N
+    prop yzyw: Vector<4, T> @if 1 < N && 2 < N && 1 < N && 3 < N
+    prop yzz: Vector<3, T> @if 1 < N && 2 < N && 2 < N
+    prop yzzx: Vector<4, T> @if 1 < N && 2 < N && 2 < N && 0 < N
+    prop yzzy: Vector<4, T> @if 1 < N && 2 < N && 2 < N && 1 < N
+    prop yzzz: Vector<4, T> @if 1 < N && 2 < N && 2 < N && 2 < N
+    prop yzzw: Vector<4, T> @if 1 < N && 2 < N && 2 < N && 3 < N
+    prop yzw: Vector<3, T> @if 1 < N && 2 < N && 3 < N
+    prop yzwx: Vector<4, T> @if 1 < N && 2 < N && 3 < N && 0 < N
+    prop yzwy: Vector<4, T> @if 1 < N && 2 < N && 3 < N && 1 < N
+    prop yzwz: Vector<4, T> @if 1 < N && 2 < N && 3 < N && 2 < N
+    prop yzww: Vector<4, T> @if 1 < N && 2 < N && 3 < N && 3 < N
+    prop yw: Vector<2, T> @if 1 < N && 3 < N
+    prop ywx: Vector<3, T> @if 1 < N && 3 < N && 0 < N
+    prop ywxx: Vector<4, T> @if 1 < N && 3 < N && 0 < N && 0 < N
+    prop ywxy: Vector<4, T> @if 1 < N && 3 < N && 0 < N && 1 < N
+    prop ywxz: Vector<4, T> @if 1 < N && 3 < N && 0 < N && 2 < N
+    prop ywxw: Vector<4, T> @if 1 < N && 3 < N && 0 < N && 3 < N
+    prop ywy: Vector<3, T> @if 1 < N && 3 < N && 1 < N
+    prop ywyx: Vector<4, T> @if 1 < N && 3 < N && 1 < N && 0 < N
+    prop ywyy: Vector<4, T> @if 1 < N && 3 < N && 1 < N && 1 < N
+    prop ywyz: Vector<4, T> @if 1 < N && 3 < N && 1 < N && 2 < N
+    prop ywyw: Vector<4, T> @if 1 < N && 3 < N && 1 < N && 3 < N
+    prop ywz: Vector<3, T> @if 1 < N && 3 < N && 2 < N
+    prop ywzx: Vector<4, T> @if 1 < N && 3 < N && 2 < N && 0 < N
+    prop ywzy: Vector<4, T> @if 1 < N && 3 < N && 2 < N && 1 < N
+    prop ywzz: Vector<4, T> @if 1 < N && 3 < N && 2 < N && 2 < N
+    prop ywzw: Vector<4, T> @if 1 < N && 3 < N && 2 < N && 3 < N
+    prop yww: Vector<3, T> @if 1 < N && 3 < N && 3 < N
+    prop ywwx: Vector<4, T> @if 1 < N && 3 < N && 3 < N && 0 < N
+    prop ywwy: Vector<4, T> @if 1 < N && 3 < N && 3 < N && 1 < N
+    prop ywwz: Vector<4, T> @if 1 < N && 3 < N && 3 < N && 2 < N
+    prop ywww: Vector<4, T> @if 1 < N && 3 < N && 3 < N && 3 < N
+    prop zx: Vector<2, T> @if 2 < N && 0 < N
+    prop zxx: Vector<3, T> @if 2 < N && 0 < N && 0 < N
+    prop zxxx: Vector<4, T> @if 2 < N && 0 < N && 0 < N && 0 < N
+    prop zxxy: Vector<4, T> @if 2 < N && 0 < N && 0 < N && 1 < N
+    prop zxxz: Vector<4, T> @if 2 < N && 0 < N && 0 < N && 2 < N
+    prop zxxw: Vector<4, T> @if 2 < N && 0 < N && 0 < N && 3 < N
+    prop zxy: Vector<3, T> @if 2 < N && 0 < N && 1 < N
+    prop zxyx: Vector<4, T> @if 2 < N && 0 < N && 1 < N && 0 < N
+    prop zxyy: Vector<4, T> @if 2 < N && 0 < N && 1 < N && 1 < N
+    prop zxyz: Vector<4, T> @if 2 < N && 0 < N && 1 < N && 2 < N
+    prop zxyw: Vector<4, T> @if 2 < N && 0 < N && 1 < N && 3 < N
+    prop zxz: Vector<3, T> @if 2 < N && 0 < N && 2 < N
+    prop zxzx: Vector<4, T> @if 2 < N && 0 < N && 2 < N && 0 < N
+    prop zxzy: Vector<4, T> @if 2 < N && 0 < N && 2 < N && 1 < N
+    prop zxzz: Vector<4, T> @if 2 < N && 0 < N && 2 < N && 2 < N
+    prop zxzw: Vector<4, T> @if 2 < N && 0 < N && 2 < N && 3 < N
+    prop zxw: Vector<3, T> @if 2 < N && 0 < N && 3 < N
+    prop zxwx: Vector<4, T> @if 2 < N && 0 < N && 3 < N && 0 < N
+    prop zxwy: Vector<4, T> @if 2 < N && 0 < N && 3 < N && 1 < N
+    prop zxwz: Vector<4, T> @if 2 < N && 0 < N && 3 < N && 2 < N
+    prop zxww: Vector<4, T> @if 2 < N && 0 < N && 3 < N && 3 < N
+    prop zy: Vector<2, T> @if 2 < N && 1 < N
+    prop zyx: Vector<3, T> @if 2 < N && 1 < N && 0 < N
+    prop zyxx: Vector<4, T> @if 2 < N && 1 < N && 0 < N && 0 < N
+    prop zyxy: Vector<4, T> @if 2 < N && 1 < N && 0 < N && 1 < N
+    prop zyxz: Vector<4, T> @if 2 < N && 1 < N && 0 < N && 2 < N
+    prop zyxw: Vector<4, T> @if 2 < N && 1 < N && 0 < N && 3 < N
+    prop zyy: Vector<3, T> @if 2 < N && 1 < N && 1 < N
+    prop zyyx: Vector<4, T> @if 2 < N && 1 < N && 1 < N && 0 < N
+    prop zyyy: Vector<4, T> @if 2 < N && 1 < N && 1 < N && 1 < N
+    prop zyyz: Vector<4, T> @if 2 < N && 1 < N && 1 < N && 2 < N
+    prop zyyw: Vector<4, T> @if 2 < N && 1 < N && 1 < N && 3 < N
+    prop zyz: Vector<3, T> @if 2 < N && 1 < N && 2 < N
+    prop zyzx: Vector<4, T> @if 2 < N && 1 < N && 2 < N && 0 < N
+    prop zyzy: Vector<4, T> @if 2 < N && 1 < N && 2 < N && 1 < N
+    prop zyzz: Vector<4, T> @if 2 < N && 1 < N && 2 < N && 2 < N
+    prop zyzw: Vector<4, T> @if 2 < N && 1 < N && 2 < N && 3 < N
+    prop zyw: Vector<3, T> @if 2 < N && 1 < N && 3 < N
+    prop zywx: Vector<4, T> @if 2 < N && 1 < N && 3 < N && 0 < N
+    prop zywy: Vector<4, T> @if 2 < N && 1 < N && 3 < N && 1 < N
+    prop zywz: Vector<4, T> @if 2 < N && 1 < N && 3 < N && 2 < N
+    prop zyww: Vector<4, T> @if 2 < N && 1 < N && 3 < N && 3 < N
+    prop zz: Vector<2, T> @if 2 < N && 2 < N
+    prop zzx: Vector<3, T> @if 2 < N && 2 < N && 0 < N
+    prop zzxx: Vector<4, T> @if 2 < N && 2 < N && 0 < N && 0 < N
+    prop zzxy: Vector<4, T> @if 2 < N && 2 < N && 0 < N && 1 < N
+    prop zzxz: Vector<4, T> @if 2 < N && 2 < N && 0 < N && 2 < N
+    prop zzxw: Vector<4, T> @if 2 < N && 2 < N && 0 < N && 3 < N
+    prop zzy: Vector<3, T> @if 2 < N && 2 < N && 1 < N
+    prop zzyx: Vector<4, T> @if 2 < N && 2 < N && 1 < N && 0 < N
+    prop zzyy: Vector<4, T> @if 2 < N && 2 < N && 1 < N && 1 < N
+    prop zzyz: Vector<4, T> @if 2 < N && 2 < N && 1 < N && 2 < N
+    prop zzyw: Vector<4, T> @if 2 < N && 2 < N && 1 < N && 3 < N
+    prop zzz: Vector<3, T> @if 2 < N && 2 < N && 2 < N
+    prop zzzx: Vector<4, T> @if 2 < N && 2 < N && 2 < N && 0 < N
+    prop zzzy: Vector<4, T> @if 2 < N && 2 < N && 2 < N && 1 < N
+    prop zzzz: Vector<4, T> @if 2 < N && 2 < N && 2 < N && 2 < N
+    prop zzzw: Vector<4, T> @if 2 < N && 2 < N && 2 < N && 3 < N
+    prop zzw: Vector<3, T> @if 2 < N && 2 < N && 3 < N
+    prop zzwx: Vector<4, T> @if 2 < N && 2 < N && 3 < N && 0 < N
+    prop zzwy: Vector<4, T> @if 2 < N && 2 < N && 3 < N && 1 < N
+    prop zzwz: Vector<4, T> @if 2 < N && 2 < N && 3 < N && 2 < N
+    prop zzww: Vector<4, T> @if 2 < N && 2 < N && 3 < N && 3 < N
+    prop zw: Vector<2, T> @if 2 < N && 3 < N
+    prop zwx: Vector<3, T> @if 2 < N && 3 < N && 0 < N
+    prop zwxx: Vector<4, T> @if 2 < N && 3 < N && 0 < N && 0 < N
+    prop zwxy: Vector<4, T> @if 2 < N && 3 < N && 0 < N && 1 < N
+    prop zwxz: Vector<4, T> @if 2 < N && 3 < N && 0 < N && 2 < N
+    prop zwxw: Vector<4, T> @if 2 < N && 3 < N && 0 < N && 3 < N
+    prop zwy: Vector<3, T> @if 2 < N && 3 < N && 1 < N
+    prop zwyx: Vector<4, T> @if 2 < N && 3 < N && 1 < N && 0 < N
+    prop zwyy: Vector<4, T> @if 2 < N && 3 < N && 1 < N && 1 < N
+    prop zwyz: Vector<4, T> @if 2 < N && 3 < N && 1 < N && 2 < N
+    prop zwyw: Vector<4, T> @if 2 < N && 3 < N && 1 < N && 3 < N
+    prop zwz: Vector<3, T> @if 2 < N && 3 < N && 2 < N
+    prop zwzx: Vector<4, T> @if 2 < N && 3 < N && 2 < N && 0 < N
+    prop zwzy: Vector<4, T> @if 2 < N && 3 < N && 2 < N && 1 < N
+    prop zwzz: Vector<4, T> @if 2 < N && 3 < N && 2 < N && 2 < N
+    prop zwzw: Vector<4, T> @if 2 < N && 3 < N && 2 < N && 3 < N
+    prop zww: Vector<3, T> @if 2 < N && 3 < N && 3 < N
+    prop zwwx: Vector<4, T> @if 2 < N && 3 < N && 3 < N && 0 < N
+    prop zwwy: Vector<4, T> @if 2 < N && 3 < N && 3 < N && 1 < N
+    prop zwwz: Vector<4, T> @if 2 < N && 3 < N && 3 < N && 2 < N
+    prop zwww: Vector<4, T> @if 2 < N && 3 < N && 3 < N && 3 < N
+    prop wx: Vector<2, T> @if 3 < N && 0 < N
+    prop wxx: Vector<3, T> @if 3 < N && 0 < N && 0 < N
+    prop wxxx: Vector<4, T> @if 3 < N && 0 < N && 0 < N && 0 < N
+    prop wxxy: Vector<4, T> @if 3 < N && 0 < N && 0 < N && 1 < N
+    prop wxxz: Vector<4, T> @if 3 < N && 0 < N && 0 < N && 2 < N
+    prop wxxw: Vector<4, T> @if 3 < N && 0 < N && 0 < N && 3 < N
+    prop wxy: Vector<3, T> @if 3 < N && 0 < N && 1 < N
+    prop wxyx: Vector<4, T> @if 3 < N && 0 < N && 1 < N && 0 < N
+    prop wxyy: Vector<4, T> @if 3 < N && 0 < N && 1 < N && 1 < N
+    prop wxyz: Vector<4, T> @if 3 < N && 0 < N && 1 < N && 2 < N
+    prop wxyw: Vector<4, T> @if 3 < N && 0 < N && 1 < N && 3 < N
+    prop wxz: Vector<3, T> @if 3 < N && 0 < N && 2 < N
+    prop wxzx: Vector<4, T> @if 3 < N && 0 < N && 2 < N && 0 < N
+    prop wxzy: Vector<4, T> @if 3 < N && 0 < N && 2 < N && 1 < N
+    prop wxzz: Vector<4, T> @if 3 < N && 0 < N && 2 < N && 2 < N
+    prop wxzw: Vector<4, T> @if 3 < N && 0 < N && 2 < N && 3 < N
+    prop wxw: Vector<3, T> @if 3 < N && 0 < N && 3 < N
+    prop wxwx: Vector<4, T> @if 3 < N && 0 < N && 3 < N && 0 < N
+    prop wxwy: Vector<4, T> @if 3 < N && 0 < N && 3 < N && 1 < N
+    prop wxwz: Vector<4, T> @if 3 < N && 0 < N && 3 < N && 2 < N
+    prop wxww: Vector<4, T> @if 3 < N && 0 < N && 3 < N && 3 < N
+    prop wy: Vector<2, T> @if 3 < N && 1 < N
+    prop wyx: Vector<3, T> @if 3 < N && 1 < N && 0 < N
+    prop wyxx: Vector<4, T> @if 3 < N && 1 < N && 0 < N && 0 < N
+    prop wyxy: Vector<4, T> @if 3 < N && 1 < N && 0 < N && 1 < N
+    prop wyxz: Vector<4, T> @if 3 < N && 1 < N && 0 < N && 2 < N
+    prop wyxw: Vector<4, T> @if 3 < N && 1 < N && 0 < N && 3 < N
+    prop wyy: Vector<3, T> @if 3 < N && 1 < N && 1 < N
+    prop wyyx: Vector<4, T> @if 3 < N && 1 < N && 1 < N && 0 < N
+    prop wyyy: Vector<4, T> @if 3 < N && 1 < N && 1 < N && 1 < N
+    prop wyyz: Vector<4, T> @if 3 < N && 1 < N && 1 < N && 2 < N
+    prop wyyw: Vector<4, T> @if 3 < N && 1 < N && 1 < N && 3 < N
+    prop wyz: Vector<3, T> @if 3 < N && 1 < N && 2 < N
+    prop wyzx: Vector<4, T> @if 3 < N && 1 < N && 2 < N && 0 < N
+    prop wyzy: Vector<4, T> @if 3 < N && 1 < N && 2 < N && 1 < N
+    prop wyzz: Vector<4, T> @if 3 < N && 1 < N && 2 < N && 2 < N
+    prop wyzw: Vector<4, T> @if 3 < N && 1 < N && 2 < N && 3 < N
+    prop wyw: Vector<3, T> @if 3 < N && 1 < N && 3 < N
+    prop wywx: Vector<4, T> @if 3 < N && 1 < N && 3 < N && 0 < N
+    prop wywy: Vector<4, T> @if 3 < N && 1 < N && 3 < N && 1 < N
+    prop wywz: Vector<4, T> @if 3 < N && 1 < N && 3 < N && 2 < N
+    prop wyww: Vector<4, T> @if 3 < N && 1 < N && 3 < N && 3 < N
+    prop wz: Vector<2, T> @if 3 < N && 2 < N
+    prop wzx: Vector<3, T> @if 3 < N && 2 < N && 0 < N
+    prop wzxx: Vector<4, T> @if 3 < N && 2 < N && 0 < N && 0 < N
+    prop wzxy: Vector<4, T> @if 3 < N && 2 < N && 0 < N && 1 < N
+    prop wzxz: Vector<4, T> @if 3 < N && 2 < N && 0 < N && 2 < N
+    prop wzxw: Vector<4, T> @if 3 < N && 2 < N && 0 < N && 3 < N
+    prop wzy: Vector<3, T> @if 3 < N && 2 < N && 1 < N
+    prop wzyx: Vector<4, T> @if 3 < N && 2 < N && 1 < N && 0 < N
+    prop wzyy: Vector<4, T> @if 3 < N && 2 < N && 1 < N && 1 < N
+    prop wzyz: Vector<4, T> @if 3 < N && 2 < N && 1 < N && 2 < N
+    prop wzyw: Vector<4, T> @if 3 < N && 2 < N && 1 < N && 3 < N
+    prop wzz: Vector<3, T> @if 3 < N && 2 < N && 2 < N
+    prop wzzx: Vector<4, T> @if 3 < N && 2 < N && 2 < N && 0 < N
+    prop wzzy: Vector<4, T> @if 3 < N && 2 < N && 2 < N && 1 < N
+    prop wzzz: Vector<4, T> @if 3 < N && 2 < N && 2 < N && 2 < N
+    prop wzzw: Vector<4, T> @if 3 < N && 2 < N && 2 < N && 3 < N
+    prop wzw: Vector<3, T> @if 3 < N && 2 < N && 3 < N
+    prop wzwx: Vector<4, T> @if 3 < N && 2 < N && 3 < N && 0 < N
+    prop wzwy: Vector<4, T> @if 3 < N && 2 < N && 3 < N && 1 < N
+    prop wzwz: Vector<4, T> @if 3 < N && 2 < N && 3 < N && 2 < N
+    prop wzww: Vector<4, T> @if 3 < N && 2 < N && 3 < N && 3 < N
+    prop ww: Vector<2, T> @if 3 < N && 3 < N
+    prop wwx: Vector<3, T> @if 3 < N && 3 < N && 0 < N
+    prop wwxx: Vector<4, T> @if 3 < N && 3 < N && 0 < N && 0 < N
+    prop wwxy: Vector<4, T> @if 3 < N && 3 < N && 0 < N && 1 < N
+    prop wwxz: Vector<4, T> @if 3 < N && 3 < N && 0 < N && 2 < N
+    prop wwxw: Vector<4, T> @if 3 < N && 3 < N && 0 < N && 3 < N
+    prop wwy: Vector<3, T> @if 3 < N && 3 < N && 1 < N
+    prop wwyx: Vector<4, T> @if 3 < N && 3 < N && 1 < N && 0 < N
+    prop wwyy: Vector<4, T> @if 3 < N && 3 < N && 1 < N && 1 < N
+    prop wwyz: Vector<4, T> @if 3 < N && 3 < N && 1 < N && 2 < N
+    prop wwyw: Vector<4, T> @if 3 < N && 3 < N && 1 < N && 3 < N
+    prop wwz: Vector<3, T> @if 3 < N && 3 < N && 2 < N
+    prop wwzx: Vector<4, T> @if 3 < N && 3 < N && 2 < N && 0 < N
+    prop wwzy: Vector<4, T> @if 3 < N && 3 < N && 2 < N && 1 < N
+    prop wwzz: Vector<4, T> @if 3 < N && 3 < N && 2 < N && 2 < N
+    prop wwzw: Vector<4, T> @if 3 < N && 3 < N && 2 < N && 3 < N
+    prop www: Vector<3, T> @if 3 < N && 3 < N && 3 < N
+    prop wwwx: Vector<4, T> @if 3 < N && 3 < N && 3 < N && 0 < N
+    prop wwwy: Vector<4, T> @if 3 < N && 3 < N && 3 < N && 1 < N
+    prop wwwz: Vector<4, T> @if 3 < N && 3 < N && 3 < N && 2 < N
+    prop wwww: Vector<4, T> @if 3 < N && 3 < N && 3 < N && 3 < N
+    fn empty(empty: T) -> Vector<N, T>
+}
+impl<T: Copy> Vector<2, T> {
+    prop mut x: T
+    prop mut y: T
+    prop mut u: T
+    prop mut v: T
+}
+impl Vector<2, i32> {
+    fn zero() -> Vector<2, i32>
+}
+impl Vector<2, i64> {
+    fn zero() -> Vector<2, i64>
+}
+impl Vector<2, f32> {
+    fn zero() -> Vector<2, f32>
+}
+impl Vector<2, f64> {
+    fn zero() -> Vector<2, f64>
+}
+impl Vector<3, i32> {
+    fn zero() -> Vector<3, i32>
+}
+impl Vector<3, i64> {
+    fn zero() -> Vector<3, i64>
+}
+impl Vector<3, f32> {
+    fn zero() -> Vector<3, f32>
+    fn cross(&self, other: Vector<3, f32>) -> Vector<3, f32>
+}
+impl Vector<3, f64> {
+    fn zero() -> Vector<3, f64>
+    fn cross(&self, other: Vector<3, f64>) -> Vector<3, f64>
+}
+impl<T: Copy> Vector<3, T> {
+    prop mut x: T
+    prop mut y: T
+    prop mut z: T
+}
+impl<T: Copy> Vector<4, T> {
+    prop mut x: T
+    prop mut y: T
+    prop mut z: T
+    prop mut w: T
+}
+impl<N: usize, T: Display> Display for Vector<N, T>
+impl<N: usize, T: Default + Copy> Default for Vector<N, T>
+impl<N: usize, T: One + Copy> One for Vector<N, T>
+impl<N: usize, T> From<[T; N]> for Vector<N, T>
+impl<N: usize, T> From<Vector<N, T>> for [T; N]
+impl<N: usize, T: Copy> Copy for Vector<N, T>
+impl<N: usize> From<Vector<N, f32>> for Vector<N, i32>
+impl<N: usize> From<Vector<N, i32>> for Vector<N, f32>
+impl<N: usize> From<Vector<N, f32>> for Vector<N, u32>
+impl<N: usize> From<Vector<N, u32>> for Vector<N, f32>
+impl<N: usize> From<Vector<N, i32>> for Vector<N, u32>
+impl<N: usize> From<Vector<N, u32>> for Vector<N, i32>
+impl<N: usize, T: Add + Copy> Add for Vector<N, T>
+impl<N: usize, T: Add + Copy> Add<T> for Vector<N, T>
+impl<N: usize, T: Subtract + Copy> Subtract for Vector<N, T>
+impl<N: usize, T: Subtract + Copy> Subtract<T> for Vector<N, T>
+impl<N: usize, T: Multiply + Copy> Multiply for Vector<N, T>
+impl<N: usize, T: Multiply + Copy> Multiply<T> for Vector<N, T>
+impl<N: usize, T: Divide + Copy> Divide for Vector<N, T>
+impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T>
+impl<N: usize> Vector<N, f32> {
+    fn dot(&self, other: Vector<N, f32>) -> f32
+    prop length: f32
+    prop magnitude: f32
+    prop normalized: Vector<N, f32>
+    fn mix(&self, to: Vector<N, f32>, t: f32) -> Vector<N, f32>
+    fn clamp(&self, low: f32, high: f32) -> Vector<N, f32>
+    fn abs(&self) -> Vector<N, f32>
+    fn sign(&self) -> Vector<N, f32>
+    fn step(&self, edge: Vector<N, f32>) -> Vector<N, f32>
+    fn step(&self, edge: f32) -> Vector<N, f32>
+    fn min(&self, other: Vector<N, f32>) -> Vector<N, f32>
+    fn max(&self, other: Vector<N, f32>) -> Vector<N, f32>
+    fn min(&self, most: f32) -> Vector<N, f32>
+    fn max(&self, least: f32) -> Vector<N, f32>
+    fn clamp(&self, low: Vector<N, f32>, high: Vector<N, f32>) -> Vector<N, f32>
+    fn round(&self) -> Vector<N, f32>
+    fn min_component(&self) -> f32
+    fn max_component(&self) -> f32
+    fn pow(&self, power: f32) -> Vector<N, f32>
+    fn sqrt(&self) -> Vector<N, f32>
+    fn floor(&self) -> Vector<N, f32>
+    fn ceil(&self) -> Vector<N, f32>
+    fn fract(&self) -> Vector<N, f32>
+    fn exp(&self) -> Vector<N, f32>
+    fn sin(&self) -> Vector<N, f32>
+    fn cos(&self) -> Vector<N, f32>
+}
+impl<N: usize> Multiply<Vector<N, f32>, Vector<N, f32>> for f32
+impl<N: usize> Add<Vector<N, f32>, Vector<N, f32>> for f32
+impl<N: usize> Subtract<Vector<N, f32>, Vector<N, f32>> for f32
+impl<N: usize> Divide<Vector<N, f32>, Vector<N, f32>> for f32
+impl<N: usize> Negate for Vector<N, f32>
+impl<N: usize> Vector<N, f64> {
+    fn dot(&self, other: Vector<N, f64>) -> f64
+    prop length: f64
+    prop magnitude: f64
+    prop normalized: Vector<N, f64>
+    fn mix(&self, to: Vector<N, f64>, t: f64) -> Vector<N, f64>
+    fn clamp(&self, low: f64, high: f64) -> Vector<N, f64>
+    fn abs(&self) -> Vector<N, f64>
+    fn sign(&self) -> Vector<N, f64>
+    fn step(&self, edge: Vector<N, f64>) -> Vector<N, f64>
+    fn step(&self, edge: f64) -> Vector<N, f64>
+    fn min(&self, other: Vector<N, f64>) -> Vector<N, f64>
+    fn max(&self, other: Vector<N, f64>) -> Vector<N, f64>
+    fn min(&self, most: f64) -> Vector<N, f64>
+    fn max(&self, least: f64) -> Vector<N, f64>
+    fn clamp(&self, low: Vector<N, f64>, high: Vector<N, f64>) -> Vector<N, f64>
+    fn round(&self) -> Vector<N, f64>
+    fn min_component(&self) -> f64
+    fn max_component(&self) -> f64
+    fn pow(&self, power: f64) -> Vector<N, f64>
+    fn sqrt(&self) -> Vector<N, f64>
+    fn floor(&self) -> Vector<N, f64>
+    fn ceil(&self) -> Vector<N, f64>
+    fn fract(&self) -> Vector<N, f64>
+    fn exp(&self) -> Vector<N, f64>
+    fn sin(&self) -> Vector<N, f64>
+    fn cos(&self) -> Vector<N, f64>
+}
+impl<N: usize> Multiply<Vector<N, f64>, Vector<N, f64>> for f64
+impl<N: usize> Add<Vector<N, f64>, Vector<N, f64>> for f64
+impl<N: usize> Subtract<Vector<N, f64>, Vector<N, f64>> for f64
+impl<N: usize> Divide<Vector<N, f64>, Vector<N, f64>> for f64
+impl<N: usize> Negate for Vector<N, f64>
+impl<N: usize> Cast<Vector<N, f32>> for Vector<N, f64>
+impl<N: usize> From<Vector<N, f32>> for Vector<N, f64>
+mod som::iter
+trait Adapters: Iterator {
+    pub fn where<P: fn(&Self::Item) -> bool>(self, predicate: P) -> Where<Self, P>
+    pub fn map<O, F: fn(Self::Item) -> O>(self, transformer: F) -> Map<Self, O, F>
+    pub fn count<P: Predicate<&Self::Item>>(self, predicate: P) -> usize
+    pub fn reduce<O, F: fn(O, Self::Item) -> O>(self, initial: O, combine: F) -> O
+    pub fn reduce<O: Default, F: fn(O, Self::Item) -> O>(self, combine: F) -> O
+    pub fn sum<S: Sum<Self::Item>>(self) -> S
+    pub fn product<P: Product<Self::Item>>(self) -> P
+    pub fn min<M: Comparable<Self::Item>>(self) -> M?
+    pub fn max<M: Comparable<Self::Item>>(self) -> M?
+    pub fn any<P: Predicate<&Self::Item>>(self, predicate: P) -> bool
+    pub fn all<P: Predicate<&Self::Item>>(self, predicate: P) -> bool
+    pub fn any<B: Truth<Self::Item>>(self) -> bool
+    pub fn all<B: Truth<Self::Item>>(self) -> bool
+    pub fn first(self) -> Self::Item?
+    pub fn first<P: Predicate<&Self::Item>>(self, predicate: P) -> Self::Item?
+    pub fn nth(self, n: usize) -> Self::Item?
+    pub fn take(self, n: usize) -> Take<Self>
+    pub fn skip(self, n: usize) -> Skip<Self>
+    pub fn take_while<P: Predicate<&Self::Item>>(self, predicate: P) -> TakeWhile<Self, P>
+    pub fn skip_while<P: Predicate<&Self::Item>>(self, predicate: P) -> SkipWhile<Self, P>
+    pub fn zip<J: IterOwned>(self, other: J) -> Zip<Self, J::Iter>
+    pub fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J>
+    pub fn with_index(self) -> WithIndex<Self>
+    pub fn position<P: Predicate<&Self::Item>>(self, predicate: P) -> usize?
+    pub fn last(self) -> Self::Item?
+    pub fn min<K: Compare, F: fn(&Self::Item) -> K>(self, key: F) -> Self::Item?
+    pub fn max<K: Compare, F: fn(&Self::Item) -> K>(self, key: F) -> Self::Item?
+    pub fn collect<C: Collect<Self::Item>>(self) -> C
+}
+impl<I: Iterator> Adapters for I
+trait Collect<T> {
+    fn init() -> Self
+    fn add(&mut self, value: T)
+}
+trait Comparable<Item>: Compare {
+    fn of(item: Item) -> Self
+}
+impl<T: Compare> Comparable<T> for T
+impl<T: Compare + Copy> Comparable<&T> for T
+trait Truth<Item> {
+    fn truth(item: &Item) -> bool
+}
+impl Truth<bool> for bool
+impl Truth<&bool> for bool
+impl<T> Truth<T?> for bool
+impl<T> Truth<&(T?)> for bool
+struct Copies<I: Iterator, T: CopyOf<I::Item>> { .. }
+trait CopyOf<Item> {
+    fn copy_of(item: Item) -> Self
+}
+impl<T: Copy> CopyOf<&T> for T
+impl<I: Iterator, T: CopyOf<I::Item>> Iterator<Item = T> for Copies<I, T>
+trait Index: Sized {
+    type Item
+    pub fn at(&self, index: usize) -> &Self::Item @require index < .len
+    pub fn get(&self, index: usize) -> &Self::Item? = …
+}
+trait IndexMut: Index {
+    pub fn at_mut(&mut self, index: usize) -> &mut Self::Item @require index < .len @unchanged .len
+    pub fn get_mut(&mut self, index: usize) -> &mut Self::Item? @unchanged .len = …
+    pub fn set(&mut self, index: usize, value: Self::Item) @require index < .len @unchanged .len = …
+}
+impl<T: Index> IterRef<Iter = IndexIter<T>> for T
+impl<T: IndexMut> IterMut<Iter = IndexIterMut<T>> for T
+struct IndexIter<T: Index> { .. }
+impl<T: Index> IndexIter<T> {
+    fn of(values: &T) -> IndexIter<T>
+}
+impl<T: Index> Iterator<Item = &T::Item> for IndexIter<T>
+struct IndexIterMut<T: IndexMut> { .. }
+impl<T: IndexMut> IndexIterMut<T> {
+    fn of(values: &mut T) -> IndexIterMut<T>
+}
+impl<T: IndexMut> Iterator<Item = &mut T::Item> for IndexIterMut<T>
+trait Iterator {
+    type Item
+    pub fn next(&mut self) -> Self::Item?
+}
+trait IterRef {
+    type Iter
+    pub fn iter(&self) -> Self::Iter
+}
+trait IterMut {
+    type Iter
+    pub fn iter_mut(&mut self) -> Self::Iter
+}
+trait IterOwned {
+    type Iter
+    pub fn into_iter(self) -> Self::Iter
+}
+impl<I: Iterator> IterOwned<Iter = I> for I
+struct Map<I: Iterator, O, F: fn(I::Item) -> O> { .. }
+impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator<Item = O> for Map<I, O, F>
+struct Paired<A, B> { first: A, second: B }
+struct Indexed<T> { index: usize, value: T }
+struct Take<I: Iterator> { .. }
+impl<I: Iterator> Iterator<Item = I::Item> for Take<I>
+struct Skip<I: Iterator> { .. }
+impl<I: Iterator> Iterator<Item = I::Item> for Skip<I>
+struct TakeWhile<I: Iterator, P: Predicate<&I::Item>> { .. }
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator<Item = I::Item> for TakeWhile<I, P>
+struct SkipWhile<I: Iterator, P: Predicate<&I::Item>> { .. }
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator<Item = I::Item> for SkipWhile<I, P>
+struct Zip<A: Iterator, B: Iterator> { .. }
+impl<A: Iterator, B: Iterator> Iterator<Item = Paired<A::Item, B::Item>> for Zip<A, B>
+struct WithIndex<I: Iterator> { .. }
+impl<I: Iterator> Iterator<Item = Indexed<I::Item>> for WithIndex<I>
+struct Chain<A: Iterator, B: Iterator<Item = A::Item>> { .. }
+impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator<Item = A::Item> for Chain<A, B>
+struct Range<T: Integer> { start: T, end: T, .. }
+impl Copy for Range<T>
+impl Eq for Range<T>
+impl<T: Integer> Iterator<Item = T> for Range<T>
+trait Sum<Item> {
+    fn start() -> Self
+    fn plus(&self, item: &Item) -> Self
+}
+impl<T: Add + Default> Sum<T> for T
+impl<T: Add + Default> Sum<&T> for T
+trait Product<Item> {
+    fn start() -> Self
+    fn times(&self, item: &Item) -> Self
+}
+impl<T: Multiply + One> Product<T> for T
+impl<T: Multiply + One> Product<&T> for T
+struct Where<I: Iterator, P: Predicate<&I::Item>> { .. }
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator<Item = I::Item> for Where<I, P>
+mod som::bytes
+struct Reader { at: usize, .. }
+impl Reader {
+    fn new(bytes: &[u8]) -> Reader
+    prop left: usize
+    fn seek(&mut self, at: usize) -> !string
+    fn skip(&mut self, n: usize) -> !string
+    fn read_u8(&mut self) -> u8!string
+    fn read_u16(&mut self) -> u16!string
+    fn read_u32(&mut self) -> u32!string
+    fn read_u64(&mut self) -> u64!string
+    fn read_i16(&mut self) -> i16!string
+    fn read_i32(&mut self) -> i32!string
+    fn read_f32(&mut self) -> f32!string
+    fn count(&mut self, least: usize, what: string) -> usize!string
+    fn take(&mut self, n: usize) -> List<u8>!string
+    fn text(&mut self, n: usize) -> string!string
+}
+mod som::compress
+fn inflate(packed: &[u8]) -> List<u8>!string
+fn unzlib(packed: &[u8]) -> List<u8>!string
+fn adler32(bytes: &[u8]) -> u32
+mod som::io
+fn read_dir(path: string) -> List<string>!IoError
+fn get_env(name: string) -> string?
+fn get_env(name: string) -> bool
+fn set_env(name: string, value: string)
+fn clear_env(name: string)
+struct IoError { kind: IoErrorKind, code: i32, path: string }
+enum IoErrorKind { NotFound, PermissionDenied, AlreadyExists, IsFolder, NotFolder, Other }
+impl Display for IoError
+enum FileMode { Read, Write }
+struct File<M: FileMode> { .. }
+impl File<Read> {
+    fn open(path: string) -> File<FileMode::Read>!IoError
+    fn read_all(&mut self) -> string!IoError
+    fn len(&mut self) -> usize!(IoError, …)
+    fn read_at(&mut self, offset: usize, length: usize) -> List<u8>!(string, IoError, …)
+    fn lines(&mut self) -> Lines
+    fn exists(path: string) -> bool
+}
+impl File<Write> {
+    fn create(path: string) -> File<FileMode::Write>!IoError
+    fn append(path: string) -> File<FileMode::Write>!IoError
+    fn write<T: Display>(&mut self, value: T) -> !IoError
+}
+impl<M: FileMode> File<M> {
+    fn path(&self) -> &string
+    fn close(self) -> !IoError
+}
+impl<M: FileMode> Drop for File<M>
+impl File {
+    fn read(path: string) -> string!IoError
+    fn write<T: Display>(path: string, value: T) -> !IoError
+    fn size(path: string) -> usize
+    fn embed(path: string) -> [u8; @size(path)]
+}
+struct Process { .. }
+struct Output { status: i32, text: string }
+impl Output {
+    prop ok: bool
+}
+impl Process {
+    fn start(program: string, args: List<string> = default()) -> Process!(IoError, …)
+    fn run(program: string, args: List<string> = default()) -> Output!(IoError, …)
+    fn poll(&mut self) -> Output?
+    fn wait(self) -> Output
+}
+impl Drop for Process
+fn println<T: Display>(value: T)
+fn print<T: Display>(value: T)
+fn exit(code: i32)
+fn args() -> List<string>
+fn read_line() -> string?
+mod som::noise
+const BLUE: i32 = 64
+fn blue_spot(x: i32, y: i32) -> usize @contract result < 4096
+fn blue_picture(seed: u32) -> [f32; 4096]
+fn blue_texels() -> List<Vector<4, f32>>
+fn blue_per_frame(texel: f32, frame: u32) -> f32
+fn blue_pair(first: f32, second: f32, frame: u32) -> Vector<2, f32>
+struct Blue { texels: gpu::Buffer<Vec4> }
+impl Copy for Blue
+impl Blue {
+    fn at(&self, pixel: Vector<2, i32>) -> Vector<4, f32>
+    fn per_frame(&self, pixel: Vector<2, i32>, frame: u32) -> f32
+    fn pair(&self, pixel: Vector<2, i32>, frame: u32) -> Vector<2, f32>
+    fn other_pair(&self, pixel: Vector<2, i32>, frame: u32) -> Vector<2, f32>
+}
+fn bayer(pixel: Vector<2, i32>) -> f32
+const GOLDEN: f32 = 0.618034
+fn gradient(pixel: Vector<2, f32>) -> f32
+fn shifted(sequence: f32, shift: f32) -> f32
+fn per_frame(pixel: Vector<2, f32>, frame: u32) -> f32
+fn scattered(pixel: Vector<2, f32>, frame: u32) -> f32
+fn pair(pixel: Vector<2, f32>, frame: u32) -> Vector<2, f32>
+fn value(p: Vector<3, f32>) -> f32
+const LATTICE: i32 = 256
+type Lattice = gpu::Texture<Vec4, gpu::Half>
+trait Smooth {
+    pub fn smooth(&self, p: Vector<3, f32>) -> f32
+}
+any Smooth
+struct Worked
+impl Smooth for Worked
+impl Smooth for gpu::Texture<Vector<4, f32>, gpu::Half>
+fn lattice_pixel(p: Vector<2, i32>) -> Vector<4, f32>
+fn baked(lattice: &Texture<Vector<4, f32>, Half>, p: Vector<3, f32>) -> f32
+fn cell(p: Vector<3, f32>, grain: f32) -> f32
+fn spiral(n: i32, count: i32, turn: f32) -> Vector<2, f32>
+mod som::package
+struct Package { name: string, about: string = "", license: string = "", uses: List<Dependency> = default(), build: List<Command> = default() }
+struct Command { program: string, args: List<string> = default(), folder: string = "." }
+enum Dependency { Local { path: string }, Git { url: string, at: string }, Registry { name: string, version: string }, System { name: string, header: string = "", library: string = "", brew: string = "" }, Extern { url: string, at: string, name: string = "", header: string = "", sources: List<string> = default(), skip: List<string> = default(), glue: List<string> = default(), include: List<string> = ["."], headers: List<string> = default(), defines: List<string> = default(), flags: List<string> = default(), patches: List<string> = default() } }
+fn local(path: string) -> Dependency
+fn git(url: string, at: string) -> Dependency
+fn package(name: string, version: string) -> Dependency
+fn system(name: string) -> Dependency
+fn run(program: string, args: List<string>) -> Command
+impl Package {
+    prop written: string
+}
+mod som::parallel
+fn for_each<T: Parallel, F: fn(usize, &mut T)>(items: &mut [T], each: F) @contract each(i, _item) => i < items.len
+fn for_each<T: Parallel, F: fn(usize, &mut T)>(items: &mut List<T>, each: F) @contract each(i, _item) => i < items.len
+fn map<T: Parallel, F: fn(usize) -> T>(count: usize, make: F) -> List<T> @contract make(i) => i < count @effect .len = count
+mod som::profile
+fn sent(what: cstr, bytes: usize)
+fn read_back(what: cstr, bytes: usize)
+fn frame()
+fn now() -> u64
+fn gpu_pass(wgsl: cstr, threads: u64, sent: u64, first: u64, start: u64, end: u64)
+fn gpu_untimed(wgsl: cstr, threads: u64)
+const TALLIES: usize = 80
+fn gpu_tallies(wgsl: cstr, tallies: *, at: u64)
+mod som::task
+struct Job<T> { .. }
+impl Parallel for Job<T>
+fn run<I: Parallel + Owned, T: Parallel>(given: I, work: fn(I) -> T) -> Job<T>
+impl<T> Job<T> {
+    fn poll(&mut self) -> T?
+    fn wait(self) -> T
+}
+impl<T> Drop for Job<T>
