@@ -75,6 +75,7 @@ impl Checker<'_> {
         {
             let _ = self.u.unify(receiver_ty, wanted);
         }
+        self.number_by_args(receiver_ty, args);
         // `node.total()` of a `Rc<Node>`: what it shares.
         let receiver_ty = self.through_shared(receiver, receiver_ty, &method.name);
         // `"abc".len()`: text in quotes is a `string`, with its methods.
@@ -949,8 +950,26 @@ impl Checker<'_> {
         })
     }
 
+    /// `most.max(d)` of a `let mut most = 0.0`: a number written with a point that nothing has
+    /// said the type of yet is of the one its method is given, as `most + d` makes it.
+    fn number_by_args(&mut self, receiver_ty: TypeId, args: &[Id<Expr>]) {
+        for &arg in args {
+            if self.u.var_kind(self.u.shallow(receiver_ty)) != Some(VarKind::Float) {
+                return;
+            }
+            if self.untyped_closure(arg) || matches!(self.ast.exprs[arg], Expr::Out(_)) {
+                continue;
+            }
+            let ty = self.infer(arg);
+            self.looked_at.insert(arg, ty);
+            if matches!(self.u.shallow_ty(ty), Ty::Float(_)) {
+                let _ = self.u.unify(receiver_ty, ty);
+            }
+        }
+    }
+
     /// The definition built-in type `ty`'s own methods hang on, looking through a reference;
-    /// an integer not settled yet is an `i32`'s, a float an `f64`'s.
+    /// an integer not settled yet is an `i32`'s, a float an `f32`'s.
     pub(super) fn primitive_owner(&self, ty: TypeId) -> Option<DefId> {
         let mut ty = self.u.shallow(ty);
         if let Ty::Ref { to, .. } = self.u.get(ty) {
@@ -958,7 +977,7 @@ impl Checker<'_> {
         }
         let primitive = match self.u.var_kind(ty) {
             Some(VarKind::Int | VarKind::Integer) => som_ast::Primitive::I32,
-            Some(VarKind::Float) => som_ast::Primitive::F64,
+            Some(VarKind::Float) => som_ast::Primitive::F32,
             Some(VarKind::Text) => som_ast::Primitive::Str,
             _ => crate::impls::primitive_of(self.u.get(ty))?,
         };

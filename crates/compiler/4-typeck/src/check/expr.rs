@@ -12,6 +12,11 @@ use crate::unify::VarKind;
 
 impl Checker<'_> {
     pub(super) fn infer(&mut self, id: Id<Expr>) -> TypeId {
+        if let Some(ty) = self.looked_at.remove(&id) {
+            self.hints.in_place = false;
+            self.hints.expected = None;
+            return ty;
+        }
         let in_place = std::mem::replace(&mut self.hints.in_place, false);
         self.hints.expected_here = self.hints.expected.take();
         let mut ty = self.infer_inner(id, in_place);

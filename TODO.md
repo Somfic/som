@@ -446,7 +446,7 @@ matched to parameters by their enum: `Color<Linear>`.)
       `byte % SIZE.width` is "can't apply `%` to `u8` and `i32`", where `@const W = 64`
       takes the type it's used as. A tuple of untyped numbers could too: a fresh number per
       value at each use, the value made again there, as a plain constant is.
-- [ ] `1.0.mix(dot, t)` of `f32`s: the literal is decided `f64` from its own method before
+- [x] `1.0.mix(dot, t)` of `f32`s: the literal is decided `f64` from its own method before
       its arguments are seen ("expected `f64`, found `f32`"), and `(1.0 as f32)` is still an
       `f64` literal converted, which a shader can't have. A method on a literal could take
       its type from the arguments, as `1.0 + x` does.
@@ -1414,7 +1414,7 @@ False errors (safe, but rejected):
 - [ ] **A closure that captures a texture can't be called in a shader**: `aged_by(s, (p) => noise::baked(lattice, p))` in a look said "the GPU has no a `&Texture<Vector<4, f32>, Half>` inside a struct" (sic: "no a"). A closure's captures are a struct, and a struct can't hold a texture on the GPU; the same closure works as a kernel's. Worked round with a trait (`noise::Smooth`, implemented by `noise::Worked` and the lattice's texture type).
 - [ ] **`impl Trait for Alias` can't find the alias**: `impl Smooth for Lattice`, where `pub type Lattice = gpu::Texture<Vec4, gpu::Half>`, was "cannot find struct `Lattice`". Wrote the type out.
 - [ ] **A function named as a kernel isn't one**: `gpu.fill(&mut lattice, noise::lattice_pixel)` was "the host can't give the GPU `kernel`, a `{fn 4629}`" (pointing into `wgpu/kernel.som`). A named function with the kernel's signature should do as a closure that calls it does; the message should name the function and say to wrap it. Wrote `(p) => noise::lattice_pixel(p)`.
-- [ ] **`let mut least = 2.0` is an `f64`, though it's only ever met with `f32`s after**: `least = least.min(d)` with `d: f32` was "expected `f64`, found `f32`". The literal's type should come from its uses, as an integer literal's does. Wrote `let mut least: f32 = 2.0`.
+- [x] **`let mut least = 2.0` is an `f64`, though it's only ever met with `f32`s after**: `least = least.min(d)` with `d: f32` was "expected `f64`, found `f32`". The literal's type should come from its uses, as an integer literal's does. Wrote `let mut least: f32 = 2.0`. Fixed (2026-12-23): such a number is of the type its method is given, and an `f32` where that says nothing.
 - [x] **A struct field given by name alone needs a comma when another follows on the next line**: `Skin { lattice` then `diffuse: white` on the next line was "expected `;` or `}`", though a newline separates fields everywhere else. Wrote `lattice,`. Fixed (2026-12-21): a first field written as just its name on a line of its own, with another field on the next line, is a struct literal, and the formatter no longer adds a `,` after it.
 - [ ] **A `gpu::Buffer` can't be freed or resized**: `bin_lights` makes a new one (`gpu.buffer(wanted)`) when the picture's size changes, and the old one's storage stays. `Gpu::resize` does it for textures.
 - [ ] **Iterating a `&List<T>` gives `T` where `T` is `Copy`, `&T` where it isn't**: `for c in list { both.push(*c) }` was "cannot move `*c` out of a reference" until `Corner` was `@Copy`, and then "cannot dereference `Corner`". The same loop changes meaning with a struct's marks.
@@ -1686,6 +1686,7 @@ False errors (safe, but rejected):
 
 ### Found drawing a planet in tria (2026-12-22)
 
+- [ ] **`som test std` fails `blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise`**: the blue picture's averages "spread by inf, white noise's by 0", though every number is from 0 to 1 (2026-12-23, `27e463d0`). `box_spread` gives it, called three times with a closure each.
 - [ ] `extern "c" { fn dlsym(…) }` in std: a call of it is "defined in module `extern::c`", and the fix offered, `extern::c::dlsym(…)`, doesn't parse ("expected an expression").
 - [ ] `use som::c` missing says so as "cannot find variable `c::NAME`" even where it's there and only the name isn't.
 - [x] A kernel's counts in `--profile` were nonsense (a function run once an item 2,343 times): its group's counters weren't cleared. And a shader that takes derivatives had none named, as the profiler stops reading at the first line that isn't a comment.

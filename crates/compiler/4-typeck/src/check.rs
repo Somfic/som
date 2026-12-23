@@ -68,6 +68,8 @@ pub(crate) struct Checker<'a> {
     /// The arguments of calls to C's functions, `extern`s: where a `string` is said to need
     /// `.c_str`.
     for_c: HashSet<Id<Expr>>,
+    /// Arguments looked at before their call was checked (`number_by_args`), and what they are: not to be inferred twice.
+    looked_at: HashMap<Id<Expr>, TypeId>,
     deferred: Deferred,
     value_params: HashMap<DefId, TypeId>,
     /// Optional places known to hold a value here, innermost last.
@@ -300,6 +302,7 @@ impl<'a> Checker<'a> {
             impls: crate::impls::Impls::default(),
             hints: Hints::default(),
             for_c: HashSet::new(),
+            looked_at: HashMap::new(),
             deferred: Deferred::default(),
             value_params: HashMap::new(),
             narrowed: Vec::new(),

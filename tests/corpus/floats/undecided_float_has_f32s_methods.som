@@ -1,0 +1,15 @@
+// expect: exit 7
+
+/// A number written out that nothing says the type of is of the type its method is given, and an `f32` where that says nothing either, as it is anywhere else.
+fn bits(_x: f32) -> i32 = 1;
+
+fn main() -> i32 {
+    let near: f32 = 3.0;
+    let mut most = 0.0;
+    most = most.max(near);
+    let far: f64 = 3.0;
+    let mut least = 9.0;
+    least = least.min(far);
+    let exact: f64 = least;
+    most as i32 + exact as i32 + bits(4.0.sqrt())
+}
