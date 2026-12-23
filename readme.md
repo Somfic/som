@@ -170,16 +170,16 @@ fn stripes(frag: Fragment, u: &Waves) -> Vec4 {
 `use extern "raylib"` reads `raylib.h`, and links the library. Nothing is written by hand.
 
 ```som
-use extern "raylib"
+extern "raylib"
 
-init_window(800, 450, "hello")
-while !window_should_close() {
-    begin_drawing()
-    clear_background(Color::RAYWHITE)
-    draw_text("Hello from som", 300, 200, 20, Color::DARKGRAY)
-    end_drawing()
+raylib::init_window(800, 450, "hello")
+while !raylib::window_should_close() {
+    raylib::begin_drawing()
+    raylib::clear_background(Color::RAYWHITE)
+    raylib::draw_text("Hello from som", 300, 200, 20, Color::DARKGRAY)
+    raylib::end_drawing()
 }
-close_window()
+raylib::close_window()
 ```
 
 ## Getting started
