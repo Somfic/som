@@ -12,9 +12,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Line numbers in a backtrace, and no more: full debug info makes each test binary a
-  # quarter of a gigabyte, slower to link and to cache.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info: each of the test binaries has a copy, and with only a backtrace's line numbers
+  # target/ is three times as big, slower to link and to restore. A panic says its line without.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   # On a push, the code is first laid out the one way and given every suggested fix, hints'
@@ -45,16 +45,20 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
+          cache-size-limit: 1024 # MiB, unpacked: every run adds to it, and restores all of it
 
       # Pull requests only read what was built; main and dev save it, even when tests fail.
       - uses: ./.github/actions/cargo
         id: cargo
 
-      - name: Tidy
+      # The test binaries are built meanwhile, which reads nothing that's tidied.
+      - name: Tidy, and build the tests
         if: github.event_name == 'push'
         run: |
           cargo build -p som-cli
           som=./target/debug/som
+          cargo test --no-run > "$RUNNER_TEMP/build.log" 2>&1 &
+          tests=$!
           "$som" format $TIDY
           # The first lines of what checking said, as one annotation's text.
           why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
@@ -76,6 +80,8 @@ jobs:
               broken=1
             fi
           done
+          wait "$tests" || broken=1
+          cat "$RUNNER_TEMP/build.log"
           exit $broken
 
       # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so

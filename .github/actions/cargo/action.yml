@@ -21,7 +21,7 @@ runs:
         shared-key: registry
         cache-targets: false
 
-    # Built by another rustc, or with other dependencies, target/ is of no use. And once a
+    # Built by another rustc, with other dependencies or other debug info, target/ is of no use. And once a
     # week it's started afresh, so what's no longer built doesn't pile up in it.
     - id: key
       shell: bash
@@ -29,7 +29,7 @@ runs:
         rustc=$(rustc -vV | sha256sum | cut -c1-12)
         lock=${{ hashFiles('Cargo.lock') }}
         week=$(date -u +%G-%V)
-        prefix="target-$RUNNER_OS-$rustc-${lock:0:12}-$week-"
+        prefix="target-$RUNNER_OS-$rustc-${lock:0:12}-debug$CARGO_PROFILE_DEV_DEBUG-$week-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
