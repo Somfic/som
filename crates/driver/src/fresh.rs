@@ -5,7 +5,8 @@
 //! What it was built from is written beside it once it's built, `.build/level.inputs`: every
 //! source file of every unit (the standard library's, its packages', its own), the `.som`
 //! files each of their folders had, the C headers its imports were made from, the libraries
-//! it links, and the executable itself. Each file is known by its size and time, and a source
+//! it links, which packages it's given (`@package.lock` and `@package.local`), and the executable
+//! itself. Each file is known by its size and time, and a source
 //! file by its contents too, so one that's only touched, or checked out again as it was,
 //! doesn't count as changed.
 
@@ -17,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{Checked, Options};
 
 /// Changed whenever what's written changes, or what it has to cover.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// How a program is built, all that isn't in its files: this compiler, the options, and what
 /// else is asked for, `extra` (`-O2`). Two builds with the same key from the same files make
@@ -126,6 +127,10 @@ fn inputs(checked: &Checked, exe: &Path) -> Option<Vec<Input>> {
     for file in headers.iter().chain(&checked.libraries) {
         inputs.push(Input::file(file, None)?);
     }
+    let program = checked.ast.modules.iter().find(|m| m.unit.is_empty());
+    if let Some(program) = program {
+        inputs.push(Input::packages(&program.path));
+    }
     inputs.push(Input::file(exe, None)?);
     Some(inputs)
 }
@@ -142,6 +147,9 @@ enum Input {
     /// A folder: the `.som` files it had, by name, which are what's loaded of it. Not its
     /// time, which an editor's swap file changes.
     Folder { path: PathBuf, sources: u64 },
+    /// What the `@package.lock` and `@package.local` that go for the program in the folder say, as
+    /// a hash: which commit or folder each git package is.
+    Packages { path: PathBuf, said: u64 },
 }
 
 impl Input {
@@ -160,6 +168,13 @@ impl Input {
             path: path.to_path_buf(),
             sources: sources_in(path)?,
         })
+    }
+
+    fn packages(root: &Path) -> Input {
+        Input::Packages {
+            path: root.to_path_buf(),
+            said: packages_said(root),
+        }
     }
 
     /// Whether it's a file changed at `started` or after, or when can't be said.
@@ -190,6 +205,7 @@ impl Input {
                 _ => false,
             },
             Input::Folder { path, sources } => sources_in(path) == Some(*sources),
+            Input::Packages { path, said } => packages_said(path) == *said,
         }
     }
 
@@ -210,6 +226,7 @@ impl Input {
                 format!("f\t{size}\t{time}\t{hash}\t{}", path(p)?)
             }
             Input::Folder { path: p, sources } => format!("d\t{sources:016x}\t{}", path(p)?),
+            Input::Packages { path: p, said } => format!("p\t{said:016x}\t{}", path(p)?),
         })
     }
 
@@ -236,6 +253,11 @@ impl Input {
                 let path = PathBuf::from(parts.next()?);
                 Some(Input::Folder { path, sources })
             }
+            "p" => {
+                let said = u64::from_str_radix(parts.next()?, 16).ok()?;
+                let path = PathBuf::from(parts.next()?);
+                Some(Input::Packages { path, said })
+            }
             _ => None,
         }
     }
@@ -246,6 +268,19 @@ fn stat(path: &Path) -> Option<(u64, u128)> {
     let meta = std::fs::metadata(path).ok()?;
     let time = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some((meta.len(), time.as_nanos()))
+}
+
+/// What says which commit or folder each git package of the program in `root` is, as a hash.
+fn packages_said(root: &Path) -> u64 {
+    let mut h = DefaultHasher::new();
+    std::fs::read(root.join(som_lang::LOCK_FILE))
+        .unwrap_or_default()
+        .hash(&mut h);
+    if let Some(file) = crate::package::local_file(root) {
+        std::fs::read(&file).unwrap_or_default().hash(&mut h);
+        file.hash(&mut h);
+    }
+    h.finish()
 }
 
 /// The `.som` files in `folder`, by name, as a hash.

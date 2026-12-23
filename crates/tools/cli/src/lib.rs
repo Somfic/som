@@ -744,14 +744,20 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
     for used in &package.uses {
         match used {
             som_driver::Dependency::Local(path) => println!("uses {}", path.display()),
-            som_driver::Dependency::Git { url, at } => match som_driver::pinned(url, at, folder) {
-                Some((commit, fetched)) => println!(
-                    "uses {url} at {at} ({}{})",
-                    &commit[..commit.len().min(10)],
-                    if fetched { "" } else { ", not fetched yet" }
-                ),
-                None => println!("uses {url} at {at} (not locked yet)"),
-            },
+            som_driver::Dependency::Git { url, at } => {
+                match (som_driver::linked(url, folder), som_driver::pinned(url, at, folder)) {
+                    (Some(Ok(place)), _) => {
+                        println!("uses {url} from {} ({})", place.display(), som_lang::LOCAL_FILE)
+                    }
+                    (Some(Err(message)), _) => println!("uses {url} at {at} ({message})"),
+                    (None, Some((commit, fetched))) => println!(
+                        "uses {url} at {at} ({}{})",
+                        &commit[..commit.len().min(10)],
+                        if fetched { "" } else { ", not fetched yet" }
+                    ),
+                    (None, None) => println!("uses {url} at {at} (not locked yet)"),
+                }
+            }
             som_driver::Dependency::Extern(code) => match som_driver::pinned(&code.url, &code.at, folder) {
                 Some((commit, fetched)) => println!(
                     "uses extern code {} at {} as {} ({}{})",

@@ -47,6 +47,18 @@ a unit's libraries):
 - **`git("github.com/Somfic/som-libs/json", "v1")`** is the commit `@package.lock` says.
   The url is `host/owner/repo`, then the folder in it if the repository holds several
   packages. `at` is a tag or branch, or a commit written whole (40 characters).
+- **`@package.local`** has a git package come from a folder of this computer instead, to change it
+  and a program that uses it together, without pushing it or touching any `@package.som`. It's a
+  line for each repository, the folder relative to the file, and `#` before a comment:
+
+  ```
+  github.com/som-language/wgpu ../wgpu
+  ```
+
+  It's the program's, or that of the nearest folder above it, so one goes for every program
+  below. Every package of the program that uses the repository gets the folder, whichever tag or
+  branch each says. The lock keeps the commit, for when the line is gone. It's about one
+  computer: keep it out of git.
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
 

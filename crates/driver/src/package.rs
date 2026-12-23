@@ -225,7 +225,7 @@ pub(crate) struct Found {
 
 /// The packages the `@package.som` in `folder` says it uses: a `local` one where it says, a
 /// `git` one where it's fetched to, at the commit the `@package.lock` in `root`, the
-/// program's folder, says. Empty if there's no `@package.som`.
+/// program's folder, says, or where a `@package.local` says. Empty if there's no `@package.som`.
 pub(crate) fn dependencies(
     folder: &Path,
     root: &Path,
@@ -271,16 +271,19 @@ pub(crate) fn dependencies(
             }
             Dependency::Git { url, at } => {
                 find = vec![url.clone()];
-                fetch(url, at, root)
-                    .map(|(place, repo)| {
-                        git = Some((repo, at.clone()));
-                        place
-                    })
-                    .inspect_err(|message| {
-                        if blames_at(message) {
-                            find.push(at.clone());
-                        }
-                    })
+                match linked(url, root) {
+                    Some(place) => place,
+                    None => fetch(url, at, root)
+                        .map(|(place, repo)| {
+                            git = Some((repo, at.clone()));
+                            place
+                        })
+                        .inspect_err(|message| {
+                            if blames_at(message) {
+                                find.push(at.clone());
+                            }
+                        }),
+                }
             }
         };
         let place = match place {
@@ -1008,6 +1011,53 @@ pub(crate) fn write_lock(root: &Path, locked: &[Locked]) -> Result<(), String> {
         .map_err(|e| format!("can't write `{}`: {e}", file.display()))
 }
 
+/// The `@package.local` that goes for the program in `root`: its own, or that of the nearest
+/// folder above that has one.
+pub(crate) fn local_file(root: &Path) -> Option<PathBuf> {
+    (crate::load::tidy(root).ancestors())
+        .map(|folder| folder.join(som_lang::LOCAL_FILE))
+        .find(|file| file.is_file())
+}
+
+/// Where the package of the git repository `url` is, if a `@package.local` says it's used from a
+/// folder of this computer: `github.com/owner/repo ../repo`, a line for each repository, the
+/// folder relative to the file, and `#` before a comment. It goes for every package of the program
+/// that uses it, whichever tag or branch each says.
+pub fn linked(url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
+    let repo = repo_of(url)?;
+    let file = local_file(root)?;
+    let text = std::fs::read_to_string(&file).ok()?;
+    let written = (text.lines().map(str::trim))
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .find(|(of, _)| repo_of(of).as_ref() == Some(&repo))
+        .map(|(_, folder)| folder.trim())?;
+    let folder = crate::load::tidy(&file.parent()?.join(written));
+    if !folder.is_dir() {
+        return Some(Err(format!(
+            "cannot find folder `{written}`: where `{}` says `{repo}` is",
+            file.display()
+        )));
+    }
+    let place = folder_in(url).fold(folder, |place, part| place.join(part));
+    Some(match place.is_dir() {
+        true => Ok(place),
+        false => Err(format!(
+            "cannot find folder `{}`: where `{}` says `{repo}` is",
+            place.display(),
+            file.display()
+        )),
+    })
+}
+
+/// The parts of the folder in its repository that a git `url` goes on to.
+fn folder_in(url: &str) -> impl Iterator<Item = &str> {
+    (url.split_once("://").map_or(url, |(_, rest)| rest))
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .skip(3)
+}
+
 /// The commit the `@package.lock` in `root` says `repo` is at for `at`.
 fn locked(root: &Path, repo: &str, at: &str) -> Option<String> {
     (read_lock(root).into_iter())
@@ -1061,8 +1111,12 @@ pub fn update(
 ) -> Result<Vec<Updated>, Vec<Error>> {
     let root = load::program_folder(path);
     let before = read_lock(&root);
-    let kept = match names.is_empty() {
-        true => Vec::new(),
+    let kept: Vec<Locked> = match names.is_empty() {
+        // One that's used from a folder keeps its commit, for when it no longer is.
+        true => (before.iter())
+            .filter(|l| linked(&l.repo, &root).is_some())
+            .cloned()
+            .collect(),
         false => {
             let asked = updated_by_name(&root, toolchain, names)?;
             (before.iter())
@@ -1289,7 +1343,11 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
                 }
             }
             Dependency::Git { url, at } => {
-                if let Some((at_wrong, message)) = remote_problem(url, at, folder) {
+                let problem = match linked(url, folder) {
+                    Some(place) => place.err().map(|message| (false, message)),
+                    None => remote_problem(url, at, folder),
+                };
+                if let Some((at_wrong, message)) = problem {
                     let find = if at_wrong {
                         vec![url.clone(), at.clone()]
                     } else {
@@ -1326,16 +1384,7 @@ fn cached_checkout(url: &str, at: &str, root: &Path) -> Option<PathBuf> {
     let repo = repo_of(url)?;
     let commit =
         locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
-    let inside: Vec<&str> = {
-        let bare = url
-            .split_once("://")
-            .map_or(url, |(_, rest)| rest)
-            .trim_end_matches('/');
-        bare.split('/').filter(|p| !p.is_empty()).skip(3).collect()
-    };
-    let place = inside
-        .iter()
-        .fold(checkout_of(&repo, &commit), |p, s| p.join(s));
+    let place = folder_in(url).fold(checkout_of(&repo, &commit), |p, s| p.join(s));
     place.is_dir().then_some(place)
 }
 

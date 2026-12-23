@@ -22,6 +22,9 @@ pub const PACKAGE_TEXT_FN: &str = "@package text";
 /// Next to a program's `@package.som`: the commit each git repository its packages come
 /// from was fetched at, so it's the same each time, until `som package update`.
 pub const LOCK_FILE: &str = "@package.lock";
+/// In a program's folder or one above it: the git repositories whose packages are used from a
+/// folder of this computer instead, to change them and the program together.
+pub const LOCAL_FILE: &str = "@package.local";
 /// Next to a program's `main.som`: what building it makes, executables and all.
 pub const BUILD_DIR: &str = ".build";
 /// In the build folder: the som source generated from C headers (`raylib.som`).

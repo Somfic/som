@@ -1703,5 +1703,6 @@ False errors (safe, but rejected):
 
 - [ ] **som leaves an empty `a.o` in the folder it's run in** with `zig cc` (`som test .` in `dessert` and `wgpu`; `crates/driver/a.o` is one that got committed). `zig_header_flags` has the same with `null.o` and runs in the temporary folder for it. Expected: nothing is written outside `.build`. Deleted by hand.
 - [ ] **`som check .` of a fresh clone of `image` or `wgpu` is "cannot find library `stb`"**, and passes after `som test .` or `som build .`, which compile it. Expected: checking knows the library is one it would build from the `Dependency::Extern`. Worked round in the packages' CI by testing first.
-- [ ] **A git package can't be pointed at a folder of this computer for a while**: changing `wgpu` and a program that uses it together means editing its `@package.som` to `local(…)` and back, and a package that names it by git still gets the other copy.
+- [x] **A git package can't be pointed at a folder of this computer for a while**: changing `wgpu` and a program that uses it together means editing its `@package.som` to `local(…)` and back, and a package that names it by git still gets the other copy. Fixed (2026-12-23): `@package.local`.
+- [x] A program wasn't built again after `som package update` moved a git package to another commit: what it was built from didn't include the lock. Fixed (2026-12-23), with `@package.local`.
 - [ ] som is only released when std's API changes, so a fix to the compiler alone gives no new binary, and the packages' CI goes on with the older som.

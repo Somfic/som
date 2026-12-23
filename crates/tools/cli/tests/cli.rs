@@ -377,6 +377,104 @@ fn a_program_uses_the_packages_its_package_file_names() {
 }
 
 #[test]
+fn a_git_package_is_used_from_the_folder_a_local_file_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let uses = |name: &str, used: &str| {
+        format!("Package {{ name: \"{name}\"\n    uses: [{used}] }}\n")
+    };
+    let shapes = "git(\"example.invalid/me/shapes\", \"main\")";
+    let boxes = "git(\"example.invalid/me/libs/boxes\", \"main\")";
+    let area = |more: i32| format!("pub fn area(w: i32, h: i32) -> i32 = w * h + {more}\n");
+    let fetched = |repo: &str| format!("cache/git/example.invalid/me/{repo}/{commit}");
+    write(&format!("{}/shapes.som", fetched("shapes")), &area(0));
+    write(&format!("{}/@package.som", fetched("shapes")), "Package { name: \"shapes\" }\n");
+    // Another git package that uses it too: the program has one `shapes`, wherever it's from.
+    write(&format!("{}/boxes/@package.som", fetched("libs")), &uses("boxes", shapes));
+    write(
+        &format!("{}/boxes/boxes.som", fetched("libs")),
+        "use shapes\n\npub fn twice(w: i32, h: i32) -> i32 = shapes::area(w, h) * 2\n",
+    );
+    write("work/app/@package.som", &uses("app", &format!("{shapes}, {boxes}")));
+    write(
+        "work/app/main.som",
+        "use shapes\nuse boxes\n\nfn main() -> i32 = shapes::area(2, 5) + boxes::twice(2, 5)\n",
+    );
+    let lock = format!("example.invalid/me/libs main {commit}\nexample.invalid/me/shapes main {commit}\n");
+    write("work/app/@package.lock", &lock);
+    write("mine/shapes/shapes.som", &area(1));
+    write("mine/shapes/@package.som", "Package { name: \"shapes\" }\n");
+    let som = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("work/app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(args)
+            .output()
+            .expect("som runs")
+    };
+    let gives = |code: i32| {
+        let out = som(&["run", "."]);
+        assert_eq!(out.status.code(), Some(code), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    gives(30);
+
+    // In a folder above the program, and relative to where it is itself.
+    write("work/@package.local", "# mine\nexample.invalid/me/shapes ../mine/shapes\n");
+    gives(33);
+    let printed = String::from_utf8_lossy(&som(&["package"]).stdout).into_owned();
+    assert!(printed.contains("uses example.invalid/me/shapes from ") && printed.contains("@package.local"), "{printed}");
+    let kept = std::fs::read_to_string(dir.path().join("work/app/@package.lock")).unwrap();
+    assert_eq!(kept, lock);
+
+    // Without it, what the lock says again, though no source file changed.
+    std::fs::remove_file(dir.path().join("work/@package.local")).unwrap();
+    gives(30);
+
+    write("work/@package.local", "example.invalid/me/shapes ../nowhere\n");
+    let out = som(&["check", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("cannot find folder `../nowhere`"), "{printed}");
+}
+
+#[test]
+fn a_program_is_built_again_when_its_lock_says_another_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commits = ["0123456789abcdef0123456789abcdef01234567", "89abcdef0123456789abcdef0123456789abcdef"];
+    for (commit, gives) in commits.iter().zip([7, 8]) {
+        write(
+            &format!("cache/git/example.invalid/me/shapes/{commit}/shapes.som"),
+            &format!("pub fn sides() -> i32 = {gives}\n"),
+        );
+        write(&format!("cache/git/example.invalid/me/shapes/{commit}/@package.som"), "Package { name: \"shapes\" }\n");
+    }
+    write(
+        "app/@package.som",
+        "Package { name: \"app\"\n    uses: [git(\"example.invalid/me/shapes\", \"main\")] }\n",
+    );
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::sides()\n");
+    for (commit, gives) in commits.iter().zip([7, 8]) {
+        write("app/@package.lock", &format!("example.invalid/me/shapes main {commit}\n"));
+        let out = Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(["run", "."])
+            .output()
+            .expect("som runs");
+        assert_eq!(out.status.code(), Some(gives), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+#[test]
 fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
