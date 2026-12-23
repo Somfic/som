@@ -331,30 +331,53 @@ jobs:
           name: tidy-diff
           path: ${{ runner.temp }}
 
+      # Only what this run tested is released, with the som it built. Where someone has pushed since, their run,
+      # which waits for this one, tidies and releases both.
       - name: Commit what was tidied
+        id: tidied
         run: |
+          newer() {
+            echo "::notice title=Not released here::$GITHUB_REF_NAME has moved on: the run of the newer push releases this too."
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          bot="41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "refs/heads/$GITHUB_REF_NAME"
+          tip=$(git rev-parse FETCH_HEAD)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" "$tip" || newer
+            # This run, started again after it committed the tidying: only that is on top.
+            if git log --format=%ae "$GITHUB_SHA..$tip" | grep -qvxF "$bot"; then newer; fi
+            git reset --hard "$tip"
+            exit 0
+          fi
           if [ ! -s "$RUNNER_TEMP/tidy.diff" ]; then
             echo "Nothing to tidy."
             exit 0
           fi
           git apply --index "$RUNNER_TEMP/tidy.diff"
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "$bot"
           git commit -m "tidy: format, and apply suggested fixes"
-          # Someone may have pushed since: on top of theirs.
-          git pull --rebase origin "$GITHUB_REF_NAME"
-          git push origin "HEAD:$GITHUB_REF_NAME"
+          if ! git push origin "HEAD:$GITHUB_REF_NAME"; then
+            git fetch origin "refs/heads/$GITHUB_REF_NAME"
+            [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ] || newer
+            exit 1
+          fi
 
       # The som `build` built and `test` tested: the code is the same, tidying changes none of it.
       - uses: actions/download-artifact@v4
+        if: steps.tidied.outputs.newer != 'true'
         with:
           name: som
           path: ${{ runner.temp }}/som
 
       - run: chmod +x "$RUNNER_TEMP/som/som"
+        if: steps.tidied.outputs.newer != 'true'
 
       - uses: ./action
         id: release
+        if: steps.tidied.outputs.newer != 'true'
         with:
           path: std
           # The version is of what std lets others use: a compiler that changed is a patch.
