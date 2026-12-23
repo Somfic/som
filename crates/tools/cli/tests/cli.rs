@@ -1225,3 +1225,14 @@ fn a_c_function_named_without_its_library_is_written_with_it() {
     assert!(said.contains("change to `c::dlsym`"), "{said}");
     assert!(!said.contains("extern::c"), "{said}");
 }
+
+#[test]
+fn a_condition_on_self_is_written_as_self_s_field() {
+    let dir = project();
+    let program = "struct Slots { items: List<u64> }\nimpl Slots {\n    prop count = .items.len\n    @require i < .count\n    fn read(&self, i: usize) -> u64 = .items[i]\n    fn first(&self, i: usize) -> u64 = .read(i)\n}\nfn main() {}\n";
+    std::fs::write(dir.path().join("main.som"), program).unwrap();
+    let output = som(dir.path(), &["check", "main.som"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned() + &stdout(&output);
+    assert!(said.contains("can't tell `i < .count` holds here"), "{said}");
+    assert!(said.contains("check it first: `if i < .count { … }`"), "{said}");
+}

@@ -392,6 +392,8 @@ impl Prover<'_> {
                 let arg =
                     (self.names.expr(expr)).and_then(|def| written.iter().find(|(d, ..)| *d == def));
                 match arg {
+                    // `.write(…)`: called on `self`.
+                    Some((_, arg, _)) if arg == "." => som_lang::SELF_VALUE.to_string(),
                     Some((_, arg, _))
                         if arg.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) =>
                     {
@@ -409,7 +411,14 @@ impl Prover<'_> {
             {
                 len.to_string()
             }
-            Expr::Field { object, field } => format!("{}.{}", text(*object), field.name),
+            Expr::Field { object, field } => {
+                let on_self = (self.names.expr(*object))
+                    .is_some_and(|def| written.iter().any(|(d, arg, _)| *d == def && arg == "."));
+                match on_self {
+                    true => format!(".{}", field.name),
+                    false => format!("{}.{}", text(*object), field.name),
+                }
+            }
             Expr::Deref(inner) => text(*inner),
             Expr::Not(inner) => format!("!{}", text(*inner)),
             Expr::Binary { op, lhs, rhs } => {
