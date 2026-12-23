@@ -273,7 +273,7 @@ to publish it.
 2. **The index is one git repo**, one append-only file per package, `packages/<name>`: its repository, then
    a line for each version with its commit. Its history is an audit log of every publish.
 3. **A package is added once**, by a pull request with a file that has no versions. The registry's
-   workflow then makes them: `update.py` finds the commits, `version.sh` builds the package as it is and as it was
+   workflow then makes them: `update.som` finds the commits, `version.sh` builds the package as it is and as it was
    and compares their APIs, in a job that can only read, and another job adds the line, and what changed as
    `changes/<name>/<version>.md`. A package's CI starts it for the commit it passed, with the organization's
    `REGISTRY_TOKEN`; without that, the commit is found on the quarter of an hour. A version whose som code no
