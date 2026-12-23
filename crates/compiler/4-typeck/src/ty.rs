@@ -617,6 +617,14 @@ impl TypeTable {
         self.tys.iter_with_ids()
     }
 
+    /// [`TypeTable::iter`] of those after the first `n`.
+    pub fn iter_from(&self, n: usize) -> impl Iterator<Item = (TypeId, &Ty)> {
+        (n..self.tys.slots()).map(|i| {
+            let id = TypeId::new(i);
+            (id, &self.tys[id])
+        })
+    }
+
     pub fn lookup(&self, ty: &Ty) -> Option<TypeId> {
         self.ids.get(ty).copied()
     }

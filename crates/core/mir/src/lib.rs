@@ -15,6 +15,7 @@ pub use som_base::{Arena, Id};
 use som_base::{IdPrefix, Span};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// What an instance of one of `mem`'s functions about a type tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub const RUN_LOOP: &str = "som_threads_run";
 /// The C function `som::task` starts a job with: a program that has it is threaded.
 pub const START_JOB: &str = "som_threads_job_start";
 
+#[derive(Clone)]
 pub struct Mir {
     pub types: TypeTable,
     pub funcs: Arena<Function>,
@@ -104,6 +106,12 @@ pub struct Mir {
     /// `--profile=<pattern>`: only the functions whose name holds it, whatever its case, are
     /// timed, and only the shaders whose entry's does count their loops (see [`Mir::profiled`]).
     pub profile_only: Option<String>,
+    /// The functions of a base ([`Mir::after`]) that are compiled already: a program after it
+    /// calls them and doesn't write them out again.
+    pub compiled: Arc<HashSet<FuncId>>,
+    /// Those of a base the program runs that aren't, as nothing did when the base was compiled:
+    /// they're compiled with the program.
+    pub also: HashSet<FuncId>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -146,7 +154,50 @@ impl Mir {
             threaded: false,
             profiling: false,
             profile_only: None,
+            compiled: Arc::default(),
+            also: HashSet::new(),
             struct_index: HashMap::new(),
+        }
+    }
+
+    /// A program's, with `types`, that goes on after `base`: what of its packages an earlier build
+    /// of it reached, checked, worked out and compiled. The base's functions are there to be called,
+    /// run while compiling and made shaders of, and are only read; the program's own are a unit
+    /// after them. What the program asks for once (its checks, its shaders) is its own.
+    pub fn after(base: &Mir, types: TypeTable) -> Self {
+        Mir {
+            funcs: base.funcs.following(),
+            structs: base.structs.clone(),
+            drop_types: base.drop_types.clone(),
+            fail: base.fail,
+            overflowed: base.overflowed,
+            threaded: base.threaded,
+            paired: base.paired.clone(),
+            gpu: base.gpu.clone(),
+            ray_queries: base.ray_queries.clone(),
+            steps: base.steps.clone(),
+            lang_structs: base.lang_structs.clone(),
+            consts: base.consts.clone(),
+            pointer_bytes: base.pointer_bytes,
+            anys: base.anys.clone(),
+            any_types: base.any_types.clone(),
+            any_holds: base.any_holds.clone(),
+            unset_uniforms: base.unset_uniforms.clone(),
+            compiled: base.compiled.clone(),
+            struct_index: base.struct_index.clone(),
+            ..Mir::new(types)
+        }
+    }
+
+    /// One with nothing but the structs of `other`, whose types `types` begins with: they're made
+    /// already.
+    pub fn with_structs(other: &Mir, types: TypeTable) -> Self {
+        Mir {
+            structs: other.structs.clone(),
+            struct_index: other.struct_index.clone(),
+            drop_types: other.drop_types.clone(),
+            anys: other.anys.clone(),
+            ..Mir::new(types)
         }
     }
 
@@ -259,6 +310,7 @@ impl IdPrefix for LocalDecl {
 }
 
 /// A struct, or one copy of a generic struct per set of type arguments.
+#[derive(Clone)]
 pub struct StructDef {
     pub def: DefId,
     pub args: Vec<TypeId>,
@@ -278,12 +330,14 @@ impl StructDef {
     }
 }
 
+#[derive(Clone)]
 pub struct VariantDef {
     pub name: String,
     /// Indexes into the enum's `fields`: the common ones, then its own.
     pub fields: Vec<usize>,
 }
 
+#[derive(Clone)]
 pub struct Function {
     pub name: String,
     pub params: Vec<TypeId>,

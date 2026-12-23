@@ -21,7 +21,7 @@ use som_mir::*;
 use std::collections::HashSet;
 
 pub fn fold(mir: &mut Mir) {
-    for func in mir.funcs.iter_mut() {
+    for func in &mut mir.funcs {
         if let Some(body) = &mut func.body {
             fold_body(&mir.types, body);
         }

@@ -23,16 +23,25 @@ Two libraries with no dependency path between them can now be checked at the sam
 - [ ] Check that what's shared across threads is `Send`: `Library`, `Ast` (`Arc<dyn Fn>` in `system`), and the thread-local renumbering and sources tables. Those are per-thread, which is what's wanted.
 - [ ] Header imports write into the program's `.build/imports`: two libraries importing the same header in parallel could race on the cache file.
 
-## An object file per library
+## Building again after an edit
 
-A `.sompkg` caches only the front end. Lowering, the optimizer and C codegen still run over the whole program, and the C compiler is where most of a build's time goes. Rust's split is the model: an rlib holds metadata plus object code for the crate's non-generic functions, and generics are instantiated where they're used.
+A `.sompkg` caches only the front end: a plain `som build` lowers, optimizes and writes C for the whole program, and then compiles only the C files that changed (`units.rs`). `som build --watch <program>` stays running and does far less after each edit (`crates/driver/src/incremental.rs`):
 
-- [ ] Lower and compile a library's non-generic functions when the library is checked, into `<lib>.o` beside its `.sompkg`, under the same stamp.
-- [ ] Give a library's functions symbol names that are the same in every program: the unit's name plus the function's path, not a number lowering gives out.
-- [ ] In the program's C, declare a library's functions it reaches instead of defining them, and link `<lib>.o`.
-- [ ] Generic functions and their instances stay with the program, as now.
+- **The packages stay in memory**: the session they're checked in is read once.
+- **What the program reaches of them is a *base***: lowered, borrow-checked, worked out, made shaders of, optimized and compiled to objects once. The first build is a whole one, and what it asked for of its packages (`som_lower::Roots`) is what the base is made from. By the orphan rule a package's instances lower the same in every program, so an empty program asks for them and gets the same functions.
+- **The program is a unit after it** (`Mir::after`). Every pass goes through only its own functions, and its C declares the base's functions and is linked with the base's objects. What it reaches of its packages that the base doesn't have, it lowers and compiles as its own.
+- **Nothing is left unchecked.** The program is parsed, type-checked, proven, lowered, borrow-checked and has its `@assert`s run in full on every build, and a package is each time it changes.
 
-What's given up is inlining and tree shaking across libraries. Unused library functions are linked in unless the linker drops them (`-ffunction-sections`, `--gc-sections`), and LTO could win inlining back later.
+The base is made again when a file of a package changes, when `@package.som` does, or when the program needs something that has to be the same in all of it: threads, where the base's reference counts aren't atomic, or a function that's given its caller's location taken as a value.
+
+An edit of one line in tria's `example/level` (27 packages, 24,000 functions reached) took 13 s with `som build` and takes about 0.9 s from saving the file to the new executable with a release build of the compiler, 1.1 to 1.3 s with a debug one (2026-12-23).
+
+What the two ways of building give is compared in `crates/driver/tests/incremental.rs`: errors, warnings, output and exit code, for edits that are right and wrong, in the program and in its package. `-- --ignored` builds every corpus case that runs a second time from its base.
+
+- [ ] Keep the base on disk, so the first build of a session, or a plain `som build`, starts from it. It needs the MIR, the lowerer's tables and the C names saved beside the `.sompkg`s, and reading them has to be quicker than making them.
+- [ ] `som run --hot` from a base.
+
+What's given up is some inlining: only functions of a line or two are copied from a base into the program's own C, so its hot loops may run slower than in a `som build`.
 
 ## Smaller parts
 

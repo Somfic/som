@@ -367,7 +367,7 @@ fn failed(errors: Vec<Error>) -> Failed {
 
 /// The units a program is checked after, the standard library first and each library after
 /// the ones it uses, with where each is saved and what it has to have been saved with.
-struct Chain {
+pub(crate) struct Chain {
     /// The program's folder.
     root: PathBuf,
     std: (PathBuf, String),
@@ -384,7 +384,7 @@ struct Member {
 }
 
 impl Chain {
-    fn of(path: &Path, options: &Options) -> Option<Chain> {
+    pub(crate) fn of(path: &Path, options: &Options) -> Option<Chain> {
         let std = stdlib::root()?;
         let root = load::program_folder(path);
         let toolchain = &options.toolchain;
@@ -414,6 +414,12 @@ impl Chain {
         })
     }
 
+    /// The folders of what it's made of: the standard library's, and each library's.
+    pub(crate) fn folders(&self) -> Vec<PathBuf> {
+        let std = stdlib::root().map(Path::to_path_buf);
+        std.into_iter().chain(self.libraries.iter().map(|l| l.unit.1.clone())).collect()
+    }
+
     /// The libraries that are checked, and kept, before the program: those before the first
     /// with unsaved changes, which is checked with the program, as the ones after it are.
     fn kept(&self, options: &Options) -> &[Member] {
@@ -437,7 +443,7 @@ impl Chain {
         format!("{:016x}", h.finish())
     }
 
-    fn saved_or_check(self, options: &Options) -> Option<Session> {
+    pub(crate) fn saved_or_check(self, options: &Options) -> Option<Session> {
         let std = match timings::time_in(Some("std"), "read", || {
             (!options.no_cache)
                 .then(|| read(&self.std.0, &self.std.1, options))
@@ -644,7 +650,7 @@ fn hash_files(dir: &Path, wanted: impl Fn(&Path) -> bool, h: &mut DefaultHasher)
 /// The files in `dir` and its folders that are `wanted`. Not those in a folder hidden with a `.`
 /// (`.build`, `.git`), nor another package's, in a folder with an `@package.som` of its own: if this
 /// one uses that, its stamp says so.
-fn collect_files(dir: &Path, wanted: &impl Fn(&Path) -> bool, files: &mut Vec<PathBuf>) {
+pub(crate) fn collect_files(dir: &Path, wanted: &impl Fn(&Path) -> bool, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };

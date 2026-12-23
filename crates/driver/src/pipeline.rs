@@ -3,6 +3,7 @@
 
 use som_ast::Ast;
 use som_borrowcheck::BorrowError;
+use som_base::parallel::{beside, joined};
 use som_mir::Mir;
 use som_resolve::{Names, Scopes};
 use som_typeck::{TypeCall, TypeError, Typed, Value};
@@ -50,6 +51,38 @@ pub(crate) struct Passes<'a> {
     pub known: std::collections::HashMap<som_ast::Id<som_ast::Expr>, som_prove::knowledge::Knowledge>,
     /// What the program's `@draft`s leave to be checked as it runs.
     pub unproven: crate::LeftUnproven,
+    /// Which part of the program is lowered, if it's lowered in two (see `incremental`), and what came
+    /// of it besides the MIR.
+    pub part: Option<som_lower::Part<'a>>,
+    pub apart: Option<Apart>,
+    /// The base's shaders, for a program after one.
+    pub shaded: &'a [(som_mir::FuncId, crate::Shader)],
+    /// The function each shader made was made of, in their order.
+    pub entries: Vec<som_mir::FuncId>,
+}
+
+/// What lowering a part of a program gives besides its MIR.
+pub(crate) struct Apart {
+    pub roots: som_lower::Roots,
+    pub run: Vec<som_mir::FuncId>,
+    pub kept: som_lower::Kept,
+    pub stale: bool,
+}
+
+/// How a program is lowered, besides whole.
+#[derive(Clone, Copy)]
+pub(crate) enum How<'a> {
+    Whole,
+    /// Giving what it lowered, to be saved.
+    Save,
+    Part(som_lower::Part<'a>),
+}
+
+/// A program lowered, and what [`How`] asked for besides.
+pub(crate) struct Lowered {
+    pub mir: Mir,
+    pub own: Option<som_lower::Saved>,
+    pub apart: Option<Apart>,
 }
 
 /// A program with its names resolved and its types checked.
@@ -73,6 +106,10 @@ impl<'a> Passes<'a> {
             warnings: Vec::new(),
             known: Default::default(),
             unproven: Default::default(),
+            part: None,
+            apart: None,
+            shaded: &[],
+            entries: Vec::new(),
         }
     }
 
@@ -104,10 +141,7 @@ impl<'a> Passes<'a> {
             true => targets::Checking::EverySystem,
             false => targets::Checking::Target(toolchain.target.os()),
         };
-        // Whatever's found is about another system, but for a name no system has.
-        let left_out = time("left out", || targets::check_left_out(&ast, checking));
-        self.warnings
-            .extend(left_out.into_iter().map(Warning::Unavailable));
+        let left_out_at = self.warnings.len();
         let parens = som_parser::needless_parens(&ast);
         self.warnings
             .extend(parens.into_iter().map(Warning::NeedlessParens));
@@ -133,9 +167,24 @@ impl<'a> Passes<'a> {
                 .map(Warning::NeedlessQualifier),
         );
         suggest_imports(&ast, &mut resolve_errors, self.options);
-        let cant_run = time("systems", || {
-            targets::check_entries(&ast, &names, &targets::infer(&ast, &names), checking)
+        let pointer_bytes = toolchain.target.pointer_bytes();
+        let rounds = match self.library {
+            Some(library) => Rounds::After(&library.typeck),
+            None => Rounds::Whole,
+        };
+        let (left_out, cant_run, (typed, type_errors, _)) = std::thread::scope(|scope| {
+            // Whatever's found is about another system, but for a name no system has.
+            let left_out = beside(scope, || targets::check_left_out(&ast, checking));
+            let cant_run = beside(scope, || {
+                targets::check_entries(&ast, &names, &targets::infer(&ast, &names), checking)
+            });
+            let typed = time("typecheck", || {
+                typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds)
+            });
+            time("systems", || (joined(left_out), joined(cant_run), typed))
         });
+        let left_out = left_out.into_iter().map(Warning::Unavailable);
+        self.warnings.splice(left_out_at..left_out_at, left_out);
         if self.options.every_system {
             self.warnings
                 .extend(cant_run.into_iter().map(Warning::CantRun));
@@ -147,33 +196,7 @@ impl<'a> Passes<'a> {
             )?;
         }
 
-        let pointer_bytes = toolchain.target.pointer_bytes();
-        let rounds = match self.library {
-            Some(library) => Rounds::After(&library.typeck),
-            None => Rounds::Whole,
-        };
-        let (typed, type_errors, _) = time("typecheck", || {
-            typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds)
-        });
         self.report(type_errors)?;
-        // Only of a program without errors: one with them may not have been checked through.
-        if self.errors.is_empty() {
-            let unseen = time("unseen", || crate::unseen::Unseen::new(&ast, &typed));
-            let unused = time("unused", || crate::unused::find(&ast, &names, &typed, &unseen));
-            self.warnings
-                .extend(unused.into_iter().map(Warning::Unused));
-            let suspicious = time("suspicious", || crate::suspicious::find(&ast, &names, &typed));
-            self.warnings
-                .extend(suspicious.into_iter().map(Warning::Suspicious));
-            let shorter = time("shorter", || crate::shorter::find(&ast, &names, &typed));
-            self.warnings
-                .extend(shorter.into_iter().map(Warning::Shorter));
-            self.warnings.extend(time("needless froms", || needless_froms(&ast, &typed)));
-            let hints = time("signatures", || crate::signatures::find(&ast, &names, &typed, &unseen));
-            self.warnings
-                .extend(hints.into_iter().map(Warning::Signature));
-        }
-
         Ok(Front {
             ast,
             names,
@@ -200,15 +223,21 @@ impl<'a> Passes<'a> {
         ast.strict = self.options.strict;
         // Without the standard library precompiled, which of its `+`s fit is found now too.
         let precompiled_too = self.library.is_none();
-        let proven = time("prove", || {
-            som_prove::prove_all_knowing(
-                ast,
-                names,
-                typed,
-                precompiled_too,
-                self.options.knowledge,
-            )
+        let (ast, scopes) = (&*ast, &*scopes);
+        let (proven, lints) = std::thread::scope(|scope| {
+            let lints = beside(scope, || lints(ast, names, typed));
+            let proven = time("prove", || {
+                som_prove::prove_all_knowing(
+                    ast,
+                    names,
+                    typed,
+                    precompiled_too,
+                    self.options.knowledge,
+                )
+            });
+            (proven, time("lints", || joined(lints)))
         });
+        self.warnings.extend(lints);
         self.known = proven.known;
         // What's known in a function with a branch for another system, or another constant,
         // is only what's known here: `n` set only in `@if WINDOWS { n = 5 }` is always `0`.
@@ -273,11 +302,34 @@ impl<'a> Passes<'a> {
         let pointer_bytes = self.options.toolchain.target.pointer_bytes();
         // What the libraries' checks lowered, taken as it is.
         let saved = self.library.map_or(&[][..], |l| &l.lowered[..]);
-        let lowered = time("lower", || {
-            lower_rounds(ast, names, typed, pointer_bytes, saved, false)
+        let base = match self.part {
+            Some(som_lower::Part::After(base)) => Some(base.mir),
+            _ => None,
+        };
+        let how = self.part.map_or(How::Whole, How::Part);
+        let of_generics = |typed: &Typed| generic_borrow_errors(ast, names, typed, base);
+        let named_in = |typed: &Typed| crate::signatures::named_constants(ast, names, typed, scopes, &unseen, base);
+        // What else is found from the types alone, beside it.
+        let (lowered, generics, named) = std::thread::scope(|scope| {
+            let types = &*typed;
+            let generics = beside(scope, move || of_generics(types));
+            let named = beside(scope, move || named_in(types));
+            let lowered = time("lower", || lower_instances(ast, names, types, saved, how));
+            time("beside", || (lowered, joined(generics), joined(named)))
         });
+        let (lowered, generics, named) = match lowered {
+            // Calls in types were left to work out: with them, all again.
+            Ok(lowered) if !lowered.mir.types.unknown_calls().is_empty() => {
+                let lowered = time("lower", || lower_rounds(ast, names, typed, pointer_bytes, saved, how));
+                (lowered, of_generics(typed), named_in(typed))
+            }
+            lowered => (lowered, generics, named),
+        };
         let mut mir = match lowered {
-            Ok((mir, _)) => mir,
+            Ok(lowered) => {
+                self.apart = lowered.apart;
+                lowered.mir
+            }
             Err(instance_errors) => {
                 self.report(instance_errors)?;
                 som_lower::lower(ast, names, typed)
@@ -285,7 +337,7 @@ impl<'a> Passes<'a> {
         };
         mir.pointer_bytes = pointer_bytes;
         self.report(unchecked_on_gpu(&mir))?;
-        let borrows = time("borrowcheck", || borrow_errors(ast, names, typed, &mir));
+        let borrows = time("borrowcheck", || borrow_errors(ast, &mir, generics));
         self.report(borrows.into_iter().map(Error::Borrow))?;
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
@@ -296,10 +348,9 @@ impl<'a> Passes<'a> {
         if self.errors.is_empty() {
             self.warnings.extend(
                 (time("could be const", || som_comptime::could_be_const(&mir)).into_iter())
-                    .filter(|w| !elsewhere(&w.span))
+                    .filter(|w| own.contains(w.span.source.identifier()) && !elsewhere(&w.span))
                     .map(Warning::CouldBeConst),
             );
-            let named = time("named constants", || crate::signatures::named_constants(ast, names, typed, scopes, &unseen));
             self.warnings
                 .extend(named.into_iter().map(Warning::Signature));
         }
@@ -322,6 +373,10 @@ impl Passes<'_> {
         let mut shaders = Vec::new();
         let mut sources = std::collections::HashMap::new();
         let mut named = std::collections::HashMap::new();
+        for (entry, shader) in self.shaded {
+            sources.insert(*entry, shader.wgsl.clone());
+            named.insert(shader.name.clone(), 1usize);
+        }
         let mut errors = Vec::new();
         // Each shader is made from the program alone, so they're made at once.
         let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
@@ -342,6 +397,7 @@ impl Passes<'_> {
                     if *seen > 1 {
                         name = format!("{name}_{seen}");
                     }
+                    self.entries.push(entry);
                     shaders.push(crate::Shader { name, stage, wgsl, hot: hot[&entry].clone() });
                 }
                 Err(found) => errors.extend(found.into_iter().map(Error::Shader)),
@@ -576,19 +632,19 @@ pub(crate) fn typecheck_unit_rounds(
 /// Lowers the program, working out first the calls in types only an instance of a generic
 /// function has: `[i32; @next_pow2(N)]` in `f<5>`, which typeck checked once, generically.
 /// They're added to `typed`, and it's lowered again.
-fn lower_rounds(
+pub(crate) fn lower_rounds(
     ast: &Ast,
     names: &Names,
     typed: &mut Typed,
     pointer_bytes: usize,
     saved: &[Arc<som_lower::Saved>],
-    save: bool,
-) -> Result<(Mir, Option<som_lower::Saved>), Vec<Error>> {
+    how: How,
+) -> Result<Lowered, Vec<Error>> {
     loop {
-        let (mir, own) = lower_instances(ast, names, typed, saved, save)?;
-        let mut waiting = mir.types.unknown_calls().to_vec();
+        let lowered = lower_instances(ast, names, typed, saved, how)?;
+        let mut waiting = lowered.mir.types.unknown_calls().to_vec();
         if waiting.is_empty() {
-            return Ok((mir, own));
+            return Ok(lowered);
         }
         while !waiting.is_empty() {
             let (worked, found) = work_out_calls(ast, names, typed, &waiting, pointer_bytes, &[]).map_err(Stuck::wrong)?;
@@ -807,8 +863,18 @@ fn lower_instances(
     names: &Names,
     typed: &Typed,
     saved: &[Arc<som_lower::Saved>],
-    save: bool,
-) -> Result<(Mir, Option<som_lower::Saved>), Vec<Error>> {
+    how: How,
+) -> Result<Lowered, Vec<Error>> {
+    let lowered = match how {
+        How::Whole | How::Save => {
+            som_lower::lower_checked_with(ast, names, typed, saved, matches!(how, How::Save))
+                .map(|(mir, instances, own)| (instances, Lowered { mir, own, apart: None }))
+        }
+        How::Part(part) => som_lower::lower_apart(ast, names, typed, saved, part).map(|a| {
+            let apart = Apart { roots: a.roots, run: a.run, kept: a.kept, stale: a.stale };
+            (a.instances, Lowered { mir: a.mir, own: None, apart: Some(apart) })
+        }),
+    };
     let mut seen = HashSet::new();
     let mut errors = Vec::new();
     let mut say = |name: &str, used_at: &som_base::Span, inner: Error| {
@@ -822,7 +888,7 @@ fn lower_instances(
             });
         }
     };
-    match som_lower::lower_checked_with(ast, names, typed, saved, save) {
+    match lowered {
         Err(instances) => {
             for instance in instances {
                 for error in instance.errors {
@@ -830,7 +896,7 @@ fn lower_instances(
                 }
             }
         }
-        Ok((mir, instances, own)) => {
+        Ok((instances, lowered)) => {
             // Each instance proven, with its parameters known: what's in its `@if`s.
             let regions = typed.region_spans(ast);
             for instance in &instances {
@@ -847,18 +913,52 @@ fn lower_instances(
                 }
             }
             if errors.is_empty() {
-                return Ok((mir, own));
+                return Ok(lowered);
             }
         }
     }
     Err(errors)
 }
 
+/// The borrow checker's errors in every generic function with stand-ins for its parameters.
+pub(crate) fn generic_borrow_errors(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    base: Option<&Mir>,
+) -> Vec<BorrowError> {
+    som_borrowcheck::check(&som_lower::lower_generic(ast, names, typed, base))
+}
+
+/// What could be written better or not at all in a program without errors: one with them may
+/// not have been checked through.
+fn lints(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Warning> {
+    let unseen = crate::unseen::Unseen::new(ast, typed);
+    let (unseen, mut warnings) = (&unseen, Vec::new());
+    std::thread::scope(|scope| {
+        let unused = beside(scope, || crate::unused::find(ast, names, typed, unseen));
+        let suspicious = beside(scope, || crate::suspicious::find(ast, names, typed));
+        let shorter = beside(scope, || crate::shorter::find(ast, names, typed));
+        let froms = beside(scope, || needless_froms(ast, typed));
+        let hints = crate::signatures::find(ast, names, typed, unseen);
+        warnings.extend(joined(unused).into_iter().map(Warning::Unused));
+        warnings.extend(joined(suspicious).into_iter().map(Warning::Suspicious));
+        warnings.extend(joined(shorter).into_iter().map(Warning::Shorter));
+        warnings.extend(joined(froms));
+        warnings.extend(hints.into_iter().map(Warning::Signature));
+    });
+    warnings
+}
+
 /// The borrow checker's errors: in `mir`, the program as it's used, and in every generic
 /// function with stand-ins for its type parameters, used or not, so a value used after it's
 /// moved in one is found where it's written. Each once: a function the program uses with a
 /// type that moves gives the same error both ways.
-fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<BorrowError> {
+pub(crate) fn borrow_errors(
+    ast: &Ast,
+    mir: &Mir,
+    generics: Vec<BorrowError>,
+) -> Vec<BorrowError> {
     // The standard library's functions, and their instances, were checked with it: generic
     // ones with stand-ins, as `lower_generic` does here for the program's.
     let precompiled: HashSet<&str> = (ast.modules.iter_with_ids())
@@ -868,8 +968,7 @@ fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<Borr
     let mut errors = som_borrowcheck::check_where(mir, |func| {
         !precompiled.contains(func.span.source.identifier())
     });
-    let generic = som_lower::lower_generic(ast, names, typed);
-    errors.extend(som_borrowcheck::check(&generic));
+    errors.extend(generics);
     // The same error both ways names its types differently, `V` and `String`, so it's
     // compared without them.
     let mut seen = HashSet::new();
@@ -912,9 +1011,9 @@ pub(crate) fn check_bodies(
     if !proved.is_empty() {
         return Err(proved);
     }
-    let (mut mir, own) = lower_rounds(ast, names, typed, pointer_bytes, saved, true)?;
+    let Lowered { mut mir, own, .. } = lower_rounds(ast, names, typed, pointer_bytes, saved, How::Save)?;
     let mut errors = unchecked_on_gpu(&mir);
-    errors.extend(borrow_errors(ast, names, typed, &mir).into_iter().map(Error::Borrow));
+    errors.extend(borrow_errors(ast, &mir, generic_borrow_errors(ast, names, typed, None)).into_iter().map(Error::Borrow));
     // What's worked out while compiling, `@assert(…)` among it.
     if errors.is_empty() {
         mir.pointer_bytes = pointer_bytes;

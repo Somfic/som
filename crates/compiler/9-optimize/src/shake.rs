@@ -13,34 +13,45 @@ use som_mir::*;
 use std::collections::HashSet;
 
 /// Removes everything `mir` can't reach from its entry point. A program without
-/// one (a library) is left as it is.
+/// one (a library) is left as it is. A base's functions and structs stay ([`Mir::after`]), and those
+/// used that aren't compiled are noted.
 pub fn shake(mir: &mut Mir) {
     let Some((entry, _)) = mir.funcs.iter_with_ids().find(|(_, f)| f.is_entry) else {
         return;
     };
     let funcs = used_funcs(mir, entry);
-    let structs = used_structs(mir, &funcs);
+    let own = mir.funcs.unit();
+    if own == 0 {
+        let structs = used_structs(mir, &funcs);
+        mir.retain_structs(|s| structs.contains(&(s.def, s.args.clone())));
+    }
     mir.funcs.retain(|id, _| funcs.contains(&id));
-    mir.retain_structs(|s| structs.contains(&(s.def, s.args.clone())));
+    mir.also = funcs.into_iter().filter(|id| id.unit() != own).collect();
 }
 
 /// The functions reachable from `entry`.
 fn used_funcs(mir: &Mir, entry: FuncId) -> HashSet<FuncId> {
-    let mut used = HashSet::from([entry]);
-    let mut todo = vec![entry];
+    let mut roots = vec![entry];
     // Called by C's `main` with what `fn main() -> !` gives.
     if let Some(exit) = mir.main_exit
         && mir.func(entry).ret == mir.func(exit).params[0]
     {
-        used.insert(exit);
-        todo.push(exit);
+        roots.push(exit);
     }
+    reached(mir, roots)
+}
+
+/// The functions `roots` run, themselves among them, but those a base has compiled, which run
+/// only what it has too.
+pub(crate) fn reached(mir: &Mir, roots: Vec<FuncId>) -> HashSet<FuncId> {
+    let mut todo: Vec<FuncId> = roots.into_iter().filter(|id| !mir.compiled.contains(id)).collect();
+    let mut used: HashSet<FuncId> = todo.iter().copied().collect();
     while let Some(id) = todo.pop() {
         let Some(body) = &mir.func(id).body else {
             continue;
         };
         for callee in referenced(body) {
-            if used.insert(callee) {
+            if !mir.compiled.contains(&callee) && used.insert(callee) {
                 todo.push(callee);
             }
         }

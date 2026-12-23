@@ -42,7 +42,7 @@ mod split;
 mod types;
 
 pub use hot::HOT_VAR;
-pub use split::{Unit, emit_c_units};
+pub use split::{Base, Emitted, Unit, emit_base, emit_c_after, emit_c_units};
 use names::Names;
 use som_mir::*;
 use std::cell::RefCell;
@@ -121,6 +121,8 @@ pub(crate) struct Declaration {
 pub(crate) struct Declared {
     pub tags: std::collections::BTreeSet<String>,
     pub items: Vec<Declaration>,
+    /// The C functions among them, by name.
+    externs: HashSet<String>,
 }
 
 struct Emitter<'a> {
@@ -150,19 +152,33 @@ impl<'a> Emitter<'a> {
     fn new(mir: &'a Mir, profiling: bool, split: bool) -> Result<(Self, FuncId), CodegenError> {
         let (entry, _) = mir
             .funcs
-            .iter_with_ids()
+            .own_with_ids()
             .find(|(_, f)| f.is_entry)
             .ok_or(CodegenError::NoEntryPoint)?;
-        let names = Names::new(mir);
+        let names = Names::after(Names::default(), mir, 0).expect("nothing before it to clash with");
+        Ok((Self::with(mir, names, HashMap::new(), &HashSet::new(), profiling, split), entry))
+    }
+
+    /// An emitter for `mir` with `names`; `c_types` are the C types of its base's C functions,
+    /// `declared`, which the program's own declarations of the same ones don't change.
+    fn with(
+        mir: &'a Mir,
+        names: Names,
+        mut c_types: HashMap<String, String>,
+        declared: &HashSet<String>,
+        profiling: bool,
+        split: bool,
+    ) -> Self {
         // A C function declared in several places, some without its `@c_type`, is still one
         // function, declared once: each declaration gets the type one of them records.
-        let mut c_types = HashMap::new();
-        for func in mir.funcs.iter() {
-            if let (Some(link), Some(c_type)) = (&func.link_name, &func.c_type) {
+        for (_, func) in mir.funcs.own_with_ids() {
+            if let (Some(link), Some(c_type)) = (&func.link_name, &func.c_type)
+                && !declared.contains(link)
+            {
                 c_types.entry(link.clone()).or_insert_with(|| c_type.clone());
             }
         }
-        let emitter = Emitter {
+        Emitter {
             split,
             mir,
             function_names: names.funcs.values().cloned().collect(),
@@ -173,15 +189,14 @@ impl<'a> Emitter<'a> {
             c_types,
             profiling,
             profile_sites: Vec::new(),
-        };
-        Ok((emitter, entry))
+        }
     }
 
     /// The functions the program runs: not the copies compiled for the GPU, which
-    /// a shader request has already made WGSL of.
+    /// a shader request has already made WGSL of. Of a base, none.
     fn cpu_funcs(&self) -> impl Iterator<Item = (FuncId, &'a Function)> + use<'a> {
         let mir = self.mir;
-        (mir.funcs.iter_with_ids()).filter(move |(id, _)| !mir.gpu.contains(id))
+        (mir.funcs.own_with_ids()).filter(move |(id, _)| !mir.gpu.contains(id))
     }
 
     fn line(&mut self, text: impl AsRef<str>) {
@@ -259,7 +274,7 @@ impl<'a> Emitter<'a> {
     /// The C functions the program calls, then its own functions, each with its som name.
     /// A JavaScript function is a WebAssembly import: from its module, by its name.
     fn declarations(&mut self) {
-        let declared = self.declared();
+        let declared = self.declared(None);
         for tag in &declared.tags {
             self.line(format!("struct {tag};"));
         }
@@ -277,11 +292,11 @@ impl<'a> Emitter<'a> {
         self.line("");
     }
 
-    /// What C is told of the functions: the structs its prototypes point to, then each
+    /// What C is told of the functions `base` hasn't told it of: the structs its prototypes point to, then each
     /// function's declaration.
-    fn declared(&self) -> Declared {
+    fn declared(&self, base: Option<&Declared>) -> Declared {
         let mut declared = Declared::default();
-        let mut externs = HashSet::new();
+        let mut externs = base.map_or_else(HashSet::new, |base| base.externs.clone());
         // The structs C prototypes point to, declared first so each names the same one.
         for (_, func) in self.cpu_funcs() {
             if let Some(c) = self.c_type(func) {
@@ -329,6 +344,7 @@ impl<'a> Emitter<'a> {
                 });
             }
         }
+        declared.externs = externs;
         declared
     }
 

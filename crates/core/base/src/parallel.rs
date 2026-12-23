@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::{Scope, ScopedJoinHandle};
 
 /// `work` of each of `items`, in their order.
 pub fn map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -10,7 +11,7 @@ pub fn map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.len());
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| {
+            beside(scope, || {
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = items.get(i) else {
@@ -24,6 +25,24 @@ pub fn map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<
     });
     let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
     results.into_iter().map(|r| r.expect("every item was done")).collect()
+}
+
+/// How much stack a thread has: `work` follows a program's code as deep as it goes.
+const STACK: usize = 64 << 20;
+
+/// Starts `work` beside what `scope`'s own thread does: [`joined`] gives what it made.
+pub fn beside<'scope, R: Send + 'scope>(
+    scope: &'scope Scope<'scope, '_>,
+    work: impl FnOnce() -> R + Send + 'scope,
+) -> ScopedJoinHandle<'scope, R> {
+    (std::thread::Builder::new().stack_size(STACK))
+        .spawn_scoped(scope, work)
+        .expect("the system can start a thread")
+}
+
+/// What was started [`beside`] this made, once it's done; if it panicked, so does this.
+pub fn joined<R>(work: ScopedJoinHandle<R>) -> R {
+    work.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 #[cfg(test)]

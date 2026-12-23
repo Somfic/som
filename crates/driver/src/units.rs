@@ -63,10 +63,19 @@ pub(crate) fn build(
         som_codegen::emit_c_units(&checked.mir, count)
     })
     .map_err(|e| codegen_error(checked, e))?;
-    let toolchain = &checked.toolchain;
+    let objects = objects(&units, &checked.toolchain, output, options)?;
+    link(checked, &objects, output, options)
+}
+
+/// Each of `units`' object, for the program built to `output`, beside which they're kept.
+pub(crate) fn objects(
+    units: &[Unit],
+    toolchain: &toolchain::Toolchain,
+    output: &Path,
+    options: &BuildOptions,
+) -> Result<Vec<PathBuf>, BuildError> {
     let output = toolchain.target.executable(output);
-    let dir = output.parent().unwrap_or(Path::new("."));
-    let cache = dir.join(CACHE);
+    let cache = output.parent().unwrap_or(Path::new(".")).join(CACHE);
     std::fs::create_dir_all(&cache).map_err(|e| BuildError::Io {
         path: cache.clone(),
         message: e.to_string(),
@@ -83,14 +92,25 @@ pub(crate) fn build(
         .arg("-c");
     let identity = compiler_identity(&compile);
 
-    let objects = timings::time_in(Some("C"), "compile", || {
-        compile_units(&units, &compile, &identity, &cache, &output, options)
-    })?;
+    timings::time_in(Some("C"), "compile", || {
+        compile_units(units, &compile, &identity, &cache, &output, options)
+    })
+}
+
+/// Links `objects` into the program `checked`, at `output`.
+pub(crate) fn link(
+    checked: &Checked,
+    objects: &[PathBuf],
+    output: &Path,
+    options: &BuildOptions,
+) -> Result<PathBuf, BuildError> {
+    let toolchain = &checked.toolchain;
+    let output = toolchain.target.executable(output);
 
     let mut link = toolchain.c_command();
     link.arg("-o")
         .arg(&output)
-        .args(&objects)
+        .args(objects)
         .args(link_arguments(checked));
     show(options, &link);
     let result = timings::time_in(Some("C"), "link", || link.output()).map_err(|e| {
@@ -104,7 +124,7 @@ pub(crate) fn build(
             stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
         });
     }
-    forget_old(&cache);
+    forget_old(&output.parent().unwrap_or(Path::new(".")).join(CACHE));
     copy_modules(checked, &output)?;
     Ok(output)
 }

@@ -10,6 +10,7 @@ mod extern_dir;
 pub mod fresh;
 mod headers;
 mod imports;
+pub mod incremental;
 mod libraries;
 mod load;
 mod loops;
@@ -238,7 +239,7 @@ pub fn check_loaded(ast: Ast, options: &Options) -> Result<Checked, Failed> {
     }
 }
 
-fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Checked, Stopped> {
+pub(crate) fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Checked, Stopped> {
     let mut front = passes.front(ast)?;
     let mut mir = passes.back(&mut front)?.expect("no errors, so lowered");
     // Before the optimizer shakes out the shaders nothing uses.

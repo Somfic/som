@@ -21,7 +21,7 @@
 use som_mir::*;
 
 pub fn dce(mir: &mut Mir) {
-    for func in mir.funcs.iter_mut() {
+    for func in &mut mir.funcs {
         if let Some(body) = &mut func.body {
             dce_body(body);
         }

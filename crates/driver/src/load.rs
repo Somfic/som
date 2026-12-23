@@ -399,6 +399,14 @@ pub fn load_on(
     load_on_with(std, path, toolchain, &HashMap::new(), None, elements)
 }
 
+/// A program with nothing in it, loaded after `base`: what a program's packages are lowered with on
+/// their own.
+pub fn nothing_on(base: &Ast, root: &Path, toolchain: &Toolchain) -> Ast {
+    let mut loader = Loader::after(base, toolchain, &HashMap::new());
+    loader.ast.add_module("", root.to_path_buf());
+    loader.ast
+}
+
 /// [`load_on`], as [`load_with`] is to [`load`].
 pub fn load_on_with(
     std: &Ast,

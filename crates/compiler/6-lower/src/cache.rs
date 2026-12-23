@@ -67,7 +67,23 @@ pub(crate) enum Origin {
 }
 
 impl Origin {
-    fn map_types(&self, f: &mut impl FnMut(TypeId) -> TypeId) -> Origin {
+    /// Whether it's of a unit before `program`, with types that all are, as `ty` says.
+    pub(crate) fn is_before(&self, program: som_base::UnitId, ty: &mut impl FnMut(TypeId) -> bool) -> bool {
+        match self {
+            Origin::Instance(_, func, args) => func.unit() < program && args.iter().all(|&t| ty(t)),
+            Origin::DropGlue(_, t)
+            | Origin::ClosureInstance(_, t)
+            | Origin::ClosureFunction(_, t)
+            | Origin::AnyGlue(_, t) => ty(*t),
+            Origin::Init(_, c, owner) => {
+                c.unit() < program
+                    && (owner.iter()).all(|(func, args)| func.unit() < program && args.iter().all(|&t| ty(t)))
+            }
+            Origin::Failed(_) | Origin::Overflowed(_) => true,
+        }
+    }
+
+    pub(crate) fn map_types(&self, f: &mut impl FnMut(TypeId) -> TypeId) -> Origin {
         let mut all = |types: &[TypeId]| types.iter().map(|&t| f(t)).collect::<Vec<_>>();
         match self {
             Origin::Instance(s, func, args) => Origin::Instance(*s, *func, all(args)),
@@ -97,6 +113,8 @@ pub(crate) struct Cache {
     interned: Vec<Vec<Option<TypeId>>>,
     /// Whether to record what's lowered, for [`Lowerer::saved`].
     pub(crate) saving: bool,
+    /// Whether to record how each function is asked for, for [`Lowerer::roots`].
+    pub(crate) asking: bool,
     pub(crate) origins: HashMap<FuncId, Origin>,
     /// Each instance lowered here, not taken from `saved`: with its body as it was built, if
     /// it can be saved.
@@ -128,6 +146,7 @@ impl Cache {
             index,
             interned,
             saving,
+            asking: saving,
             origins: HashMap::new(),
             built: Vec::new(),
         }
@@ -137,13 +156,13 @@ impl Cache {
 impl Lowerer<'_> {
     /// Records how `id` was asked for, the first time it is.
     fn record(&mut self, id: FuncId, origin: impl FnOnce() -> Origin) {
-        if self.cache.saving {
+        if self.cache.asking {
             self.cache.origins.entry(id).or_insert_with(origin);
         }
     }
 
     pub(super) fn instance(&mut self, func: Id<Func>, type_args: Vec<TypeId>) -> FuncId {
-        let args = self.cache.saving.then(|| type_args.clone());
+        let args = self.cache.asking.then(|| type_args.clone());
         let id = self.create_instance(func, type_args);
         let side = self.side;
         self.record(id, || Origin::Instance(side, func, args.unwrap_or_default()));
@@ -179,7 +198,7 @@ impl Lowerer<'_> {
     }
 
     pub(super) fn init(&mut self, c: Id<som_ast::Const>, owner: Owner) -> FuncId {
-        let kept = self.cache.saving.then(|| owner.clone());
+        let kept = self.cache.asking.then(|| owner.clone());
         let id = self.create_init(c, owner);
         let side = self.side;
         self.record(id, || Origin::Init(side, c, kept.flatten()));
@@ -201,7 +220,7 @@ impl Lowerer<'_> {
     }
 
     /// Asks for what `origin` says, as it was asked for: on its side.
-    fn ask(&mut self, origin: Origin) -> Option<FuncId> {
+    pub(crate) fn ask(&mut self, origin: Origin) -> Option<FuncId> {
         let side = match &origin {
             Origin::Instance(s, ..)
             | Origin::DropGlue(s, _)
@@ -354,7 +373,7 @@ impl Lowerer<'_> {
 }
 
 /// `ty` of `types`, in `out`, after the types it's made of: where it is there.
-fn export_type(
+pub(crate) fn export_type(
     types: &som_typeck::TypeTable,
     ty: TypeId,
     out: &mut Vec<Ty>,

@@ -28,14 +28,14 @@ enum Needs {
 /// each the whole `( … )`.
 pub fn needless_parens(ast: &Ast) -> Vec<Span> {
     let mut parents: HashMap<Id<Expr>, Parent> = HashMap::new();
-    for (id, expr) in ast.exprs.iter() {
+    for (id, expr) in ast.exprs.of_unit(ast.unit) {
         expr.for_each_child(|child| {
             if let Child::Expr(child) = child {
                 parents.insert(child, Parent::Expr(id));
             }
         });
     }
-    for (_, stmt) in ast.stmts.iter() {
+    for (_, stmt) in ast.stmts.of_unit(ast.unit) {
         if let Stmt::If { condition, .. } | Stmt::While { condition, .. } = stmt {
             parents.insert(*condition, Parent::Condition);
         }
@@ -49,7 +49,7 @@ pub fn needless_parens(ast: &Ast) -> Vec<Span> {
         .filter(|(_, parent)| matches!(parent, Parent::Condition))
         .map(|(&id, _)| id)
         .collect();
-    for (_, expr) in ast.exprs.iter() {
+    for (_, expr) in ast.exprs.of_unit(ast.unit) {
         match expr {
             Expr::Conditional { condition, .. } => roots.push(*condition),
             Expr::Match { scrutinee, .. } => roots.push(*scrutinee),

@@ -6,6 +6,7 @@ use som_lang::LangTrait;
 use som_base::PerId;
 use som_resolve::{DefId, ImplDef, ImplId};
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use crate::ty::{Ty, TypeId, TypeTable};
 
@@ -89,6 +90,24 @@ pub struct Impls {
     pub distinct_primitives: HashMap<DefId, Ty>,
     /// Each distinct type's parameters, and the type it's made like in terms of them.
     pub made_like: HashMap<DefId, (Vec<DefId>, TypeId)>,
+    /// Which are of each trait, found when it's first asked: see [`Impls::of_trait`].
+    #[serde(skip)]
+    by_trait: ByTrait,
+}
+
+/// The impl blocks of each trait, the earliest unit's first.
+#[derive(Clone, Default)]
+struct ByTrait(OnceLock<HashMap<DefId, Vec<ImplId>>>);
+
+/// Not a unit's own: found again.
+impl som_base::units::Units for ByTrait {
+    fn part(&self, _: som_base::UnitId) -> Self {
+        Self::default()
+    }
+
+    fn absorb(&mut self, _: Self) {
+        self.0.take();
+    }
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
@@ -127,6 +146,20 @@ impl Impls {
         self.list.iter()
     }
 
+    /// The impl blocks of `trait_` with their ids, in [`Impls::with_ids`]'s order.
+    pub fn of_trait(&self, trait_: DefId) -> impl Iterator<Item = (ImplId, &ImplInfo)> {
+        let by_trait = self.by_trait.0.get_or_init(|| {
+            let mut by_trait: HashMap<DefId, Vec<ImplId>> = HashMap::new();
+            for (id, info) in self.with_ids() {
+                if let Some(trait_) = info.trait_ {
+                    by_trait.entry(trait_).or_default().push(id);
+                }
+            }
+            by_trait
+        });
+        by_trait.get(&trait_).into_iter().flatten().map(|&id| (id, &self.list[id]))
+    }
+
     pub fn get(&self, id: ImplId) -> Option<&ImplInfo> {
         self.list.get(id)
     }
@@ -146,6 +179,7 @@ impl std::ops::Index<ImplId> for Impls {
 
 impl std::ops::IndexMut<ImplId> for Impls {
     fn index_mut(&mut self, id: ImplId) -> &mut ImplInfo {
+        self.by_trait.0.take();
         &mut self.list[id]
     }
 }
@@ -320,11 +354,11 @@ fn find_impl_within(
     // before one for a distinct type made like it, which it may be as a value's type.
     let given_distinct = table.as_written(ty).is_some();
     let distinct = |info: &ImplInfo| info.target.is_some_and(|t| table.as_written(t).is_some());
-    let own = (impls.with_ids())
+    let own = (impls.of_trait(trait_))
         .filter(|(_, info)| info.blanket.is_none() && distinct(info) == given_distinct)
         .find_map(|(i, info)| fitting(i, info));
     let own = own.or_else(|| {
-        (impls.with_ids())
+        (impls.of_trait(trait_))
             .filter(|(_, info)| info.blanket.is_none())
             .find_map(|(i, info)| fitting(i, info))
     });
@@ -339,7 +373,7 @@ fn find_impl_within(
     if !known || depth >= DEEPEST_BLANKET {
         return None;
     }
-    impls.with_ids().find_map(|(i, info)| {
+    impls.of_trait(trait_).find_map(|(i, info)| {
         let bounds = info.blanket.as_ref()?;
         let found = fitting(i, info)?;
         // `impl<T: Add + Default> Sum<T> for T`: a number's `Add` is built in, not written, as

@@ -27,10 +27,10 @@ pub fn check(mir: &Mir) -> Vec<BorrowError> {
 }
 
 /// Checks only the functions `wanted` says to: not the standard library's, checked on its
-/// own before.
+/// own before. Nor a base's ([`Mir::after`]), checked when it was made.
 pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool + Sync) -> Vec<BorrowError> {
     let functions: Vec<(FuncId, &Function)> =
-        (mir.funcs.iter_with_ids()).filter(|(_, func)| wanted(func)).collect();
+        (mir.funcs.own_with_ids()).filter(|(_, func)| wanted(func)).collect();
     let of = functions.len();
     let done = std::sync::atomic::AtomicUsize::new(0);
     // Each function is checked by itself, so they're checked at once, and what's found is

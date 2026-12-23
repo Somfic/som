@@ -1159,6 +1159,7 @@ pub(crate) fn named_constants(
     typed: &Typed,
     scopes: &Scopes,
     unseen: &Unseen,
+    base: Option<&som_mir::Mir>,
 ) -> Vec<Hint> {
     let tree = Tree::new(ast, names, typed, unseen);
     // The constants of each type, declared in an impl block for it alone.
@@ -1218,7 +1219,7 @@ pub(crate) fn named_constants(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let (mir, inits) = som_lower::lower_inits(ast, names, typed, &wanted);
+    let (mir, inits) = som_lower::lower_inits(ast, names, typed, &wanted, base);
     let (values, _) = som_comptime::evaluate(&mir, &inits);
     let value_of: HashMap<Id<som_ast::Const>, som_mir::ConstKind> = (wanted.iter().copied())
         .zip(values)
@@ -1233,7 +1234,7 @@ pub(crate) fn named_constants(
                 let Some(g) = tree.called(e) else { continue };
                 let entry = lowered
                     .entry(g)
-                    .or_insert_with(|| pure_call(ast, names, typed, g));
+                    .or_insert_with(|| pure_call(ast, names, typed, g, base));
                 let Some((mir, id)) = entry else { continue };
                 let params = &mir.funcs[*id].params;
                 if params.len() != args.len() {
@@ -1301,12 +1302,13 @@ fn pure_call(
     names: &Names,
     typed: &Typed,
     g: Id<Func>,
+    base: Option<&som_mir::Mir>,
 ) -> Option<(som_mir::Mir, som_mir::FuncId)> {
     let func = &ast.funcs[g];
     if func.body.is_none() || !names.type_params(g).is_empty() {
         return None;
     }
-    let (mir, id) = som_lower::lower_call(ast, names, typed, g);
+    let (mir, id) = som_lower::lower_call(ast, names, typed, g, base);
     let pure = (mir.funcs.iter_with_ids()).all(|(f, function)| {
         function.body.is_some()
             || Some(f) == mir.fail

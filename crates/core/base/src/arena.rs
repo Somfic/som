@@ -237,6 +237,13 @@ impl<T> Arena<T> {
         debug_assert_eq!(self.unit(), unit, "units are added in order");
     }
 
+    /// One that goes on after this one's items, which it shares: a unit of its own, empty.
+    pub fn following(&self) -> Self {
+        let mut units = self.units.clone();
+        units.push(Arc::new(Vec::new()));
+        Self { units, live: self.live }
+    }
+
     fn own(&mut self) -> &mut Vec<Option<T>> {
         Arc::get_mut(self.units.last_mut().expect("a unit")).expect(
             "only the unit being compiled is changed, and its items are its arena's alone",
@@ -319,6 +326,11 @@ impl<T> Arena<T> {
             (items.iter().enumerate())
                 .filter_map(move |(i, item)| Some((Id::in_unit(unit, i), item.as_ref()?)))
         })
+    }
+
+    /// The unit being compiled's items with their ids.
+    pub fn own_with_ids(&self) -> impl Iterator<Item = (Id<T>, &T)> {
+        self.unit_with_ids(self.unit())
     }
 
     pub fn len(&self) -> usize {

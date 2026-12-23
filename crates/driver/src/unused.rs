@@ -146,23 +146,24 @@ fn mine<T>(ast: &Ast, id: Id<T>) -> bool {
 }
 
 /// Every definition something names: by a path, a method call, a type, or a pattern. A
-/// method's type, and a variant's enum, count as named with it.
+/// method's type, and a variant's enum, count as named with it. Only the program's code is looked
+/// at: what it was checked after can't name what's its own.
 fn used_defs(ast: &Ast, names: &Names, typed: &Typed) -> HashSet<DefId> {
     let mut used = HashSet::new();
-    for (id, expr) in ast.exprs.iter() {
+    for (id, expr) in ast.exprs.of_unit(ast.unit) {
         used.extend(names.expr(id));
         used.extend(typed.method(id));
         if let Expr::Call { .. } = expr {
             used.extend(typed.callee(id, names));
         }
     }
-    for (id, _) in ast.types.iter() {
+    for (id, _) in ast.types.of_unit(ast.unit) {
         used.extend(names.ty(id));
     }
-    for (id, _) in ast.stmts.iter() {
+    for (id, _) in ast.stmts.of_unit(ast.unit) {
         used.extend(names.loop_target(id));
     }
-    for (id, pattern) in ast.patterns.iter() {
+    for (id, pattern) in ast.patterns.of_unit(ast.unit) {
         if !matches!(pattern, Pattern::Binding { .. }) {
             used.extend(names.pattern(id));
         }

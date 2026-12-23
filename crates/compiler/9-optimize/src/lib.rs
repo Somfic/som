@@ -18,7 +18,18 @@ pub use dce::dce;
 pub use fold::fold;
 pub use shake::shake;
 
-use som_mir::Mir;
+use som_mir::{FuncId, Mir};
+
+/// A copy of a base ([`Mir::after`]) that programs reach through `roots`, optimized for its C,
+/// and which of its functions are to be compiled noted in both: those the roots run. The base
+/// itself stays as it was lowered, which is what compile-time code runs and shaders are made of.
+pub fn optimized_base(mir: &mut Mir, roots: &[FuncId]) -> Mir {
+    mir.compiled = std::sync::Arc::new(shake::reached(mir, roots.to_vec()));
+    let mut optimized = mir.clone();
+    fold(&mut optimized);
+    dce(&mut optimized);
+    optimized
+}
 
 /// Runs every pass over `mir`, in order.
 pub fn optimize(mir: &mut Mir) {

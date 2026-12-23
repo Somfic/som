@@ -11,8 +11,10 @@ use som_ast::{Ast, Item, Span};
 use som_base::diagnostics::{closest_match, edit_distance, snake_case};
 use som_base::message as m;
 use som_base::{Diagnostic, Fix, Label, Message, msg};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 use crate::toolchain::{self, Target, Toolchain};
 
@@ -666,8 +668,28 @@ fn is_wasm(data: &[u8]) -> bool {
         })
 }
 
-/// Sorted.
+/// Sorted. Read once for each time the file changes: a process that builds a program again and
+/// again asks for the same ones.
 pub(crate) fn read_symbols(path: &Path) -> Result<Vec<String>, String> {
+    type Read = ((u64, SystemTime), Result<Vec<String>, String>);
+    static READ: Mutex<BTreeMap<PathBuf, Read>> = Mutex::new(BTreeMap::new());
+    let now = (std::fs::metadata(path).ok()).and_then(|m| Some((m.len(), m.modified().ok()?)));
+    let known = |read: &BTreeMap<PathBuf, Read>| {
+        let (when, symbols) = read.get(path)?;
+        (Some(*when) == now).then(|| symbols.clone())
+    };
+    if let Some(symbols) = known(&READ.lock().unwrap_or_else(|e| e.into_inner())) {
+        return symbols;
+    }
+    let symbols = symbols_in(path);
+    if let Some(now) = now {
+        let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+        read.insert(path.to_path_buf(), (now, symbols.clone()));
+    }
+    symbols
+}
+
+fn symbols_in(path: &Path) -> Result<Vec<String>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     if is_wasm(&data) {
         return Err(WASM_LIBRARY.to_string());

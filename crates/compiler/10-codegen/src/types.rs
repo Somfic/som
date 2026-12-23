@@ -6,6 +6,9 @@ use std::collections::HashSet;
 /// What C is told of the program's structs: each declared, then each defined.
 #[derive(Default)]
 pub(crate) struct Types {
+    /// The types defined, and the tags declared: a base's aren't again by a program after it.
+    done: HashSet<TypeId>,
+    tags: HashSet<String>,
     /// `struct tag;` for each, by its tag, in order.
     pub forward: Vec<(String, String)>,
     /// Each definition, in an order that has each after what it contains by value.
@@ -94,7 +97,7 @@ impl Emitter<'_> {
     /// Struct, optional and array definitions, ordered so that each comes after any it
     /// contains by value.
     pub(crate) fn structs(&mut self) {
-        let types = self.types();
+        let types = self.types(None, 0);
         for (_, line) in &types.forward {
             self.line(line);
         }
@@ -104,19 +107,20 @@ impl Emitter<'_> {
         self.line("");
     }
 
-    /// The struct, optional and array types to declare, then to define.
-    pub(crate) fn types(&self) -> Types {
+    /// The struct, optional and array types to declare, then to define, that `base` doesn't have,
+    /// whose structs are the first `known`.
+    pub(crate) fn types(&self, base: Option<&Types>, known: usize) -> Types {
         let mir = self.mir;
-        let mut types: Vec<TypeId> = mir
-            .structs
+        let mut types: Vec<TypeId> = mir.structs[known..]
             .iter()
             .filter_map(|s| mir.types.lookup(&Ty::Struct(s.def, s.args.clone())))
             .collect();
         let mut generated: Vec<TypeId> = self.names.generated.keys().copied().collect();
         generated.sort();
         types.extend(generated);
+        types.retain(|ty| base.is_none_or(|base| !base.done.contains(ty)));
         let mut out = Types::default();
-        let mut declared_tags = HashSet::new();
+        let mut declared_tags = base.map_or_else(HashSet::new, |base| base.tags.clone());
         for &ty in &types {
             let name = self.ty(ty);
             // A handle's type is a pointer to the struct.
@@ -127,10 +131,13 @@ impl Emitter<'_> {
                 out.forward.push((tag.to_string(), format!("{declared};")));
             }
         }
-        let mut done = HashSet::new();
+        let mut done = base.map_or_else(HashSet::new, |base| base.done.clone());
+        let mut defined = base.map_or_else(HashSet::new, |base| base.definitions.iter().map(|d| d.tag.clone()).collect());
         for &ty in &types {
-            self.define(ty, &mut done, &mut Vec::new(), &mut out.definitions);
+            self.define(ty, &mut done, &mut defined, &mut Vec::new(), &mut out.definitions);
         }
+        out.done = done;
+        out.tags = declared_tags;
         out
     }
 
@@ -150,6 +157,7 @@ impl Emitter<'_> {
         &self,
         ty: TypeId,
         done: &mut HashSet<TypeId>,
+        defined: &mut HashSet<String>,
         visiting: &mut Vec<TypeId>,
         out: &mut Vec<Definition>,
     ) {
@@ -176,12 +184,12 @@ impl Emitter<'_> {
                 Ty::Ref { to, .. } if self.is_slice(*to) => *to,
                 _ => inner,
             };
-            self.define(inner, done, visiting, out);
+            self.define(inner, done, defined, visiting, out);
         }
         visiting.pop();
         done.insert(ty);
         if let (Some(tag), Some(text)) = (self.defined_tag(ty), self.definition(ty))
-            && !out.iter().any(|d| d.tag == tag)
+            && defined.insert(tag.clone())
         {
             out.push(Definition { tag, text });
         }

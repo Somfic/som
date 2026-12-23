@@ -162,7 +162,7 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
     measures(mir);
     // `@const assert(…);`, each run for what it checks; then each constant something uses.
     let mut wanted = mir.checks.clone();
-    for func in mir.funcs.iter() {
+    for (_, func) in mir.funcs.own_with_ids() {
         if let Some(body) = &func.body {
             for op in body.operands() {
                 if let Operand::Const(Const {
@@ -190,8 +190,9 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
         .filter_map(|(&init, value)| Some((init, value.clone()?)))
         .collect();
     consts.sort_by_key(|(init, _)| *init);
-    mir.consts = consts;
-    for func in mir.funcs.iter_mut() {
+    // After a base's, which are worked out ([`Mir::after`]).
+    mir.consts.extend(consts);
+    for func in &mut mir.funcs {
         let Some(body) = &mut func.body else {
             continue;
         };

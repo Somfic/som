@@ -102,6 +102,7 @@ pub(crate) fn identifier(name: &str) -> String {
     }
 }
 
+#[derive(Clone, Default)]
 pub(crate) struct Names {
     /// One for each set of type arguments: `Pair<i32>` is `Pair_i32`.
     pub structs: HashMap<(DefId, Vec<TypeId>), String>,
@@ -109,15 +110,30 @@ pub(crate) struct Names {
     pub generated: HashMap<TypeId, String>,
     pub fields: HashMap<DefId, Vec<String>>,
     pub funcs: HashMap<FuncId, String>,
+    /// The struct tags taken, and the functions' names: a program's after a base's avoid them.
+    tags: HashSet<String>,
+    taken: HashSet<String>,
+    /// The C functions' names.
+    externs: HashSet<String>,
+    /// The name of each struct in `generated` by what C sees of it.
+    by_shape: HashMap<TypeId, String>,
+    /// What every function's name ends with, but a C one's.
+    suffix: &'static str,
 }
 
 impl Names {
-    pub fn new(mir: &Mir) -> Names {
+    /// Those of a base, before it has any. Its functions are all seen by the linker, and one can
+    /// be called as one of a C library's it's linked with is: `cui::set_cursor`, `cui_set_cursor`.
+    pub fn apart() -> Names {
+        Names { suffix: "_som", ..Names::default() }
+    }
+
+    /// The names of `mir`'s, whose first `known` structs are those of the base it goes on from,
+    /// which has `base`'s. `None` if it has a C function called what one of the base's functions is.
+    pub fn after(base: Names, mir: &Mir, known: usize) -> Option<Names> {
         // Struct tags have their own namespace in C.
-        let mut tags = HashSet::new();
-        let mut structs = HashMap::new();
-        let mut fields = HashMap::new();
-        for s in &mir.structs {
+        let Names { mut structs, mut generated, mut fields, mut funcs, mut tags, mut taken, mut externs, mut by_shape, suffix } = base;
+        for s in &mir.structs[known..] {
             structs.insert(
                 (s.def, s.args.clone()),
                 unique(&identifier(&s.name), "s", &mut tags, |_| false),
@@ -140,9 +156,8 @@ impl Names {
         }
         // One struct for each optional, array or slice as C has it: a distinct type made like
         // another (a C enum, `distinct i32`) is that other, so `Format?` and `i32?` are one.
-        let mut generated = HashMap::new();
-        let mut by_shape: HashMap<TypeId, String> = HashMap::new();
-        let mut used = used_generated(mir);
+        let mut used = used_generated(mir, known);
+        used.retain(|ty| !generated.contains_key(ty));
         used.sort();
         for ty in used {
             let shape = erased(mir, ty);
@@ -166,11 +181,14 @@ impl Names {
                 None => link.clone(),
             })
         };
-        let externs: HashSet<String> = mir.funcs.iter().filter_map(extern_name).collect();
-        let mut taken = HashSet::new();
-        let funcs = mir
+        let own: Vec<String> = mir.funcs.own_with_ids().filter_map(|(_, f)| extern_name(f)).collect();
+        if own.iter().any(|name| taken.contains(name)) {
+            return None;
+        }
+        externs.extend(own);
+        let own: Vec<(FuncId, String)> = mir
             .funcs
-            .iter_with_ids()
+            .own_with_ids()
             .map(|(id, f)| match extern_name(f) {
                 Some(name) => (id, name),
                 None if f.is_entry => (
@@ -179,7 +197,7 @@ impl Names {
                 ),
                 None => (
                     id,
-                    unique(&identifier(&f.name), "f", &mut taken, |n| {
+                    unique(&format!("{}{suffix}", identifier(&f.name)), "f", &mut taken, |n| {
                         externs.contains(n)
                             || n.starts_with(crate::profile::PREFIX)
                             || n.starts_with(crate::threads::PREFIX)
@@ -187,13 +205,9 @@ impl Names {
                 ),
             })
             .collect();
+        funcs.extend(own);
 
-        Names {
-            structs,
-            generated,
-            fields,
-            funcs,
-        }
+        Some(Names { structs, generated, fields, funcs, tags, taken, externs, by_shape, suffix })
     }
 }
 
@@ -266,17 +280,18 @@ fn generated_name(mir: &Mir, ty: TypeId) -> String {
     }
 }
 
-/// The optional, array, slice, text and range types in the program's functions and structs.
-fn used_generated(mir: &Mir) -> Vec<TypeId> {
+/// The optional, array, slice, text and range types in the program's functions and structs, but
+/// for its base's and its first `known` structs, the base's.
+fn used_generated(mir: &Mir, known: usize) -> Vec<TypeId> {
     let mut todo: Vec<TypeId> = Vec::new();
-    for func in &mir.funcs {
+    for (_, func) in mir.funcs.own_with_ids() {
         todo.extend(&func.params);
         todo.push(func.ret);
         if let Some(body) = &func.body {
             todo.extend(body.locals.iter().map(|l| l.ty));
         }
     }
-    for s in &mir.structs {
+    for s in &mir.structs[known..] {
         todo.extend(s.fields.iter().map(|&(_, ty)| ty));
     }
     let mut seen = HashSet::new();

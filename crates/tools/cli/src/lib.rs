@@ -6,6 +6,7 @@ mod profile;
 mod progress;
 mod serve;
 mod ui;
+mod watch;
 
 use clap::builder::styling::{Color, RgbColor, Style, Styles};
 use clap::builder::{EnumValueParser, PossibleValue, TypedValueParser};
@@ -87,6 +88,9 @@ enum Command {
         /// Where to write the executable [default: .build/<NAME> next to the program, .build/<TRIPLE>/<NAME> for another system]
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
+        /// Build it again each time a file of it is saved, compiling only what changed
+        #[arg(short, long)]
+        watch: bool,
         #[command(flatten)]
         build: BuildArgs,
     },
@@ -556,6 +560,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         Command::Build {
             path,
             output,
+            watch,
             build,
         } => {
             let targets = targets(&build.check);
@@ -596,6 +601,15 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             }
             if build.trust.plan {
                 return show_plan(&found, &build.check, &targets);
+            }
+            if watch {
+                return match (&found[..], &targets[..]) {
+                    ([path], [target]) => watch::run(path, output.as_deref(), &build, target),
+                    _ => {
+                        ui::error(msg![message::command("--watch"), " builds one program for one target"]);
+                        ExitCode::FAILURE
+                    }
+                };
             }
             let mut ok = true;
             for target in &targets {
@@ -1644,6 +1658,17 @@ fn default_output(path: &Path, target: &Target) -> PathBuf {
 }
 
 fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBuf> {
+    if !can_write(output, &checked.toolchain) {
+        return None;
+    }
+    som_driver::build(checked, output, &build_options(args))
+        .map_err(|e| ui::diagnostic(&e.to_diagnostic()))
+        .ok()
+}
+
+/// Whether a program can be built to `output` with `toolchain`, the folder it goes in made if
+/// there's none; if not, it's said why.
+fn can_write(output: &Path, toolchain: &toolchain::Toolchain) -> bool {
     if output.is_dir() {
         ui::diagnostic(
             &Diagnostic::error(msg![
@@ -1656,11 +1681,11 @@ fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBu
                 message::command("-o <FILE>")
             ]),
         );
-        return None;
+        return false;
     }
-    if let Err(missing) = checked.toolchain.check_target() {
+    if let Err(missing) = toolchain.check_target() {
         ui::diagnostic(&missing.to_diagnostic());
-        return None;
+        return false;
     }
     if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty())
         && let Err(e) = std::fs::create_dir_all(dir)
@@ -1670,17 +1695,18 @@ fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBu
             message::path(dir.display()),
             format!(": {e}")
         ]);
-        return None;
+        return false;
     }
-    let options = BuildOptions {
+    true
+}
+
+fn build_options(args: &BuildArgs) -> BuildOptions {
+    BuildOptions {
         on_command: args
             .verbose
             .then_some(|command: &str| ui::success("running", message::command(command))),
         opt_level: args.optimization.0,
-    };
-    som_driver::build(checked, output, &options)
-        .map_err(|e| ui::diagnostic(&e.to_diagnostic()))
-        .ok()
+    }
 }
 
 /// Writes the page that runs `wasm` in a browser beside it: its path.

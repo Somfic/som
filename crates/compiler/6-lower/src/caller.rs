@@ -41,13 +41,15 @@ impl Lowerer<'_> {
 
         let origin: HashMap<FuncId, som_ast::Id<som_ast::Func>> = (self.instances.iter())
             .chain(self.parked.values().flat_map(|parked| &parked.funcs))
+            .filter(|(_, id)| id.unit() == self.mir.funcs.unit())
             .map(|((func, _), &id)| (id, *func))
             .collect();
         let tracked = self.tracked(fail, &origin);
 
         // Each one's parameter, right after its own.
         let mut caller_of = HashMap::new();
-        for &id in &tracked {
+        let own = self.mir.funcs.unit();
+        for &id in tracked.iter().filter(|id| id.unit() == own) {
             let function = &mut self.mir.funcs[id];
             let Some(body) = &mut function.body else {
                 continue;
@@ -79,7 +81,7 @@ impl Lowerer<'_> {
             }
         }
 
-        let ids: Vec<FuncId> = self.mir.funcs.iter_with_ids().map(|(id, _)| id).collect();
+        let ids: Vec<FuncId> = self.mir.funcs.own_with_ids().map(|(id, _)| id).collect();
         for id in ids {
             let function_name = match origin.get(&id) {
                 Some(&func) => self.ast.funcs[func].name.name.to_string(),
@@ -117,7 +119,7 @@ impl Lowerer<'_> {
     /// The standard library's functions that fail, or call one that does: each with a body,
     /// and none taken as a value, where it couldn't be passed a location.
     fn tracked(
-        &self,
+        &mut self,
         fail: FuncId,
         origin: &HashMap<FuncId, som_ast::Id<som_ast::Func>>,
     ) -> HashSet<FuncId> {
@@ -139,11 +141,13 @@ impl Lowerer<'_> {
                 })
                 .collect()
         };
-        let calls: Vec<(FuncId, Vec<FuncId>)> = (self.mir.funcs.iter_with_ids())
+        let calls: Vec<(FuncId, Vec<FuncId>)> = (self.mir.funcs.own_with_ids())
             .filter(|(id, _)| in_std(id))
             .filter_map(|(id, f)| Some((id, callees(f.body.as_ref()?))))
             .collect();
-        let mut tracked: HashSet<FuncId> = HashSet::new();
+        // A base's are as they were made.
+        let base = std::mem::take(&mut self.tracked);
+        let mut tracked = base.clone();
         loop {
             let more: Vec<FuncId> = (calls.iter())
                 .filter(|(id, callees)| {
@@ -158,20 +162,14 @@ impl Lowerer<'_> {
             tracked.extend(more);
         }
         // Taken as a value: called without the program knowing it's one of these.
-        for function in self.mir.funcs.iter() {
-            let Some(body) = &function.body else {
-                continue;
-            };
-            for operand in body.operands() {
-                if let Operand::Const(Const {
-                    kind: ConstKind::Func(id),
-                    ..
-                }) = operand
-                {
-                    tracked.remove(id);
-                }
+        tracked.retain(|id| !self.as_values.contains(id));
+        for (_, function) in self.mir.funcs.own_with_ids() {
+            for id in function.body.iter().flat_map(crate::base::taken) {
+                tracked.remove(&id);
+                self.stale |= base.contains(&id);
             }
         }
+        self.tracked = tracked.clone();
         tracked
     }
 }

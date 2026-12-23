@@ -3,6 +3,7 @@
 //! `sum<4>` are different functions, with `N` a constant in each.
 
 mod add_to;
+mod base;
 mod builder;
 mod builtins;
 mod cache;
@@ -28,6 +29,7 @@ mod testing;
 mod traits;
 mod uniforms;
 
+pub use base::{Base, Kept, Roots};
 pub use cache::Saved;
 use instances::Subst;
 use som_ast::{Ast, Func, Id, Item, Span, Stmt};
@@ -71,28 +73,100 @@ pub fn lower_checked_with(
     if !lowerer.instance_errors.is_empty() {
         return Err(lowerer.instance_errors);
     }
-    let mut checked = Vec::new();
-    for ((func, args), typed) in std::mem::take(&mut lowerer.instance_typed) {
-        let Some(&id) = lowerer.instances.get(&(func, args.clone())) else {
-            continue;
-        };
-        let values = (names.type_params(func).iter().zip(&args))
-            .filter_map(|(&def, &arg)| match lowerer.mir.types.get(arg) {
-                Ty::Value(Value::Int(n)) => Some((def, *n as i128)),
-                _ => None,
-            })
-            .collect();
-        checked.push(CheckedInstance {
-            name: lowerer.mir.funcs[id].name.clone(),
-            used_at: (lowerer.requested_at.get(&id).cloned())
-                .unwrap_or_else(|| ast.funcs.span(func).clone()),
-            func,
-            typed,
-            values,
-        });
-    }
+    let checked = lowerer.checked_instances();
     let saved = save.then(|| lowerer.saved());
     Ok((lowerer.mir, checked, saved))
+}
+
+/// What [`lower_apart`] gives.
+pub struct Apart {
+    pub mir: Mir,
+    pub instances: Vec<CheckedInstance>,
+    /// Of a program lowered whole, what its base is made from.
+    pub roots: Roots,
+    /// The functions of its `roots` that are run, and where a program goes on from, of a base.
+    pub run: Vec<FuncId>,
+    pub kept: Kept,
+    /// Whether it can't go on from the base it was given, which has to be made again.
+    pub stale: bool,
+}
+
+/// What to lower apart ([`base`]): a program, after its base if there's one, or a base.
+#[derive(Clone, Copy)]
+pub enum Part<'a> {
+    /// The program whole, to make a base for it.
+    Whole,
+    Base(&'a Roots),
+    After(Base<'a>),
+}
+
+/// [`lower_checked_with`] a program, or its base, apart.
+pub fn lower_apart(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    saved: &[std::sync::Arc<Saved>],
+    part: Part,
+) -> Result<Apart, Vec<InstanceErrors>> {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.cache = cache::Cache::new(saved, ast.profiling, ast.check_proofs, false);
+    let mut run = Vec::new();
+    match part {
+        Part::Whole => {
+            lowerer.cache.asking = true;
+            lowerer.run();
+        }
+        Part::Base(from) => run = lowerer.run_roots(from),
+        Part::After(base) => {
+            lowerer.after(base);
+            lowerer.run();
+        }
+    }
+    if !lowerer.instance_errors.is_empty() {
+        return Err(lowerer.instance_errors);
+    }
+    // The CPU's copies, as it began.
+    lowerer.set_side(Side::Cpu);
+    let instances = lowerer.checked_instances();
+    let roots = match part {
+        Part::Whole => lowerer.roots(),
+        _ => Roots::default(),
+    };
+    let kept = match part {
+        Part::Base(_) => lowerer.kept(),
+        _ => Kept::default(),
+    };
+    Ok(Apart { instances, roots, run, kept, stale: lowerer.stale, mir: lowerer.mir })
+}
+
+impl Lowerer<'_> {
+    /// Each function's instance checked as it was reached, for the prover: not a base's, proven with it.
+    fn checked_instances(&self) -> Vec<CheckedInstance> {
+        let mut checked = Vec::new();
+        for ((func, args), typed) in &self.instance_typed {
+            let Some(&id) = self.instances.get(&(*func, args.clone())) else {
+                continue;
+            };
+            if id.unit() != self.mir.funcs.unit() {
+                continue;
+            }
+            let values = (self.names.type_params(*func).iter().zip(args))
+                .filter_map(|(&def, &arg)| match self.mir.types.get(arg) {
+                    Ty::Value(Value::Int(n)) => Some((def, *n as i128)),
+                    _ => None,
+                })
+                .collect();
+            checked.push(CheckedInstance {
+                name: self.mir.funcs[id].name.clone(),
+                used_at: (self.requested_at.get(&id).cloned())
+                    .unwrap_or_else(|| self.ast.funcs.span(*func).clone()),
+                func: *func,
+                typed: typed.clone(),
+                values,
+            });
+        }
+        checked
+    }
 }
 
 /// For the prover to prove.
@@ -113,13 +187,17 @@ pub struct InstanceErrors {
 
 /// Only what working out `consts` runs: their initializers and what those call. Returns
 /// each one's initializer, in order.
+///
+/// `base` is a base's MIR, if the program goes on from one: it has its packages' structs.
 pub fn lower_inits(
     ast: &Ast,
     names: &Names,
     typed: &Typed,
     consts: &[Id<som_ast::Const>],
+    base: Option<&Mir>,
 ) -> (Mir, Vec<FuncId>) {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.take_structs(base);
     lowerer.prepare();
     lowerer.proofs = false;
     let inits = consts.iter().map(|&c| lowerer.init(c, None)).collect();
@@ -169,9 +247,16 @@ pub fn lower_call_around(
 }
 
 /// Only what calling `func` while compiling runs, for a call in a type: it, and what it
-/// calls. Returns its instance.
-pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (Mir, FuncId) {
+/// calls. Returns its instance. `base` is as in [`lower_inits`].
+pub fn lower_call(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    func: Id<Func>,
+    base: Option<&Mir>,
+) -> (Mir, FuncId) {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.take_structs(base);
     lowerer.prepare();
     lowerer.proofs = false;
     let id = lowerer.instance(func, Vec::new());
@@ -181,9 +266,10 @@ pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (M
 
 /// For the borrow checker only, nothing is generated from it: each generic function once,
 /// with stand-ins for its parameters, so a use after a move is found where it's written,
-/// not only once someone uses it with a type that moves.
-pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
+/// not only once someone uses it with a type that moves. `base` is as in [`lower_inits`].
+pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed, base: Option<&Mir>) -> Mir {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.take_structs(base);
     lowerer.proofs = false;
     lowerer.run_generic();
     lowerer.mir
@@ -200,7 +286,7 @@ enum Side {
 }
 
 /// One copy's instances: of functions, and of closures.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Instances {
     funcs: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
     closures: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
@@ -270,6 +356,15 @@ struct Lowerer<'a> {
     met: Vec<usize>,
     /// What libraries' checks lowered, and what this one records of its own to save.
     cache: cache::Cache,
+    /// How many of the types, the first, are a base's, which has their structs.
+    made: usize,
+    /// Its functions given their caller's location, the base's among them.
+    tracked: HashSet<FuncId>,
+    /// What a program after this one takes as a value.
+    as_values: HashSet<FuncId>,
+    /// Whether it needs something the base it goes on from doesn't do: a function that takes its
+    /// caller's location, as a value, or threads.
+    stale: bool,
     /// Whether the body being lowered now made something no body holds (an `any`'s
     /// functions): then it isn't saved.
     uncacheable: bool,
@@ -312,6 +407,10 @@ impl<'a> Lowerer<'a> {
             broken: &[],
             met: Vec::new(),
             cache: cache::Cache::default(),
+            made: 0,
+            tracked: HashSet::new(),
+            as_values: HashSet::new(),
+            stale: false,
             uncacheable: false,
         }
     }
@@ -349,6 +448,17 @@ impl<'a> Lowerer<'a> {
             }
         }
         self.finish();
+    }
+
+    /// Begins with `base`'s structs, if there is one, instead of making them again.
+    fn take_structs(&mut self, base: Option<&Mir>) {
+        if let Some(base) = base {
+            self.made = base.types.count();
+            let types = std::mem::take(&mut self.mir.types);
+            let old = std::mem::replace(&mut self.mir, Mir::with_structs(base, types));
+            self.mir.profiling = old.profiling;
+            self.mir.profile_only = old.profile_only;
+        }
     }
 
     /// Whether `func` is the standard library's, checked on its own before the program.
@@ -454,7 +564,7 @@ impl<'a> Lowerer<'a> {
         // Generic structs get a copy for each set of type arguments used, once functions are
         // lowered.
         for (id, s) in ast.structs.iter() {
-            if s.generics.is_empty() {
+            if s.generics.is_empty() && !self.mir.has_struct(self.names.strukt(id), &[]) {
                 self.struct_instance(id, Vec::new());
             }
         }
@@ -571,7 +681,7 @@ impl<'a> Lowerer<'a> {
             let types = &self.mir.types;
             let names = self.names;
             let wanted: Vec<(DefId, Vec<TypeId>)> = types
-                .iter()
+                .iter_from(self.made)
                 .filter_map(|(id, ty)| match ty {
                     Ty::Struct(def, args)
                         if (!args.is_empty()
@@ -597,9 +707,12 @@ impl<'a> Lowerer<'a> {
             }
         }
         self.pass_caller_locations();
-        self.mir.threaded = (self.mir.funcs.iter())
+        let threaded = (self.mir.funcs.iter())
             .filter_map(|f| f.link_name.as_deref())
             .any(|name| name == som_mir::RUN_LOOP || name == som_mir::START_JOB);
+        // How it counts owners, which its base's functions do too.
+        self.stale |= threaded && !self.mir.threaded && self.mir.funcs.unit() > 0;
+        self.mir.threaded |= threaded;
     }
 
     /// Like `Mir::is_copy`, but before the copies of generic structs exist: worked out from

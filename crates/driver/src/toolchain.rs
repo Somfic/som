@@ -43,7 +43,8 @@ fn on_path(program: &str) -> bool {
 /// som integers wrap on overflow. The C library's functions are declared with its own types
 /// (`@c_type`), so the C compiler knows `sqrt` and `memcpy` for what they are. How much the
 /// C compiler optimizes is an [`OptLevel`].
-pub const C_FLAGS: &[&str] = &["-std=c11", "-w", "-fwrapv"];
+/// `zig cc` would write debug information, of C files that are gone once compiled.
+pub const C_FLAGS: &[&str] = &["-std=c11", "-w", "-fwrapv", "-g0"];
 
 /// How much the C compiler optimizes: `som build -O3`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

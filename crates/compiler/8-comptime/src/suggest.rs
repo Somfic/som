@@ -9,7 +9,7 @@ use crate::natives::changes_nothing;
 use som_base::Span;
 use som_lang::Builtin;
 use som_mir::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug)]
 pub struct CouldBeConst {
@@ -27,19 +27,32 @@ pub struct CouldBeConst {
 
 /// Every call in `mir` that could be `@` one, each said once.
 pub fn could_be_const(mir: &Mir) -> Vec<CouldBeConst> {
-    let mut facts = Facts {
-        mir,
-        pure: HashMap::new(),
-        works: HashMap::new(),
-    };
     // The `@test`s, which `som test`'s runner calls: what one calls is what it tests, run as
     // the program runs it, so working it out while compiling would leave that untested.
     let tests: Vec<FuncId> = (mir.tests)
         .and_then(|runner| mir.funcs[runner].body.as_ref())
         .map(callees)
         .unwrap_or_default();
+    let functions: Vec<(FuncId, &Function)> = mir.funcs.own_with_ids().collect();
+    let parts: Vec<&[(FuncId, &Function)]> = functions.chunks(functions.len().div_ceil(PARTS).max(1)).collect();
+    let mut seen = HashSet::new();
+    (som_base::parallel::map(&parts, |part| in_part(mir, &tests, part)).into_iter().flatten())
+        .filter(|f| seen.insert((f.span.source.identifier().to_string(), f.span.start_offset, f.span.length)))
+        .collect()
+}
+
+/// How many parts the functions are looked through in, each on its own.
+const PARTS: usize = 32;
+
+/// Those in `functions`, but for `tests`.
+fn in_part(mir: &Mir, tests: &[FuncId], functions: &[(FuncId, &Function)]) -> Vec<CouldBeConst> {
+    let mut facts = Facts {
+        mir,
+        pure: HashMap::new(),
+        works: HashMap::new(),
+    };
     let mut found: Vec<CouldBeConst> = Vec::new();
-    for (id, function) in mir.funcs.iter_with_ids() {
+    for &(id, function) in functions {
         if tests.contains(&id) {
             continue;
         }
