@@ -364,10 +364,6 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] Defaults for a plain alias's parameters: `type Light<A: Alpha = Opaque> = Color<A, …>`
       still wants its argument ("takes 1 type argument, but 0 were given"), as a distinct
       type's don't.
-- [ ] A bare variant in a type argument, `Paint<Linear>`, resolves only if one enum in scope has
-      a variant of that name: a program's own `enum Space { Linear, … }` clashes with std's
-      `ColorSpace::Linear`, and both then say "cannot find type `Linear`". Prefer the variant
-      of one of the type's own value parameters' enums, and say it's ambiguous otherwise.
 - [ ] Associated constants for one instance: `BLACK` in both `impl Color` and
       `impl Color<Linear>` is "defined more than once", constants being kept per type rather
       than per instance. Lighting writes `linear(0.0, 0.0, 0.0)` for now.
@@ -1380,7 +1376,7 @@ False errors (safe, but rejected):
 
 - [x] **A struct fragment output drew every field to a 32-bit target and packed them into an `Image<T>`**: a struct marked `@Targets`, of `Texture<T, S>`s and a `DepthMap`, is drawn to a field a texture, each kept as its `S` says (`gpu.targets`, `Material::draw`). Done 2026-12-19; rndr's G-buffer doesn't use it yet.
 - [x] **No integer textures**: `Texture<u32>` (`gpu::Unsigned`, R32Uint) and `Texture<i32>`, `<Vec2i>`, `<Vec4i>` (`gpu::Signed`) are textures now, `get` loads them (`Texel::load`, WGSL `texture_2d<u32>` and `<i32>`, a bind group layout of that sample type). `sample` on one is a WGSL error, not a Fluent one. Done 2026-12-19.
-- [ ] **Calling `S::kind()` from an impl's method made a struct of targets crash the compiler**: `impl<T: Texel, S: Holds<T> + Drawable> Target for Texture<T, S> { fn made(…) = gpu.drawable(…, format_of(T::channels(), S::kind() else Stored::Byte), true) }`, which a `@Targets` struct's generated impl calls, panicked in `som_lower` ("MIR only has concrete types", `with_type_args`). Workaround: the method calls a function with the parameters of its own (`bare_texture`, `texture_part`) as `blank` has. Not reduced further.
+- [ ] **Calling `S::kind()` from an impl's method made a struct of targets crash the compiler**: `impl<T: Texel, S: Holds<T> + Drawable> Target for Texture<T, S> { fn made(…) = gpu.drawable(…, format_of(T::channels(), S::kind() else Stored::Byte), true) }`, which a `@Targets` struct's generated impl calls, panicked in `som_lower` ("MIR only has concrete types", `with_type_args`). Workaround: the method calls a function with the parameters of its own (`bare_texture`, `texture_part`) as `blank` has. Not reduced: the same shape with traits and structs of its own, no `som::gpu`, compiles and runs (2026-12-23).
 
 ### Found moving rndr's G-buffer to a struct of textures (2026-12-19)
 
