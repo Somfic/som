@@ -40,6 +40,7 @@ jobs:
 | Input | Default | |
 |---|---|---|
 | `path` | `.` | The program or library: a `.som` file, or a directory of them |
+| `code` | | More that's released with it, C code or a compiler, `crates *.c`: when only this changed, the next version is a patch |
 | `stable-branch` | `main` | Pushes to it release stable versions |
 | `prerelease-branch` | | Pushes to it release prereleases. Empty releases none |
 | `prerelease-label` | `alpha` | `alpha` in `1.2.0-alpha.3` |

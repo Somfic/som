@@ -32,6 +32,12 @@ inputs:
   path:
     description: The program or library to release, a .som file or a directory of them
     default: .
+  code:
+    description: >-
+      More of the repository that's released with it, which `som release` doesn't read, C code or a
+      compiler: files and folders, or patterns of them, with spaces between. When only these
+      changed since the last release, the next version is a patch, whatever changed in them
+    default: ""
   stable-branch:
     description: Pushes to this branch release stable versions
     default: main
@@ -129,6 +135,7 @@ runs:
       env:
         SOM: ${{ steps.install.outputs.som }}
         API_PATH: ${{ inputs.path }}
+        CODE: ${{ inputs.code }}
         STABLE_BRANCH: ${{ inputs.stable-branch }}
         PRERELEASE_BRANCH: ${{ inputs.prerelease-branch }}
         PRERELEASE_LABEL: ${{ inputs.prerelease-label }}
@@ -188,6 +195,21 @@ runs:
         version=$("$som" release bump "$api" "${against[@]}" "${channel[@]}" --dry)
         echo "Saved: $saved, next: $version"
 
+        # `som release` sees no change, but there's one in the rest of what's released: a patch.
+        read -ra code <<< "$CODE"
+        only_code=false
+        if [ "$version" = "$saved" ] && [ -n "$last" ] && [ "${#code[@]}" -gt 0 ] \
+          && ! git diff --quiet "$last" HEAD -- "${code[@]}"; then
+          only_code=true
+          core="${saved%.*}.$(( ${saved##*.} + 1 ))"
+          version="$core"
+          if [ "$prerelease" = true ]; then
+            number=$(git tag -l "v$core-$PRERELEASE_LABEL.*" | sed 's/.*\.//' | sort -n | tail -n 1)
+            version="$core-$PRERELEASE_LABEL.$(( ${number:-0} + 1 ))"
+          fi
+          echo "Only $CODE changed: $version"
+        fi
+
         if [ "$version" = "$saved" ]; then
           echo "Nothing changed since $saved"
           echo "released=false" >> "$GITHUB_OUTPUT"
@@ -195,7 +217,9 @@ runs:
         fi
 
         "$som" release changelog "$api" "${against[@]}" > "$changes"
-        if [ ! -s "$changes" ]; then
+        if [ "$only_code" = true ]; then
+          { echo "No changes to the API."; echo; git log --format='- %s' "$last..HEAD" -- "${code[@]}"; } > "$changes"
+        elif [ ! -s "$changes" ]; then
           echo "No changes to the API." > "$changes"
         fi
 

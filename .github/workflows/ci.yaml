@@ -277,6 +277,8 @@ jobs:
         id: release
         with:
           path: std
+          # The version is of what std lets others use: a compiler that changed is a patch.
+          code: crates Cargo.toml Cargo.lock
           prerelease-branch: dev
           som-path: ${{ runner.temp }}/som/som
           draft: true
