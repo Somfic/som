@@ -1,6 +1,6 @@
 # Package registry
 
-*Status (2026-12-23): `@package.som`, `@package.lock` and versions worked out by `som release` are there,
+*Status (2026-12-23): `@package.som`, `@package.lock` and versions worked out from the API are there,
 and so is the registry, [som-language/registry](https://github.com/som-language/registry), which a program
 names packages from by `package("wgpu", "0.1")`. "Still to do" under Hosting says what isn't.*
 
@@ -194,22 +194,22 @@ Still to do: the target as an input (`@if WEB`).
 
 ## Versions are computed, not chosen
 
-`som release` diffs the public API of the new code against the last published version,
-as `som api` prints it, and picks the bump:
+A package doesn't say its version: it has no number to raise and no tags to make. Each commit on its `main`
+that passes its CI and changes its code becomes a version, and the registry works out which, by
+comparing the public API (`som api`) with the last version's (`som release bump`). Both are read by the
+same som, so one that writes APIs otherwise changes nothing.
 
 - **patch**: the API is identical.
 - **minor**: the old API is contained in the new one; only additions.
 - **major**: anything else.
 
-An author may ask for a bigger bump than computed, never a smaller one. A version number
-is then a fact about the API: a patch means the API is byte-identical.
+A version number is then a fact about the API: a patch means the API is identical.
 
 Every package starts at 0.1.0. Before 1.0 a breaking change is the next 0.x and anything else a
 patch, so `0.3.1` can always take the place of `0.3.0`. 1.0.0 is the one version an author
 chooses: the package is ready for its API to be counted on.
 
-The registry recomputes the bump itself and refuses one that's too small: a client could
-be patched to lie.
+How an author says so is still to be decided: a line in the `@package.som` is likely.
 
 ### What `som api` must show
 
@@ -268,24 +268,24 @@ Close to Julia's General registry, with ideas from Go modules.
 A package's name is flat (`wgpu`, not `som-language/wgpu`), as `use wgpu` is, and is the first's
 to publish it.
 
-1. **Packages live in their authors' own git repos.** A version is a tag, but the
-   registry records the commit and a hash of the source tree, never just the tag: tags
-   can be moved or deleted.
+1. **Packages live in their authors' own git repos.** A version is a commit there, never a tag, which
+   could be moved or deleted.
 2. **The index is one git repo**, one append-only file per package, `packages/<name>`: its repository, then
    a line for each version with its commit. Its history is an audit log of every publish.
-3. **A package is added once**, by a pull request with a file that has only its `repository` line. After that
-   its releases are found: the registry's workflow (`update.py`) asks each
-   repository for its tags, and adds a version if `som release` saved an API with it that says that version, and the
-   `@package.som` has the package's name. It runs when a package's
-   release starts it, with the organization's `REGISTRY_TOKEN`, and every quarter of an hour, for a package that hasn't the token.
+3. **A package is added once**, by a pull request with a file that has no versions. The registry's
+   workflow then makes them: `update.py` finds the commits, `version.sh` builds the package as it is and as it was
+   and compares their APIs, in a job that can only read, and another job adds the line, and what changed as
+   `changes/<name>/<version>.md`. A package's CI starts it for the commit it passed, with the organization's
+   `REGISTRY_TOKEN`; without that, the commit is found on the quarter of an hour. A version whose som code no
+   longer checks with today's som is followed by a breaking one, as no program of today uses it.
 4. **som reads it with git** (`crates/driver/src/registry.rs`), fetched into `~/.cache/som/registry`, and only when
    what's there hasn't a version that will do. `$SOM_REGISTRY` is another registry, a url or a folder.
 
+A release on GitHub is only for people to read: the packages' shared CI (`som-language/.github`) makes one
+for each version the registry has, with what changed.
+
 Still to do:
 
-- **Checking the version.** `update.py` goes by what `som release` worked out in the package's own CI. The
-  registry is to work out the API itself and refuse a version that's too small, which needs what the package is
-  built with, SDL3 or wgpu-native, where that runs.
 - **Mirrors**, so a deleted repo breaks nothing: the commit pushed to a repo the registry owns, or a store of
   tarballs keyed by tree hash. Clients fetch from the mirror and fall back to the author's repo.
 - **Yanking**: a version no longer picked for new programs, never deleted.
