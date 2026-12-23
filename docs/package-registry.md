@@ -188,7 +188,7 @@ github.com/som-language/json main 0123456789abcdef0123456789abcdef01234567
 - Editing the program only adds lines: one left out of `@package.som` for a moment isn't
   forgotten, and comes back at the commit it was.
 
-The packages are in the GitHub organization [som-language](https://github.com/som-language), a repository each, which the examples name by `git(…)`.
+The packages are in the GitHub organization [som-language](https://github.com/som-language), a repository each, which the examples name by `package(…)`.
 
 Still to do: the target as an input (`@if WEB`).
 

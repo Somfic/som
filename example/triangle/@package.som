@@ -1,4 +1,4 @@
 Package {
     name: "triangle"
-    uses: [git("github.com/som-language/sdl", "main"), git("github.com/som-language/wgpu", "main")]
+    uses: [package("sdl", "0.2"), package("wgpu", "0.2.1")]
 }

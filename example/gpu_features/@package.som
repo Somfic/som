@@ -1,1 +1,1 @@
-Package { name: "gpu_features", uses: [git("github.com/som-language/wgpu", "main")] }
+Package { name: "gpu_features", uses: [package("wgpu", "0.2.1")] }

@@ -462,7 +462,7 @@ lays `T` out at: as C does.
 ## The `wgpu` package
 
 It's in a [repository of its own](https://github.com/som-language/wgpu), and a program names it in its
-`@package.som`, `uses: [git("github.com/som-language/wgpu", "main")]`, and then
+`@package.som`, `uses: [package("wgpu", "0.2")]`, and then
 `use wgpu` anywhere in the program. A package is a folder of `.som` files, as a program's own
 module is.
 
