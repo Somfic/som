@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `gpu::current` gives a host the source to load for one it was given: outside `som run --hot`,
+/// nothing is ever swapped in, so it's the very one given, where it was, which a host keeps its
+/// pipelines by.
+use som::gpu
+
+fn red(frag: Fragment) -> Color = rgb(1.0, 0.0, 0.0)
+
+fn main() -> i32 {
+    let wgsl = gpu::fragment(red)
+    let current = gpu::current(wgsl)
+    return 1 if current.c_str as * != wgsl.c_str as *
+    return 2 if !current.contains(&"fs_main")
+    0
+}

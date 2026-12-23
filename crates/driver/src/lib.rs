@@ -26,6 +26,7 @@ pub use api_diff::{
     file_changes, is_label, next_prerelease, next_version, nothing_to_release, plain_diff, release,
     sources_lines, with_build,
 };
+pub use som_codegen::HOT_VAR;
 pub use som_comptime::hide_printing;
 pub mod profile;
 pub mod shorter;
@@ -101,6 +102,10 @@ pub struct Shader {
     pub stage: som_lang::Stage,
     /// Its WGSL source, as the request gives it.
     pub wgsl: String,
+    /// The name it's swapped by while the program runs (`som run --hot`): its file's and its
+    /// function's, or `closure` for a closure, numbered after the first of a file's with the
+    /// same, in the order they're written. Unlike `name`, it doesn't move with the lines.
+    pub hot: String,
 }
 
 /// Why a program didn't pass its checks, with whatever warnings were found on the way.
@@ -137,6 +142,9 @@ pub struct Options {
     /// Prove the program's own `@draft`s too, rather than leaving what isn't to be checked as it
     /// runs. A package's are its own to prove.
     pub strict: bool,
+    /// Build so that each shader can be swapped while the program runs, by what `som run --hot`
+    /// writes into the folder `$SOM_HOT` names (`som_codegen::HOT_VAR`).
+    pub hot: bool,
 }
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own

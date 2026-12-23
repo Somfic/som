@@ -42,6 +42,10 @@ impl string {
     /// nor freed.
     prop count = .view as *usize
 
+    /// The string whose block (its count, length and capacity, then the bytes and a zero) is
+    /// at `block`, which is never freed: its count says so, as a literal's does.
+    pkg fn lasting(block: *) -> Self = Self { view: block as *StringView }
+
     /// A copy of `bytes`, as text.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let copy = string::with_len(bytes.len)

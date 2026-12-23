@@ -14,6 +14,11 @@ type Returned = Option<(usize, String)>;
 
 impl<'a> Emitter<'a> {
     pub(crate) fn function(&mut self, id: FuncId, func: &Function, body: &'a Body) {
+        if let Some(name) = self.mir.hot.get(&id)
+            && self.hot_function(id, func, body, name)
+        {
+            return;
+        }
         let mut f = FnState {
             body,
             locals: local_names(self.mir, body, &self.function_names),

@@ -1,5 +1,6 @@
 mod fix;
 mod format;
+mod hot;
 mod plan;
 mod profile;
 mod progress;
@@ -59,6 +60,10 @@ enum Command {
         path: PathBuf,
         #[command(flatten)]
         build: BuildArgs,
+        /// Swap each shader in as it's saved, while the program runs: one whose uniforms,
+        /// inputs or outputs changed, and the code the CPU runs, need it run again
+        #[arg(long)]
+        hot: bool,
         /// Arguments for the program, after `--`
         #[arg(last = true, value_name = "ARGS")]
         args: Vec<String>,
@@ -327,7 +332,7 @@ enum ReleaseCommand {
     },
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 struct CheckArgs {
     /// Also show hints: what isn't wrong but could be better, like a call that isn't needed.
     /// With `--fix`, they're fixed too
@@ -391,6 +396,14 @@ struct CheckArgs {
     /// each: `main.stripes.wgsl`. `wgsl=DIR` puts them in DIR; `wgsl=-` prints them all.
     #[arg(long, value_name = "STAGES", value_delimiter = ',', value_parser = EmitParser)]
     emit: Vec<Emit>,
+
+    /// Built to have its shaders swapped while it runs: `som run --hot`.
+    #[arg(skip)]
+    hot: bool,
+
+    /// Checked again by `som run --hot`, which wants only the shaders: not optimized.
+    #[arg(skip)]
+    no_optimize: bool,
 }
 
 /// A `--target`: one of the systems som can compile for, by name or another spelling.
@@ -529,7 +542,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         Command::Run { path, build, .. } | Command::Test { path, build, .. } if build.trust.plan => {
             show_plan(&[path], &build.check, &targets(&build.check))
         }
-        Command::Run { path, build, args } => run(&path, &build, &args, false),
+        Command::Run { path, mut build, hot, args } => {
+            build.check.hot = hot;
+            run(&path, &build, &args, false)
+        }
         Command::Test { path, build, filter } => {
             if let Some(filter) = filter {
                 // SAFETY: nothing else runs yet; the program started reads it from its environment.
@@ -1207,6 +1223,8 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         test,
         no_cache: args.no_cache,
         strict: args.strict,
+        hot: args.hot,
+        no_optimize: args.no_optimize,
         ..Options::default()
     }
 }
@@ -1759,9 +1777,35 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
         ]);
         return ExitCode::FAILURE;
     }
-    let code = run_in(&checked, &dir, build, args);
+    let code = match build.check.hot {
+        true => run_hot(&checked, &dir, build, args, path, target, &output),
+        false => run_in(&checked, &dir, build, args),
+    };
     let _ = std::fs::remove_dir_all(&dir);
     code
+}
+
+/// [`run_in`], with its shaders swapped in as they're saved (`som run --hot`): the program at
+/// `path` is checked again for `target` each time, as if built to `output`.
+fn run_hot(
+    checked: &Checked,
+    dir: &Path,
+    build: &BuildArgs,
+    args: &[String],
+    path: &Path,
+    target: &Target,
+    output: &Path,
+) -> ExitCode {
+    let Some(exe) = build_to(checked, &dir.join("program"), build) else {
+        progress::finish(false);
+        return ExitCode::FAILURE;
+    };
+    if let Some(took) = progress::finish(true) {
+        shown(&took);
+    }
+    let check = CheckArgs { emit: Vec::new(), no_optimize: true, ..build.check.clone() };
+    let command = som_driver::command(checked, &exe, args);
+    hot::run(checked, command, path, &check, target, output)
 }
 
 fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {

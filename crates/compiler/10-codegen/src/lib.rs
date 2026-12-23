@@ -33,6 +33,7 @@ mod body;
 mod c_types;
 mod expr;
 mod fold;
+mod hot;
 mod names;
 mod profile;
 mod threads;
@@ -40,6 +41,7 @@ mod runtime;
 mod split;
 mod types;
 
+pub use hot::HOT_VAR;
 pub use split::{Unit, emit_c_units};
 use names::Names;
 use som_mir::*;
@@ -78,6 +80,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let (mut c, entry) = Emitter::new(mir, profiling, false)?;
     c.prelude();
     c.line(threads::runtime(mir));
+    c.line(hot::runtime(mir));
     if profiling {
         c.profile_runtime();
     }

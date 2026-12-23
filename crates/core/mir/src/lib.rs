@@ -55,6 +55,10 @@ pub struct Mir {
     /// work while compiling, and the shader it's for: `None` if what it's given isn't a
     /// function named where it's passed, or a closure.
     pub wgsl: HashMap<FuncId, Option<FuncId>>,
+    /// Built to have its shaders swapped while it runs (`som run --hot`): of `wgsl`, each
+    /// instance's shader by the name it's swapped by. It gives what's swapped in, if anything
+    /// has been, and its own source otherwise.
+    pub hot: HashMap<FuncId, String>,
     /// Each instance of `mem::size_of`, `align_of`, `type_id` and `type_name`, and the type it
     /// is about: given its body by the compile-time pass, which lays types out as C does.
     pub measures: HashMap<FuncId, (Measure, TypeId)>,
@@ -126,6 +130,7 @@ impl Mir {
             stages: HashMap::new(),
             paired: HashMap::new(),
             wgsl: HashMap::new(),
+            hot: HashMap::new(),
             measures: HashMap::new(),
             lang_structs: HashMap::new(),
             gpu: HashSet::new(),

@@ -541,6 +541,34 @@ so, with naga's words and the line of WGSL.
 `tests/tests/wgsl.rs` also fails a shader in `tests/corpus/shaders` that falls back to a jump
 table. `SOM_WGSL_EXTRA=$PWD/example/shooter` checks one more program's (an absolute path).
 
+## Swapping shaders while the program runs
+
+`som run --hot <program>` runs it, and each time a file of it is saved, checks it again and
+swaps in each shader whose source changed, without starting the program again:
+
+```
+watching: 100 files; a saved shader is swapped in as the program runs
+compiled: shade, shade_ray_queries
+swapped in main.shade
+```
+
+`compiled` is `som run`'s, once it has written a shader's new source; `swapped in` is the
+program's, once a draw has loaded it. A shader's body, what it calls and a constant only it
+uses are swapped. One whose uniforms, inputs or outputs changed needs the CPU to give it
+something else, so it's said and left as it was, as is a shader added or one no longer asked
+for; code the CPU runs isn't swapped at all. A save with an error shows the error, and the
+program goes on as it was.
+
+How: the program is built with each function that gives a shader's source (`gpu::fragment(f)`
+and the rest) noting it under a name that doesn't move with the lines, `main.shade` (its file's
+and its function's, or `main.closure`, `main.closure_2` for closures, in the order they're
+written). `som run` writes each new source into `.build/hot/<name>.wgsl` beside the program,
+then the count of swaps into `generation`. A host asks `gpu::current(source)` each time it
+draws, with the source it has: the newest swapped in for that shader, at the same place until
+the next is, so a host that keeps its pipelines by where their source is makes a new one then.
+Outside `--hot` it's `source` itself. `wgpu`'s `Material`, `Shader` and kernels ask; the
+runtime is `crates/compiler/10-codegen/src/hot.c`, and the watching `crates/tools/cli/src/hot.rs`.
+
 ## Vectors
 
 `Vec2`, `Vec3` and `Vec4` are `Vector<N, f32>`, made with `vec2(x, y)`, `vec3(xy, z)`,

@@ -1682,3 +1682,10 @@ False errors (safe, but rejected):
 - [x] A program wasn't built again after `som package update` moved a git package to another commit: what it was built from didn't include the lock. Fixed (2026-12-23), with `@package.local`.
 - [x] `som check --hints --fix` made `@variant if c { return x }` into `@variant return x if c`, which doesn't parse. Fixed (2026-12-23).
 - [x] `som api` listed all of a C header a package imports (`mod extern::SDL3`, 2650 lines of `sdl`'s 2694), and `som release` took a header that changed for the package's code: the check for the header's banner didn't expect the stamp above it. Fixed (2026-12-23).
+
+### Found making shaders hot-swappable (2026-12-23)
+
+- [ ] **`a as * == b as * && c as * == d as *` doesn't parse**: the `&& c` after `as *` is read as part of the pointer type, so `c` is "cannot find type `c`" (with a hint to change it to `Fragment`, a type of that name). Written in `wgpu`'s `Material::swap_in`; worked around with a `let` for each comparison. A type after `as *` shouldn't take `&&`, or `as *` with nothing after it should end the type.
+- [ ] **`println` without `use som::io`, in a file with `use som::c`, hints "did you mean `printf`?"** and offers `printf(...)`, a C function that takes a format, not `use som::io`. Without `use som::c` the hint offers `use som::io;` (see above). The import should be offered first whenever a function of that exact name is in std.
+- [ ] **`som run --hot` swaps only shaders.** Next: code the CPU runs (functions called through a table, patched from a shared library of the C files that changed), each type's layout compared so a swap that can't work is refused, and a faster check (release compiler, lowering per package).
+- [ ] **A host has to ask `gpu::current` to see a swapped shader.** `wgpu`'s `Material`, `Gpu::shader_at` and `kernel_at` do (needs releasing in the `wgpu` package); another host, or code that keeps a pipeline of its own, doesn't see swaps until it does.

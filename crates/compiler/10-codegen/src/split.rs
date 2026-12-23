@@ -70,7 +70,7 @@ pub fn emit_c_units(mir: &Mir, units: usize) -> Result<Vec<Unit>, CodegenError> 
     }
     c.main(entry);
     let main = std::mem::take(&mut c.out);
-    let program = Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir) };
+    let program = Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir), hot: crate::hot::runtime(mir) };
     Ok(program.units(units.max(1)))
 }
 
@@ -91,6 +91,8 @@ struct Program {
     main: String,
     /// What `som::parallel` runs on, if it's used: in the unit `main` is in.
     threads: &'static str,
+    /// What a program swaps its shaders with (`som run --hot`), in the same unit.
+    hot: String,
 }
 
 /// Where each name a unit might mention is found.
@@ -129,7 +131,7 @@ impl Program {
             let texts: Vec<&str> = own.iter().map(|&i| self.functions[i].text.as_str()).collect();
             units.push(Unit { name: format!("{n:02}"), source: self.assemble(&index, &texts, "") });
         }
-        let head = format!("{ARGUMENTS}{}", self.threads);
+        let head = format!("{ARGUMENTS}{}{}", self.threads, self.hot);
         let source = self.assemble(&index, &[self.main.as_str()], &head);
         units.push(Unit { name: "main".into(), source });
         units

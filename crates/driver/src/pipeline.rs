@@ -324,6 +324,7 @@ impl Passes<'_> {
         let mut errors = Vec::new();
         // Each shader is made from the program alone, so they're made at once.
         let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
+        let hot = hot_names(mir, entries.iter().map(|&(entry, _)| entry));
         for ((entry, stage), made) in entries.into_iter().zip(made) {
             match made {
                 Ok(wgsl) => {
@@ -340,22 +341,87 @@ impl Passes<'_> {
                     if *seen > 1 {
                         name = format!("{name}_{seen}");
                     }
-                    shaders.push(crate::Shader { name, stage, wgsl });
+                    shaders.push(crate::Shader { name, stage, wgsl, hot: hot[&entry].clone() });
                 }
                 Err(found) => errors.extend(found.into_iter().map(Error::Shader)),
             }
         }
         self.report(errors)?;
         let instances: Vec<_> = (mir.wgsl.iter())
-            .map(|(&f, &entry)| (f, entry.and_then(|e| sources.get(&e)).cloned()))
+            .filter_map(|(&f, &entry)| entry.map(|e| (f, e)))
             .collect();
-        for (instance, source) in instances {
-            if let Some(source) = source {
-                mir.funcs[instance].body = Some(gives_text(mir, instance, &source));
+        for (instance, entry) in instances {
+            if let Some(source) = sources.get(&entry) {
+                mir.funcs[instance].body = Some(gives_text(mir, instance, source));
+                if self.options.hot {
+                    mir.hot.insert(instance, hot[&entry].clone());
+                }
             }
         }
         Ok(shaders)
     }
+}
+
+/// The name each of `entries` is swapped by while the program runs: `main.stripes`, its file's
+/// and its function's, or `main.closure` for a closure, whose own name is its line. After the
+/// first of a file's with the same, each gets a number, in the order they're written, so an edit
+/// that adds lines keeps every name. A function's instances are told apart by their types.
+fn hot_names(
+    mir: &Mir,
+    entries: impl Iterator<Item = som_mir::FuncId>,
+) -> std::collections::HashMap<som_mir::FuncId, String> {
+    let mut named: Vec<_> = entries
+        .map(|entry| {
+            let func = &mir.funcs[entry];
+            let file = (func.span.source.path())
+                .and_then(|p| p.file_stem())
+                .map_or("program".into(), |s| s.to_string_lossy().into_owned());
+            let mut name = match func.name.starts_with("closure_") {
+                true => "closure".to_string(),
+                false => func.name.clone(),
+            };
+            if mir.ray_queries.contains(&entry) {
+                name.push_str("_ray_queries");
+            }
+            let path = func.span.source.path().map(|p| p.to_path_buf());
+            // A generic closure's instances share a place and a name: what they take tells them apart,
+            // and then the order they were lowered in.
+            let takes: Vec<String> = func.params.iter().map(|&p| mir.display_ty(p)).collect();
+            let key = (path, func.span.start_offset, func.name.clone(), takes, entry.index());
+            (key, entry, format!("{file}.{name}"))
+        })
+        .collect();
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut seen = std::collections::HashMap::new();
+    let mut names = std::collections::HashMap::new();
+    for (_, entry, name) in named {
+        let n = seen.entry(name.clone()).or_insert(0usize);
+        *n += 1;
+        let name = match *n {
+            1 => name,
+            n => format!("{name}_{n}"),
+        };
+        names.insert(entry, file_name(&name));
+    }
+    names
+}
+
+/// `name` as a file's name on any system: what isn't a letter, digit, `.` or `_` is `_`, and
+/// one too long for a file is cut, with its hash after it, so two that start the same differ.
+fn file_name(name: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let safe: String = (name.chars())
+        .map(|c| match c.is_ascii_alphanumeric() || c == '.' || c == '_' {
+            true => c,
+            false => '_',
+        })
+        .collect();
+    if safe.len() <= 120 {
+        return safe;
+    }
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    format!("{}_{:016x}", &safe[..100], hasher.finish())
 }
 
 /// A body for function `func` that gives `text`, whatever it's given.

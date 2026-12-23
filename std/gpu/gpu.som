@@ -118,6 +118,21 @@ pub fn compute_with_ray_queries<F>(_entry: F) -> string {
     @fail "`compute_with_ray_queries` takes a kernel by its name, or a closure written as one"
 }
 
+extern {
+    fn som_hot_current(source: cstr) -> *
+}
+
+/// The source to load for `source`, which `fragment`, `vertex` or `compute` (or one `_with_ray_queries`)
+/// gave: itself, unless the program runs under `som run --hot` and a newer one of that shader
+/// was saved since. A host calls it each time it draws or dispatches, and makes a pipeline for
+/// a source it hasn't seen: the one given back stays the same until the next is saved, at
+/// the same place, so a host can keep its pipelines by where it is. Costs a call otherwise.
+pub fn current(source: string) -> string {
+    let swapped = som_hot_current(source.c_str)
+    return source if swapped == null()
+    string::lasting(swapped)
+}
+
 /// A shader compiled for the GPU, and the uniforms it takes: `U`'s fields, or for a shader
 /// written as a closure, its captures. Made from the shader itself,
 /// `Compiled::fragment(stripes)` or `Compiled::closure(&c)`; the host loads `wgsl` and sets each
