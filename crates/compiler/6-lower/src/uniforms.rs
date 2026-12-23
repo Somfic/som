@@ -3,6 +3,8 @@
 //! one's index, name and value as a `som::gpu::Uniform` passed to the host's `set`. The
 //! names are the GPU's: the shader's uniforms, as `som_shader` declares them.
 
+use std::collections::HashSet;
+
 use som_lang::{LangStruct, LangTrait};
 use som_mir::*;
 use som_resolve::DefKind;
@@ -35,6 +37,7 @@ impl Lowerer<'_> {
         set: TypeId,
         span: som_base::Span,
     ) -> Body {
+        self.make_structs_through(uniforms, &mut HashSet::new());
         let mut leaves = Vec::new();
         self.uniform_leaves(uniforms, "", Vec::new(), &mut leaves, 0, false);
 
@@ -278,8 +281,7 @@ impl Lowerer<'_> {
                     let open = !som_lang::is_std_module(&module.name)
                         || (self.ast.structs[id].fields.iter())
                             .all(|f| f.visibility == som_ast::Visibility::Public);
-                    let own = args.is_empty()
-                        && !self.mir.lang_structs.contains_key(&def)
+                    let own = !self.mir.lang_structs.contains_key(&def)
                         && open
                         && !module.path.to_string_lossy().starts_with('<');
                     plain && (depth == 0 || own) && depth < 16

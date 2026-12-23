@@ -1,0 +1,48 @@
+// expect: exit 0
+
+/// A generic struct among the uniforms is gone into as any struct is: one `Tables`, of textures for the GPU
+/// and of numbers for the CPU.
+use som::gpu;
+
+trait Lit { pub fn at(&self, uv: Vec2) -> f32 }
+
+impl Lit for gpu::Texture { fn at(&self, uv: Vec2) -> f32 = .sample(uv).r }
+impl Lit for f32 { fn at(&self, uv: Vec2) -> f32 = *self * uv.x }
+
+struct Tables<T> { pub left: T, pub round: T, pub strength: f32 }
+
+impl<T: Lit> Tables<T> {
+    fn light(&self, uv: Vec2) -> f32 = (.left.at(uv) + .round.at(uv)) * .strength
+}
+
+struct Uniforms { pub tables: Tables<gpu::Texture>, pub plain: Tables<f32>, pub time: f32 }
+
+fn painted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
+    let light = u.tables.light(frag.uv) + u.plain.light(frag.uv)
+    rgba(light, light, u.time, 1.0)
+}
+
+fn texture(id: u32) -> gpu::Texture = gpu::Texture { id, width: 1, height: 1 }
+
+fn main() -> i32 {
+    let shader = gpu::Compiled::fragment(painted)
+    let names = [
+        "tables.left", "tables.round", "tables.strength", "plain.left", "plain.round", "plain.strength", "time",
+    ]
+    let u = Uniforms {
+        tables: Tables { left: texture(3), round: texture(4), strength: 2.0 }
+        plain: Tables { left: 1.0, round: 3.0, strength: 0.5 }
+        time: 9.0
+    }
+    shader.each(&u, (i, name, value) => {
+        let expected = names.get(i) else @impossible
+        assert(string::from_c(name) == expected)
+        let fits = match value {
+            gpu::Uniform::Texture(t) => i < 2 && t.id == i as u32 + 3
+            gpu::Uniform::Float(x) => (i == 2 && x == 2.0) || (i == 4 && x == 3.0) || i == 3 || i > 4
+            _ => false
+        }
+        assert(fits)
+    })
+    if u.plain.light(vec2(1.0, 0.0)) == 2.0 0 else 1
+}

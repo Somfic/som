@@ -1056,8 +1056,8 @@ impl Translator<'_> {
         }
     }
 
-    /// A struct of the program's own, as `@leaves` and `each_uniform` go into: not generic,
-    /// not the standard library's, not an enum.
+    /// A struct of the program's own, as `@leaves` and `each_uniform` go into: not a
+    /// type the language knows, not an enum.
     fn own_struct(&self, ty: TypeId) -> bool {
         let Ty::Struct(def, args) = self.mir.types.get(ty) else {
             return false;
@@ -1066,8 +1066,7 @@ impl Translator<'_> {
             return false;
         }
         let s = self.mir.struct_def(*def, args);
-        // A closure made in a generic function is the program's own as any closure is.
-        (args.is_empty() || s.name == "closure") && s.variants.is_none() && !s.handle
+        s.variants.is_none() && !s.handle
     }
 
     /// Struct `ty`, an item of an array among the uniforms, and the structs it holds: noted to
@@ -1085,14 +1084,14 @@ impl Translator<'_> {
         }
     }
 
-    /// Whether `ty` can be an item of an array among the uniforms: a struct (not generic, not
-    /// an enum) of numbers, vectors and matrices of them, and such structs; laid out as WGSL
+    /// Whether `ty` can be an item of an array among the uniforms: a struct (not an
+    /// enum) of numbers, vectors and matrices of them, and such structs; laid out as WGSL
     /// lays out a struct, which has no `bool`.
     fn element_fits(&self, ty: TypeId, depth: usize) -> bool {
         let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
             return false;
         };
-        if depth > 16 || !args.is_empty() || self.mir.lang_structs.contains_key(&def) {
+        if depth > 16 || self.mir.lang_structs.contains_key(&def) {
             return false;
         }
         let s = self.mir.struct_def(def, &args);
@@ -1142,11 +1141,9 @@ impl Translator<'_> {
                     || self.element_fits(element, depth + 1)
             }
             Ty::Struct(def, args) if depth < 16 && !self.mir.lang_structs.contains_key(&def) => {
-                // As `@leaves` goes into them: the program's own, not generic; a closure,
-                // whatever function it's made in, generic or not.
+                // As `@leaves` goes into them: the program's own, and a closure.
                 let s = self.mir.struct_def(def, &args);
-                (args.is_empty() || s.name == "closure")
-                    && s.variants.is_none()
+                s.variants.is_none()
                     && !s.handle
                     && (s.fields.iter())
                         .all(|(_, t)| self.is_unit(*t) || self.uniform_fits(*t, depth + 1))
