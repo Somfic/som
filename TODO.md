@@ -1696,7 +1696,6 @@ False errors (safe, but rejected):
 - [x] A generic struct marked `@Copy` moved in generic code that asks `P: Copy`: what stands in for `P` there wasn't seen as `P`.
 - [ ] `--profile`'s hint for `@variant` only sees `bool` uniforms: not `u.mode == RAYS`, nor a choice read from an array by a layer that differs per pixel, which is what sand's ripples in every ground pixel were.
 - [ ] `@variant` goes by whole numbers and `bool`s: an `enum` with no fields, and a comparison (`u.count > 4`), could pick a version too.
-- [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).
 - [ ] `x.powf(0.45)` and `x.powi(3)` give "`f64` has no method", with no word of `pow`, which does both: a hint for the two names Rust has.
 - [ ] A generic struct that holds textures can't be a uniform: `struct Tables<T> { left: T, round: T }` as a `Tables<Texture<…>>` is "the host can't give the GPU `tables`", while the same struct with its types written out can. `tria/packages/air/tables.som` has one struct for the GPU, another for the CPU and a trait over both instead.
 - [ ] A `*` can't be made a function: `dlsym(…) as fn(*) -> i32` is "cannot convert `*`", though `f as *` works. What a program looks up when it runs (`dlsym`, Objective-C's `objc_msgSend`) is read through a pointer to the pointer instead, `*(&found as *F).at(0)` (`wgpu`'s `metalfx.som`).

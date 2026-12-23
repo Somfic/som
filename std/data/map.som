@@ -96,6 +96,63 @@ impl<K: Eq + Hash, V> Map<K, V> {
         }
     }
 
+    /// Takes `key` out, with its value: `none` if it isn't in it. The others stay in their order, for which each
+    /// after it moves up: `swap_remove` is faster where the order doesn't matter.
+    pub fn remove(&mut self, key: &K) -> V? {
+        let i = .free_slot(key)?
+        for slot in 0..self.slots.capacity {
+            let held = *.slots.at(slot)
+            if (held & INDEX) as usize > i + 1 { .slots.put_at(slot, held - 1) }
+        }
+        let pair = .entries.remove(i) else @impossible
+        pair.value
+    }
+
+    /// Takes `key` out, with its value: `none` if it isn't in it. The last one given takes its place in the order,
+    /// so it takes as long however many there are.
+    pub fn swap_remove(&mut self, key: &K) -> V? {
+        let i = .free_slot(key)?
+        let last = .entries.len
+        if i + 1 < last {
+            let hash = {
+                let entry = .entries.get(last - 1) else @impossible
+                hash_of(&entry.key)
+            }
+            let mask = .slots.capacity - 1
+            let mut slot = hash as usize & mask
+            while (*.slots.at(slot) & INDEX) as usize != last { slot = slot + 1 & mask }
+            .slots.put_at(slot, hash & TAG | i + 1)
+        }
+        let pair = .entries.swap_remove(i) else @impossible
+        pair.value
+    }
+
+    /// Empties the slot `key` is in: which entry it's for, still there, or `none` if it isn't in it.
+    fn free_slot(&mut self, key: &K) -> usize? {
+        let mut free = .find_slot(key, hash_of(key))
+        let held = *.slots.at(free) & INDEX
+        return none if held == 0
+        // A key further on that was put there as this slot was taken is only found if none before it is empty: it
+        // moves here, and leaves its own to fill.
+        let mask = .slots.capacity - 1
+        let mut slot = free
+        loop {
+            slot = slot + 1 & mask
+            let next = *.slots.at(slot)
+            if next == 0 { break }
+            let first = {
+                let entry = .entries.get((next & INDEX) as usize - 1) else @impossible
+                hash_of(&entry.key) as usize & mask
+            }
+            if (slot -% first & mask) >= (slot -% free & mask) {
+                .slots.put_at(free, next)
+                free = slot
+            }
+        }
+        .slots.put_at(free, 0)
+        (held - 1) as usize
+    }
+
     /// The slot `key` is in, or the empty one it goes in: from where its hash says, on to
     /// the next while another key's there.
     @contract result < .slots.capacity, "a slot in it"

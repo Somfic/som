@@ -1,0 +1,47 @@
+// expect: exit 0
+
+/// Many keys put in and taken out, beside a list that does the same slowly: what's left is the same, in the same
+/// order with `remove`, and each key is still found where others that shared its slot were taken out.
+struct Named { name: string }
+
+fn check(swap: bool) -> i32 {
+    let mut map: Map<i32, i32> = Map::empty()
+    let mut keys: List<i32> = List::empty()
+    let mut seed: u32 = 7
+    for step in 0..4000 {
+        seed = seed *% 1664525 +% 1013904223
+        let key = (seed >> 8) as i32 % 300
+        let mut at: usize? = none
+        for k, i in &keys { if k == key { at = i } }
+        if step % 3 == 0 {
+            let gone = if swap map.swap_remove(&key) else map.remove(&key)
+            if at {
+                if gone != key * 2 { return 1 }
+                if swap { let _ = keys.swap_remove(at) } else { let _ = keys.remove(at) }
+            } else if gone != none { return 2 }
+        } else {
+            map.insert(key, key * 2)
+            if at == none { keys.push(key) }
+        }
+        if map.len != keys.len { return 3 }
+    }
+    for pair, i in &map { if pair.key != *(keys.get(i) else &-1) { return 4 } }
+    for key in &keys { if *(map.get(&key) else &-1) != key * 2 { return 5 } }
+    0
+}
+
+fn main() -> i32 {
+    let kept = check(false)
+    if kept != 0 { return kept }
+    let swapped = check(true)
+    if swapped != 0 { return 10 + swapped }
+
+    // The value is handed over, and the key dropped.
+    let mut names: Map<string, Named> = Map::empty()
+    names.insert("a", Named { name: "ann" })
+    names.insert("b", Named { name: "bob" })
+    let ann = names.remove("a") else { return 20 }
+    if ann.name != "ann" || names.len != 1 || names.get("a") { return 21 }
+    if names.remove("a") { return 22 }
+    0
+}

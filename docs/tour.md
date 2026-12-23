@@ -227,11 +227,12 @@ ages.insert("Alan", 41)
 let name = "Ada"
 let age = ages.get(&name)               // `none` if the key isn't there
 if age { println("{name} is {*age}") }
+let alan = ages.remove("Alan") else 0   // taken out, with its value; `swap_remove` is faster, and reorders
 
 // Each with its position.
 for x in list.with_index() { println("{x.index}: {x.value}") }
 
-println("{first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
+println("{alan} {first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
 ```
 
 ## 7. Structs and methods
