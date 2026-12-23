@@ -94,9 +94,12 @@ impl<'a> Lowerer<'a> {
         if args.is_empty() {
             return name;
         }
-        // A distinct type kept in one, `Color<Linear>`, as what it's made like, whose structs
-        // are made.
+        // A distinct type kept in one, `Color<Linear>`, as what it's made like. Its structs may not be made:
+        // `Texture<Vec4>`, for a `Texture<Color<Linear>>`.
         let args: Vec<TypeId> = args.iter().map(|&a| self.made_like(a)).collect();
+        for &arg in &args {
+            self.make_structs_in(arg);
+        }
         // `File<Open>`: a variant as the type argument is shown by its name, which only the
         // names know.
         let shown: Vec<String> = (args.iter())

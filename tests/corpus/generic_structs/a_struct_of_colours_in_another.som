@@ -1,0 +1,21 @@
+// expect: exit 9
+
+/// A type made like another, a `Color`, inside a generic struct inside another: each is made as what the colour is.
+use som::gpu
+
+type Stack = gpu::TextureArray<Color<Translucent>, gpu::Byte>
+
+struct Tables<T> { left: T, n: i32 }
+struct Room { stacks: List<Stack> }
+
+fn stack(id: u32) -> Stack = gpu::TextureArray { id, width: 1, height: 1, layers: 1, levels: 1 }
+
+fn main() -> i32 {
+    let tables: Tables<gpu::Texture> = Tables { left: gpu::Texture { id: 1, width: 1, height: 1 }, n: 2 }
+    let mut room = Room { stacks: List::empty() }
+    room.stacks.push(stack(4))
+    room.stacks.push(stack(2))
+    let mut sum = tables.left.id as i32 + tables.n
+    for s in &room.stacks { sum += s.id as i32 }
+    sum
+}
