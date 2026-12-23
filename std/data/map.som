@@ -117,7 +117,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let last = .entries.len
         if i + 1 < last {
             let hash = {
-                let entry = .entries.get(last - 1) else @impossible
+                let entry = &.entries[last - 1]
                 hash_of(&entry.key)
             }
             if .slots.capacity == 0 @impossible
@@ -143,12 +143,12 @@ impl<K: Eq + Hash, V> Map<K, V> {
         loop {
             slot = slot + 1 & mask
             let next = *.slots.at(slot)
-            if next == 0 { break }
+            break if next == 0
             let first = {
                 let entry = .entries.get((next & INDEX) as usize - 1) else @impossible
                 hash_of(&entry.key) as usize & mask
             }
-            if (slot -% first & mask) >= (slot -% free & mask) {
+            if slot -% first & mask >= slot -% free & mask {
                 .slots.put_at(free, next)
                 free = slot
             }
