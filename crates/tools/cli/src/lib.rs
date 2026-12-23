@@ -108,7 +108,7 @@ enum Command {
     },
     /// Prints what the package's `@package.som` says it is: its name, what it's about, and
     /// the packages it uses, a git one with the commit `@package.lock` says. `update` fetches
-    /// them anew
+    /// them anew, and `system` lists the C libraries to install
     #[command(args_conflicts_with_subcommands = true)]
     Package {
         /// The package's folder
@@ -254,6 +254,15 @@ enum PackageCommand {
         names: Vec<String>,
         /// The program's folder
         #[arg(long, default_value = ".")]
+        path: PathBuf,
+        #[command(flatten)]
+        args: CheckArgs,
+    },
+    /// Print the C libraries that have to be installed for the package and those it uses, as
+    /// Homebrew names them, one a line: `brew install $(som package system)`
+    System {
+        /// The package's folder
+        #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         args: CheckArgs,
@@ -575,6 +584,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         },
         Command::Package { path, args, command } => match command {
             Some(PackageCommand::Update { names, path, args }) => package_update(&path, &names, &args),
+            Some(PackageCommand::System { path, args }) => package_system(&path, &args),
             None => package_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
         },
         Command::Release { command } => match command {
@@ -714,7 +724,21 @@ fn package_update(path: &Path, names: &[String], args: &CheckArgs) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `som api PATH`: prints what `path` lets others use.
+/// `som package system`: the C libraries to install, a line each and nothing else, for a script.
+fn package_system(path: &Path, args: &CheckArgs) -> ExitCode {
+    match som_driver::system_libraries(path, &options(args, &Target::host(), false).toolchain) {
+        Ok(names) => {
+            names.iter().for_each(|name| println!("{name}"));
+            ExitCode::SUCCESS
+        }
+        Err(errors) => {
+            let warnings = Vec::new();
+            report(path, som_driver::Failed { errors, warnings });
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `som package`: what the folder's `@package.som` says, a line for each part.
 fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
     let Some(file) = som_driver::package_file(folder) else {
@@ -766,6 +790,7 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
                     None => println!("uses {name} {version} (not locked yet)"),
                 }
             }
+            som_driver::Dependency::System(name) => println!("uses system library {name}"),
             som_driver::Dependency::Extern(code) => match som_driver::pinned(&code.url, &code.at, folder) {
                 Some((commit, fetched)) => println!(
                     "uses extern code {} at {} as {} ({}{})",
@@ -785,6 +810,7 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `som api PATH`: prints what `path` lets others use.
 fn api_print(path: &Path, args: &CheckArgs) -> ExitCode {
     match api_now(path, args) {
         Some(now) => {

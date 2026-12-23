@@ -64,6 +64,21 @@ a unit's libraries):
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check anim`) names itself as its users do (`use anim::dbpf`).
 
+### What has to be installed: `system`
+
+A C library that can't be compiled with the package, as `wgpu-native`, which is written in Rust, or isn't worth it, as
+SDL, is installed on the computer, and the package says so, named as Homebrew names it:
+
+```som
+Package { name: "sdl", uses: [system("sdl3")] }
+```
+
+- som finds it by itself, where the system has its libraries (`use extern "SDL3" from "SDL3/SDL.h"`), and doesn't
+  install it. Where it's missing, the error says how to: `brew install sdl3`.
+- **`som package system`** prints every one a program needs, its packages' too, a line each:
+  `brew install $(som package system)`. The packages' CI and the registry install what it says.
+- It's a version's, as all of `@package.som` is: one that needs another library says so itself.
+
 ### What it's built with: `Dependency::Extern`
 
 C or C++ code that lives in someone else's repository is named, not copied in, and som compiles

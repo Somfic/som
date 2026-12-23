@@ -44,6 +44,9 @@ pub enum Dependency {
     Git { url: string, at: string }
     /// A package of the registry, by its name, at the lowest version that can take the place of `version`: `wgpu`, `0.1`.
     Registry { name: string, version: string }
+    /// A C library that's installed on the computer, named as Homebrew names it: `sdl3`. som doesn't install
+    /// it: where it's missing, it says to, and `som package system` lists them.
+    System { name: string }
     /// C or C++ code of a git repository, compiled with the package and linked into whatever uses it, as
     /// `use <name>`. Fetched at the commit `@package.lock` says, as a `Git` one is.
     Extern {
@@ -90,6 +93,9 @@ pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at }
 /// The registry's package `name`, at `version` or a later one that breaks nothing: `package("wgpu", "0.1")`.
 pub fn package(name: string, version: string) -> Dependency = Dependency::Registry { name, version }
 
+/// The C library `name`, as Homebrew names it, which has to be installed: `system("sdl3")`.
+pub fn system(name: string) -> Dependency = Dependency::System { name }
+
 /// `program` run with `args`, from the package's folder: `run("make", ["-C", "libs/cui"])`.
 pub fn run(program: string, args: List<string>) -> Command = Command { program, args }
 
@@ -104,6 +110,7 @@ impl Package {
                 Local { path } => "local {word(path)}\n"
                 Git { url, at } => "git {word(url)} {word(at)}\n"
                 Registry { name, version } => "registry {word(name)} {word(version)}\n"
+                System { name } => "system {word(name)}\n"
                 Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
                     let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n"
                     c += words("sources", sources)

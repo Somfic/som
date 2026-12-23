@@ -27,6 +27,8 @@ pub enum LoadError {
         header: String,
         span: Span,
         searched: Vec<PathBuf>,
+        /// The libraries the package says have to be installed.
+        needed: Vec<String>,
     },
     /// The header exists, but clang couldn't read it.
     HeaderFailed {
@@ -276,15 +278,20 @@ impl LoadError {
                 header,
                 span,
                 searched,
+                needed,
             } => {
                 let mut looked = msg!["looked in "];
                 for (i, dir) in searched.iter().enumerate() {
                     looked.push(if i == 0 { "" } else { ", " });
                     looked.push(m::path(dir.display()));
                 }
-                Diagnostic::error(msg!["cannot find header ", m::path(header)])
+                let d = Diagnostic::error(msg!["cannot find header ", m::path(header)])
                     .with_label(Label::primary(span.clone(), "not found"))
-                    .with_hint(looked)
+                    .with_hint(looked);
+                match needed.is_empty() {
+                    true => d,
+                    false => d.with_hint(crate::package::install_hint(needed)),
+                }
             }
             LoadError::HeaderFailed {
                 header,

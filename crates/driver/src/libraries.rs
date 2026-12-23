@@ -27,6 +27,8 @@ pub enum LibraryError {
         /// Its own folder, `.build/extern/<library>`, is there but not built: `Some(command)`,
         /// what builds it.
         build: Option<String>,
+        /// The libraries the package says have to be installed.
+        needed: Vec<String>,
     },
     UnreadableLibrary {
         path: PathBuf,
@@ -259,6 +261,7 @@ impl LibraryError {
                 searched,
                 suggestion,
                 build,
+                needed,
             } => {
                 let mut looked = msg!["looked for "];
                 for (i, file) in files.iter().enumerate() {
@@ -283,6 +286,9 @@ impl LibraryError {
                         .with_hint(looked)
                         .with_hint(msg!["it isn't built yet: ", m::code(command)]),
                     (None, Some(close)) => d.with_hint(msg!["did you mean ", m::path(close), "?"]),
+                    (None, None) if !needed.is_empty() => d
+                        .with_hint(looked)
+                        .with_hint(crate::package::install_hint(needed)),
                     (None, None) => d
                         .with_hint(looked)
                         .with_hint("install it, or put it next to your program"),
@@ -396,6 +402,7 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
                     searched,
                     suggestion,
                     build,
+                    needed: crate::package::needed_at(span, toolchain),
                 });
                 continue;
             }

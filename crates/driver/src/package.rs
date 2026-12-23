@@ -4,6 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use som_base::{message as m, msg};
+
+use crate::toolchain::Os;
 use crate::{Error, Failed, Options, Session, Warning, check_loaded_on, load};
 
 /// What a package's `@package.som` says it is.
@@ -61,6 +64,8 @@ pub enum Dependency {
     Git { url: String, at: String },
     /// A package of the registry, at the lowest version that does for `version`.
     Registry { name: String, version: String },
+    /// A C library that has to be installed, as Homebrew names it.
+    System(String),
     /// C code of a git repository, compiled with the package.
     Extern(ExternCode),
 }
@@ -142,6 +147,7 @@ fn read(text: &str) -> Option<Package> {
                 name: word()?,
                 version: word()?,
             }),
+            "system" => package.uses.push(Dependency::System(word()?)),
             "git" => package.uses.push(Dependency::Git {
                 url: word()?,
                 at: word()?,
@@ -264,6 +270,14 @@ pub(crate) fn dependencies(
         let place = match used {
             // Not a package: its code is compiled with this one.
             Dependency::Extern(_) => continue,
+            // Nor is this, and it's only missed by what imports it.
+            Dependency::System(name) => match bad_system_name(name) {
+                None => continue,
+                Some(message) => {
+                    find = vec![name.clone()];
+                    Err(message)
+                }
+            },
             Dependency::Local(path) => {
                 find = vec![path.display().to_string()];
                 let place = crate::load::tidy(&folder.join(path));
@@ -1383,6 +1397,74 @@ fn all_used(root: &Path, options: &Options) -> Result<Vec<Found>, Vec<Error>> {
     Ok(used)
 }
 
+/// The C libraries that have to be installed for the package in `root`: those it says, and those the
+/// packages it uses say, each once and in order.
+pub fn system_libraries(
+    root: &Path,
+    toolchain: &crate::Toolchain,
+) -> Result<Vec<String>, Vec<Error>> {
+    let options = Options {
+        toolchain: toolchain.clone(),
+        ..Default::default()
+    };
+    let mut names = std::collections::BTreeSet::new();
+    let used = all_used(root, &options)?;
+    // C code has no folder: it's no package.
+    let folders = used.iter().map(|found| found.folder.as_path());
+    let folders = folders.filter(|folder| !folder.as_os_str().is_empty());
+    for folder in std::iter::once(root).chain(folders) {
+        if let Some(file) = package_file(folder) {
+            names.extend(systems_of(&cached(&file, &options)?));
+        }
+    }
+    Ok(names.into_iter().collect())
+}
+
+fn systems_of(package: &Package) -> impl Iterator<Item = String> {
+    package.uses.iter().filter_map(|used| match used {
+        Dependency::System(name) => Some(name.clone()),
+        _ => None,
+    })
+}
+
+/// The C libraries that have to be installed for the package the file of `span` is in, as its
+/// `@package.som` says: for an error there that one isn't found. None for a system Homebrew isn't for.
+pub(crate) fn needed_at(span: &som_base::Span, toolchain: &crate::Toolchain) -> Vec<String> {
+    if !matches!(toolchain.target.os(), Os::MacOs | Os::Linux) {
+        return Vec::new();
+    }
+    let options = Options {
+        toolchain: toolchain.clone(),
+        ..Default::default()
+    };
+    (Path::new(span.source.identifier()).ancestors().skip(1))
+        .find_map(|folder| match folder.as_os_str().is_empty() {
+            true => package_file(Path::new(".")),
+            false => package_file(folder),
+        })
+        .and_then(|file| cached(&file, &options).ok())
+        .map(|package| systems_of(&package).collect())
+        .unwrap_or_default()
+}
+
+/// How to get `needed`, for a header or library that isn't found.
+pub(crate) fn install_hint(needed: &[String]) -> som_base::Message {
+    msg![
+        "the package needs it installed: ",
+        m::command(format!("brew install {}", needed.join(" ")))
+    ]
+}
+
+/// What's wrong with `name` as a library Homebrew has: it's given to `brew install`, so it's a name and
+/// no option, path or other command.
+fn bad_system_name(name: &str) -> Option<String> {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let good = name.starts_with(plain) && name.chars().all(|c| plain(c) || "@+._-".contains(c));
+    (!good).then(|| {
+        format!("`{name}` is no library's name: it's as Homebrew names it, `sdl3`, `wgpu-native`")
+    })
+}
+
 /// The repositories and tags or branches the packages `names` are from: each one the
 /// program in `root` uses, or its packages do.
 fn updated_by_name(
@@ -1537,6 +1619,11 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
                         false => vec![name.clone()],
                     };
                     say(find, message);
+                }
+            }
+            Dependency::System(name) => {
+                if let Some(message) = bad_system_name(name) {
+                    say(vec![name.clone()], message);
                 }
             }
             Dependency::Extern(code) => {

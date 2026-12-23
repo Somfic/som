@@ -616,6 +616,41 @@ fn a_git_package_builds_only_when_asked() {
 }
 
 
+#[test]
+fn a_library_that_has_to_be_installed_is_said_by_the_package_that_uses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../sound\"), system(\"an-other\")] }\n");
+    write("app/main.som", "use sound\n\nfn main() { sound::play() }\n");
+    write("sound/@package.som", "Package { name: \"sound\"\n    uses: [system(\"nowhere-som\")] }\n");
+    let app = dir.path().join("app");
+    let fails = |with: &str| {
+        let out = som(&app, &["check", "."]);
+        let printed = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && printed.contains(with), "{printed}");
+    };
+
+    // Only what the package itself says it needs, for a header as for a library.
+    let hint = "the package needs it installed: `brew install nowhere-som`";
+    write("sound/sound.som", "use extern \"nowhere\"\n\npub fn play() {}\n");
+    fails("cannot find header `nowhere.h`");
+    fails(hint);
+    write("sound/sound.som", "extern \"nowhere\" { fn hum() }\n\npub fn play() { hum() }\n");
+    fails("cannot find library `nowhere`");
+    fails(hint);
+
+    assert_eq!(stdout(&som(&app, &["package", "system"])), "an-other\nnowhere-som\n");
+    assert_eq!(stdout(&som(&app, &["package", "../sound"])), "name sound\nuses system library nowhere-som\n");
+
+    // It's given to `brew install`: no option of it.
+    write("sound/@package.som", "Package { name: \"sound\"\n    uses: [system(\"--force\")] }\n");
+    fails("`--force` is no library's name");
+}
+
 /// A registry, in a git repository of its own, with `packages/<name>` as each of `files` says.
 fn registry(dir: &Path, files: &[(&str, &str)]) {
     let git = |args: &[&str]| {

@@ -803,7 +803,7 @@ Package {
 }
 ```
 
-After that every file in the program, and the modules in its folders, say `use json`. The name is the one the package's own `@package.som` gives, or else its folder's; `use json as js` calls it `js` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. `package("json", "0.1")` is json 0.1.0 of [the registry](https://github.com/som-language/registry), or a later version that breaks nothing; `git("github.com/owner/repo", "main")` is one in any git repository, at a tag, branch or commit. Both are fetched once, at the commit `@package.lock` says; `som package update` goes to the newest.
+After that every file in the program, and the modules in its folders, say `use json`. The name is the one the package's own `@package.som` gives, or else its folder's; `use json as js` calls it `js` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. `package("json", "0.1")` is json 0.1.0 of [the registry](https://github.com/som-language/registry), or a later version that breaks nothing; `git("github.com/owner/repo", "main")` is one in any git repository, at a tag, branch or commit. Both are fetched once, at the commit `@package.lock` says; `som package update` goes to the newest. A C library that has to be installed is said there too, as Homebrew names it, `system("sdl3")`: `brew install $(som package system)` installs all a program needs.
 
 Who sees a name is said in front of it, four ways:
 
