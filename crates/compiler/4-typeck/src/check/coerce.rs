@@ -76,6 +76,17 @@ impl Checker<'_> {
             self.records.downgraded.insert(expr);
             return true;
         }
+        // Text in quotes where a `&string` is expected: it's part of the program, so it can be lent for good.
+        if let Ty::Ref { mutable: false, to } = *self.u.get(expected)
+            && matches!(self.ast.exprs[expr], Expr::Str(_))
+            && self.u.shallow(to) == self.u.table.text
+        {
+            self.text_as_string(found);
+            if self.u.shallow(found) == self.u.table.text {
+                self.records.lent_text.insert(expr);
+                return true;
+            }
+        }
         if self.slices_to(expected, found) {
             self.sliced.insert(expr, expected);
             return true;

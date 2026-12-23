@@ -27,6 +27,9 @@ impl FnBuilder<'_, '_> {
         if typed.is_fn_pointer(expr) {
             return self.address_of(expr);
         }
+        if typed.is_lent_text(expr) {
+            return self.lent_text(expr);
+        }
         if typed.made_any(expr).is_some() {
             let value = self.operand_unwrapped(expr);
             return self.made_any(expr, value);
@@ -38,6 +41,16 @@ impl FnBuilder<'_, '_> {
         let rvalue = self.rvalue(expr);
         let ty = self.used_ty(expr);
         self.temp_read(ty, rvalue, self.span(expr))
+    }
+
+    /// `"/"` where a `&string` is expected: a reference to it.
+    fn lent_text(&mut self, expr: Id<Expr>) -> Operand {
+        let to = self.expr_ty(expr);
+        let ty = self.l.mir.types.intern(Ty::Ref { mutable: false, to });
+        let text = self.operand_unwrapped(expr);
+        let span = self.span(expr);
+        let place = self.fixed_place(text, to, span.clone());
+        self.temp_read(ty, Rvalue::Ref { mutable: false, place }, span)
     }
 
     /// `is_even` where a `fn(&i32) -> bool` is expected: the address of the function its
@@ -149,6 +162,7 @@ impl FnBuilder<'_, '_> {
         if typed.int_conversion(expr).is_some()
             || typed.conversion(expr).is_some()
             || typed.is_fn_pointer(expr)
+            || typed.is_lent_text(expr)
             || typed.made_any(expr).is_some()
         {
             return Rvalue::Use(self.operand_not_ok_wrapped(expr));
@@ -215,6 +229,9 @@ impl FnBuilder<'_, '_> {
         }
         if typed.is_fn_pointer(expr) {
             return self.address_of(expr);
+        }
+        if typed.is_lent_text(expr) {
+            return self.lent_text(expr);
         }
         if typed.made_any(expr).is_some() {
             let value = self.operand_unwrapped(expr);

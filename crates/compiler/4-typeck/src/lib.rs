@@ -324,6 +324,8 @@ pub(crate) struct Records {
     pub(crate) failure_arms: HashMap<Id<Expr>, FailureArms>,
     /// `&mut T`s used where a `&T` is expected: each lent as `&*r`.
     pub(crate) downgraded: HashSet<Id<Expr>>,
+    /// Text in quotes used where a `&string` is expected: `"/"` of `path.split("/")`, lent.
+    pub(crate) lent_text: HashSet<Id<Expr>>,
     /// `From::from` calls whose argument becomes what's expected there without them:
     /// `string::from("a")` where a `string` is expected.
     pub(crate) needless_froms: HashSet<Id<Expr>>,
@@ -965,6 +967,11 @@ impl Typed {
     /// Whether `expr`'s iterator, made by `auto_iter`, is wrapped to give copies.
     pub fn is_auto_copies(&self, expr: Id<Expr>) -> bool {
         self.records.auto_copies.contains(&expr)
+    }
+
+    /// Text in quotes used where a `&string` is expected: lent as `&"…"` is.
+    pub fn is_lent_text(&self, expr: Id<Expr>) -> bool {
+        self.records.lent_text.contains(&expr)
     }
 
     /// A `&mut T` used where a `&T` is expected: lent as `&*expr`, so it's still usable after.

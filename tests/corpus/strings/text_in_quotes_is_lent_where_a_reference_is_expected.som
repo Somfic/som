@@ -1,0 +1,12 @@
+// expect: exit 5
+
+fn length(text: &string) -> i32 = text.len as i32
+
+fn pick(text: &string?) -> &string = text else ""
+
+fn main() -> i32 {
+    let parts = "a/b".split("/")
+    if !"/tmp".starts_with("/") || parts.len != 2 { return 1 }
+    if *pick(none) != "" { return 2 }
+    length("hello")
+}

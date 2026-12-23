@@ -99,6 +99,11 @@ let mut ls = 0
 for b in "hello".bytes if b == 'l' as u8 { ls += 1 }
 let trimmed = "  padded  ".trim()
 println("{world} {ls} {trimmed}")   // world 2 padded
+
+// Text in quotes is lent on its own where a `&string` is asked for; a variable is lent with `&`.
+let sep = "/"
+let parts = "usr/bin".split("/")
+println("{parts.len == "usr/bin".split(&sep).len}")
 ```
 
 ## 4. Functions
