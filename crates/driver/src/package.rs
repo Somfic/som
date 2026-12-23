@@ -600,7 +600,8 @@ pub(crate) fn patched(
         let text = std::fs::read(&file)
             .map_err(|e| format!("can't read the patch `{}`: {e}", patch.display()))?;
         mix(&text);
-        files.push(file);
+        // git applies it from another folder, where a relative path leads elsewhere.
+        files.push(std::path::absolute(&file).unwrap_or(file));
     }
     let done = git_cache().join("patched").join(format!("{key:016x}"));
     if done.is_dir() {

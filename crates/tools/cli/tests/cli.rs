@@ -869,6 +869,9 @@ fn c_code_is_patched_in_a_copy_and_a_compile_error_says_what_it_printed() {
         .unwrap();
     };
     patch("40", "41");
+    // Patched by the first that needs it, here one that's given the folder as `.`.
+    let out = run_with_cache(&dir, &app, &["package", "system", "."]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(43), "{}", String::from_utf8_lossy(&out.stderr));
     // What's fetched is as it was.
