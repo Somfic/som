@@ -344,8 +344,6 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] A `T` where an `any Trait?` is expected isn't made one.
 
 Found along the way, not from this work:
-- [ ] `example/lisp` doesn't compile: 8× "`share` is only called through `Share`".
-- [ ] `example/cc` doesn't compile, with the same error (2026-11-29).
 - [ ] The whole corpus run (2026-11-29, with colour spaces): one case failed, not yet looked at; and a first run had a burst of failures in `codegen` and `conditions` that passed when run again, so something is flaky under a full parallel run.
 - [ ] `som-cli` tests are stale: builds go to `.build/`, and clap words a bad `--emit` value
       itself (3 failures).
@@ -1708,7 +1706,6 @@ False errors (safe, but rejected):
 
 ### Found giving the packages repositories of their own (2026-12-23)
 
-- [ ] **`som check .` of a fresh clone of `image` or `wgpu` is "cannot find library `stb`"**, and passes after `som test .` or `som build .`, which compile it. Expected: checking knows the library is one it would build from the `Dependency::Extern`. Worked round in the packages' CI by testing first.
 - [x] **A git package can't be pointed at a folder of this computer for a while**: changing `wgpu` and a program that uses it together means editing its `@package.som` to `local(…)` and back, and a package that names it by git still gets the other copy. Fixed (2026-12-23): `@package.local`.
 - [x] A program wasn't built again after `som package update` moved a git package to another commit: what it was built from didn't include the lock. Fixed (2026-12-23), with `@package.local`.
 - [x] `som check --hints --fix` made `@variant if c { return x }` into `@variant return x if c`, which doesn't parse. Fixed (2026-12-23).
