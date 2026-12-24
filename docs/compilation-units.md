@@ -47,7 +47,7 @@ What the ways of building give is compared in `crates/driver/tests/incremental.r
 
 What's given up is some inlining: only functions of a line or two are copied from a base into the program's own C, so its hot loops may run slower than with `-O2`.
 
-- [ ] An edit in a package is far slower: in `rndr`, 30 s. It and every package after it are checked again, 13 s of it their functions (`pipeline::check_bodies`), where proving and lowering run on one core and packages that don't use each other wait for each other; then the program is checked whole and the base made again.
+- [ ] An edit in a package is far slower: in `rndr`, about 15 s. It and every package that uses it are checked again, its functions' bodies the longest of it; then the program is checked whole and the base made again beside that, compiling only the C files that changed.
 
 ## Smaller parts
 
