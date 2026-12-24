@@ -1689,3 +1689,8 @@ False errors (safe, but rejected):
 - [ ] **`println` without `use som::io`, in a file with `use som::c`, hints "did you mean `printf`?"** and offers `printf(...)`, a C function that takes a format, not `use som::io`. Without `use som::c` the hint offers `use som::io;` (see above). The import should be offered first whenever a function of that exact name is in std.
 - [ ] **`som run --hot` swaps only shaders.** Next: code the CPU runs (functions called through a table, patched from a shared library of the C files that changed), each type's layout compared so a swap that can't work is refused, and a faster check (release compiler, lowering per package).
 - [ ] **A host has to ask `gpu::current` to see a swapped shader.** `wgpu`'s `Material`, `Gpu::shader_at` and `kernel_at` do (needs releasing in the `wgpu` package); another host, or code that keeps a pipeline of its own, doesn't see swaps until it does.
+
+### Found giving creatures brains in evolve (2026-12-24)
+
+- [ ] **Calling a field as a method hints at itself**: with a field `nerves: f32`, `genome.nerves()` is "`Genome` has no method `nerves`" with "did you mean `nerves`?". It should say that `nerves` is a field, to be read without `()`.
+- [ ] **A kernel that carries a big array by value takes NVIDIA's driver ages to compile**: copying a struct with a `[f32; 390]` a few times took the first dispatch from 3 s to over 50 s, with nothing said meanwhile. Worked round by keeping the array in a buffer of its own and working out each item where it goes. A warning when a pipeline takes more than a few seconds, naming the kernel, would have found it at once.
