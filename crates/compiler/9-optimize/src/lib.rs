@@ -20,19 +20,27 @@ pub use shake::shake;
 
 use som_mir::{FuncId, Mir};
 
-/// A copy of a base ([`Mir::after`]) that programs reach through `roots`, optimized for its C,
-/// and which of its functions are to be compiled noted in both: those the roots run. The base
-/// itself stays as it was lowered, which is what compile-time code runs and shaders are made of.
-pub fn optimized_base(mir: &mut Mir, roots: &[FuncId]) -> Mir {
-    mir.compiled = std::sync::Arc::new(shake::reached(mir, roots.to_vec()));
-    // The functions are most of it.
-    let funcs = std::mem::take(&mut mir.funcs);
+/// A copy of a base ([`Mir::after`]), optimized for its C. The base itself stays as it was lowered, which is what
+/// compile-time code runs and shaders are made of. [`compile_base`] finishes it, once those are.
+pub fn optimized_base(mir: &Mir) -> Mir {
     let mut optimized = mir.clone();
-    optimized.funcs = funcs.clone_at_once();
-    mir.funcs = funcs;
+    // The functions are most of it.
+    optimized.funcs = mir.funcs.clone_at_once();
     fold(&mut optimized);
     dce(&mut optimized);
     optimized
+}
+
+/// Notes in the base `mir`, and in `optimized`, made of it, which functions are to be compiled: those `roots`
+/// run. The functions that give a shader's source, which `mir` has since it was made, are its too.
+pub fn compile_base(mir: &mut Mir, optimized: &mut Mir, roots: &[FuncId]) {
+    let own = mir.funcs.unit();
+    for &instance in mir.wgsl.keys().filter(|id| id.unit() == own) {
+        optimized.funcs[instance].body = mir.funcs[instance].body.clone();
+    }
+    optimized.hot = mir.hot.clone();
+    mir.compiled = std::sync::Arc::new(shake::reached(mir, roots.to_vec()));
+    optimized.compiled = mir.compiled.clone();
 }
 
 /// Runs every pass over `mir`, in order.

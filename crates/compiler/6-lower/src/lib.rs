@@ -68,6 +68,8 @@ pub fn lower_checked_with(
     save: bool,
 ) -> Result<(Mir, Vec<CheckedInstance>, Option<Saved>), Vec<InstanceErrors>> {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    // A package's check.
+    lowerer.own_tests = save;
     lowerer.cache = cache::Cache::new(saved, ast.profiling, ast.check_proofs, save);
     lowerer.run();
     if !lowerer.instance_errors.is_empty() {
@@ -109,6 +111,7 @@ pub fn lower_apart(
     part: Part,
 ) -> Result<Apart, Vec<InstanceErrors>> {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.own_tests = true;
     lowerer.cache = cache::Cache::new(saved, ast.profiling, ast.check_proofs, false);
     let mut run = Vec::new();
     match part {
@@ -361,6 +364,9 @@ struct Lowerer<'a> {
     /// Only what the program asks of its packages is looked for: which types are theirs alone, and no
     /// function that is is lowered, as its base finds what it asks for.
     scouting: Option<HashMap<TypeId, bool>>,
+    /// Whether the test runner has the tests of the unit being lowered alone, not its packages' too: it isn't run, and
+    /// those are nothing to what's lowered.
+    own_tests: bool,
     /// Whether to assert what the prover showed (`--check-proofs`): not in what runs while
     /// compiling, which has its own errors for them.
     proofs: bool,
@@ -420,6 +426,7 @@ impl<'a> Lowerer<'a> {
             closure_functions: HashMap::new(),
             stand_ins: false,
             scouting: None,
+            own_tests: false,
             proofs: ast.check_proofs,
             broken: &[],
             met: Vec::new(),

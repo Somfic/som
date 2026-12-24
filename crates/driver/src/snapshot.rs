@@ -96,28 +96,49 @@ pub(crate) fn key(path: &Path, options: &Options, build: &BuildOptions) -> Strin
     format!("// som base v{FORMAT} {:016x}", h.finish())
 }
 
-/// Writes `base` to the file at `path`, whole or not at all.
-pub(crate) fn write(path: &Path, key: &str, files: &Files, base: &Base) -> std::io::Result<()> {
-    let Some(compiled) = &base.compiled else {
-        return Ok(());
-    };
-    let session = &base.session;
-    type Put<'a> = Box<dyn Fn() -> bincode::Result<Vec<u8>> + Sync + 'a>;
+type Put<'a> = Box<dyn Fn() -> bincode::Result<Vec<u8>> + Sync + 'a>;
+
+/// What of a snapshot is its packages' alone, written: it can be while their base is made.
+pub(crate) struct Begun {
+    writer: sources::Writer,
+    pieces: bincode::Result<Vec<(Kind, Vec<u8>)>>,
+}
+
+impl Begun {
+    fn put(&self, puts: &[(Kind, Put)]) -> bincode::Result<Vec<(Kind, Vec<u8>)>> {
+        self.writer.each(puts, |(kind, put)| put().map(|bytes| (*kind, bytes))).into_iter().collect()
+    }
+}
+
+/// Begins on the snapshot of a base of `session`.
+pub(crate) fn begin(session: &Session) -> Begun {
     let mut puts: Vec<(Kind, Put)> = Vec::new();
     for unit in 0..session.units().len() as UnitId {
         puts.push((Kind::Ast, Box::new(move || codec().serialize(&session.ast.part(unit)))));
         puts.push((Kind::Resolved, Box::new(move || codec().serialize(&session.resolved.part(unit)))));
         puts.push((Kind::Typeck, Box::new(move || {
             let mut typeck = session.typeck.part(unit);
-            // The session's, which is a piece of its own.
+            // The base's, which is a piece of its own.
             *typeck.table_mut() = TypeTable::default();
             codec().serialize(&typeck)
         })));
     }
-    puts.push((Kind::Types, Box::new(|| codec().serialize(session.typeck.table()))));
     for lowered in &session.lowered {
         puts.push((Kind::Lowered, Box::new(|| codec().serialize(&**lowered))));
     }
+    let mut begun = Begun { writer: sources::Writer::default(), pieces: Ok(Vec::new()) };
+    begun.pieces = begun.put(&puts);
+    begun
+}
+
+/// Writes `base` to the file at `path`, whole or not at all, with what was `begun` of its session.
+pub(crate) fn write(path: &Path, key: &str, files: &Files, mut begun: Begun, base: &Base) -> std::io::Result<()> {
+    let Some(compiled) = &base.compiled else {
+        return Ok(());
+    };
+    let session = &base.session;
+    let mut puts: Vec<(Kind, Put)> = Vec::new();
+    puts.push((Kind::Types, Box::new(|| codec().serialize(session.typeck.table()))));
     let last = base.mir.funcs.unit();
     for functions in base.mir.funcs.items_of(last).chunks(FUNCTIONS) {
         puts.push((Kind::Functions, Box::new(|| codec().serialize(functions))));
@@ -131,10 +152,10 @@ pub(crate) fn write(path: &Path, key: &str, files: &Files, base: &Base) -> std::
     puts.push((Kind::Shaders, Box::new(|| codec().serialize(&base.shaders))));
     puts.push((Kind::Code, Box::new(|| codec().serialize(&compiled.code))));
     puts.push((Kind::Symbols, Box::new(|| codec().serialize(&libraries::symbols_read()))));
-    let (made, table) = sources::writing_each(&puts, |(kind, put)| put().map(|bytes| (*kind, bytes)));
-    let made: bincode::Result<Vec<(Kind, Vec<u8>)>> = made.into_iter().collect();
-    let mut pieces = made.map_err(std::io::Error::other)?;
-    let table = codec().serialize(&table).map_err(std::io::Error::other)?;
+    let rest = begun.put(&puts).map_err(std::io::Error::other)?;
+    let mut pieces = std::mem::replace(&mut begun.pieces, Ok(Vec::new())).map_err(std::io::Error::other)?;
+    pieces.extend(rest);
+    let table = codec().serialize(&begun.writer.table()).map_err(std::io::Error::other)?;
     pieces.insert(0, (Kind::Sources, table));
     let head = Head {
         files: files.clone(),

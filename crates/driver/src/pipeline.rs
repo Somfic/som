@@ -365,11 +365,13 @@ impl Passes<'_> {
     /// Each request then gives its shader's source when it runs too, so code generic over a
     /// shader, like `Shader::fragment`, can call it.
     pub fn shaders(&mut self, mir: &mut Mir) -> Result<Vec<crate::Shader>, Stopped> {
-        let mut entries: Vec<_> = (mir.stages.iter())
-            .filter(|(f, _)| mir.gpu.contains(f))
-            .map(|(&f, &stage)| (f, stage))
-            .collect();
-        entries.sort_by_key(|(f, _)| mir.funcs[*f].span.start_offset);
+        let made = ShadersMade::of(mir);
+        self.shaders_made(mir, made)
+    }
+
+    /// [`Passes::shaders`], of those `made` of `mir`.
+    pub fn shaders_made(&mut self, mir: &mut Mir, made: ShadersMade) -> Result<Vec<crate::Shader>, Stopped> {
+        let ShadersMade { entries, made } = made;
         let mut shaders = Vec::new();
         let mut sources = std::collections::HashMap::new();
         let mut named = std::collections::HashMap::new();
@@ -378,8 +380,6 @@ impl Passes<'_> {
             named.insert(shader.name.clone(), 1usize);
         }
         let mut errors = Vec::new();
-        // Each shader is made from the program alone, so they're made at once.
-        let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
         let taken = self.shaded.iter().map(|(_, shader)| shader.hot.clone()).collect();
         let hot = hot_names(mir, entries.iter().map(|&(entry, _)| entry), taken);
         for ((entry, stage), made) in entries.into_iter().zip(made) {
@@ -417,6 +417,24 @@ impl Passes<'_> {
             }
         }
         Ok(shaders)
+    }
+}
+
+/// Each shader a program asks for, made: from the program alone, so they're made at once.
+pub(crate) struct ShadersMade {
+    entries: Vec<(som_mir::FuncId, som_lang::Stage)>,
+    made: Vec<Result<String, Vec<som_shader::ShaderError>>>,
+}
+
+impl ShadersMade {
+    pub(crate) fn of(mir: &Mir) -> ShadersMade {
+        let mut entries: Vec<_> = (mir.stages.iter())
+            .filter(|(f, _)| mir.gpu.contains(f))
+            .map(|(&f, &stage)| (f, stage))
+            .collect();
+        entries.sort_by_key(|(f, _)| mir.funcs[*f].span.start_offset);
+        let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
+        ShadersMade { entries, made }
     }
 }
 

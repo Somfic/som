@@ -319,11 +319,22 @@ pub mod sources {
         (result, written(&table))
     }
 
-    /// [`writing`] of each of `items`, at once, with one table for them all.
-    pub fn writing_each<T: Sync, R: Send>(items: &[T], write: impl Fn(&T) -> R + Sync) -> (Vec<R>, Vec<Written>) {
-        let table = Arc::default();
-        let results = crate::parallel::map(items, |item| writing_in(&table, || write(item)));
-        (results, written(&table))
+    /// [`writing`] of many things with one table for them all.
+    #[derive(Default)]
+    pub struct Writer {
+        table: Arc<Mutex<Table>>,
+    }
+
+    impl Writer {
+        /// Writes each of `items`, at once.
+        pub fn each<T: Sync, R: Send>(&self, items: &[T], write: impl Fn(&T) -> R + Sync) -> Vec<R> {
+            crate::parallel::map(items, |item| writing_in(&self.table, || write(item)))
+        }
+
+        /// The table, once everything is written.
+        pub fn table(&self) -> Vec<Written> {
+            written(&self.table)
+        }
     }
 
     fn writing_in<T>(table: &Arc<Mutex<Table>>, write: impl FnOnce() -> T) -> T {

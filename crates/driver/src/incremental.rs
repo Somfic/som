@@ -15,6 +15,7 @@ use crate::pipeline::{self, How, OnError, Passes, Stopped};
 use crate::session::{Chain, Opened, collect_files, made_files};
 use crate::timings::time_in;
 use crate::{BuildOptions, Checked, Error, Failed, Options, Session, Shader, load, snapshot, toolchain, units};
+use som_base::parallel::{beside, joined};
 use som_lower::{Kept, Part, Roots};
 use som_mir::{FuncId, Mir};
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 /// How many C files the base is cut into, and the program's own functions.
-const BASE_UNITS: usize = 64;
+const BASE_UNITS: usize = 256;
 const UNITS: usize = 64;
 
 /// A program that's built again as it's edited.
@@ -153,14 +154,19 @@ impl Incremental {
             return Ok((checked, exe));
         };
         *base = None;
-        if let Some(roots) = asked(&self.path, &self.options, session)
-            && let Some(made) = Base::of(&roots, &self.path, &self.options, session, Some((output, options)))?
-        {
+        let (begun, made) = std::thread::scope(|scope| {
+            let session = &*session;
+            let begun = beside(scope, || time_in(Some("packages"), "save", || snapshot::begin(session)));
+            let made = asked(&self.path, &self.options, session)
+                .map(|roots| Base::of(&roots, &self.path, &self.options, session, Some((output, options))));
+            (joined(begun), made)
+        });
+        if let Some(made) = made.transpose()?.flatten() {
             // Kept while the program is built after it, and if that has errors too: it's the packages' alone.
             let built = std::thread::scope(|scope| {
                 // In a folder that can't be written to it's made again next time.
-                som_base::parallel::beside(scope, || {
-                    let _ = time_in(Some("base"), "save", || snapshot::write(&saved, &key, files, &made));
+                beside(scope, || {
+                    let _ = time_in(Some("base"), "save", || snapshot::write(&saved, &key, files, begun, &made));
                 });
                 made.build(&self.path, &self.options, output, options)
             });
@@ -317,14 +323,21 @@ impl Base {
         if !borrows.is_empty() || !time_in(named, "comptime", || som_comptime::run(&mut mir)).is_empty() {
             return Ok(None);
         }
-        let Ok(shaders) = time_in(named, "shaders", || passes.shaders(&mut mir)) else {
+        // The C is of the functions as they're optimized, and the shaders of them as they were lowered.
+        let (made, optimized) = std::thread::scope(|scope| {
+            let mir = &mir;
+            let optimized = build.map(|_| beside(scope, || time_in(named, "optimize", || som_optimize::optimized_base(mir))));
+            let made = time_in(named, "shaders", || pipeline::ShadersMade::of(mir));
+            (made, optimized.map(joined))
+        });
+        let Ok(shaders) = passes.shaders_made(&mut mir, made) else {
             return Ok(None);
         };
         let shaders = std::mem::take(&mut passes.entries).into_iter().zip(shaders).collect();
-        let compiled = match build {
+        let compiled = match build.zip(optimized) {
             None => None,
-            Some((output, build)) => {
-                let optimized = time_in(named, "optimize", || som_optimize::optimized_base(&mut mir, &apart.run));
+            Some(((output, build), mut optimized)) => {
+                som_optimize::compile_base(&mut mir, &mut optimized, &apart.run);
                 let (made, code) = time_in(named, "emit", || som_codegen::emit_base(&optimized, BASE_UNITS));
                 let objects = units::objects(&made, &options.toolchain, output, build)?;
                 Some(Compiled { code, objects })

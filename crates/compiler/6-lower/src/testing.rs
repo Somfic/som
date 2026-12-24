@@ -43,7 +43,9 @@ impl Lowerer<'_> {
             .map(|(name, ty)| (name.to_string(), *ty))
             .collect();
 
-        let tests: Vec<(FuncId, String, Span)> = (self.names.program_tests(self.ast).into_iter())
+        let mut tests = self.names.program_tests(self.ast);
+        tests.retain(|&test| !self.own_tests || !self.is_precompiled(test));
+        let tests: Vec<(FuncId, String, Span)> = (tests.into_iter())
             .map(|test| {
                 let name = self.names.test_name(self.ast, test);
                 let at = self.ast.funcs[test].name.span.clone();
