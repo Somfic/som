@@ -21,7 +21,7 @@ mod printf;
 mod suggest;
 
 pub use error::{ComptimeError, Working};
-pub use foreign::opened;
+pub use foreign::{opened, opened_since, times_opened};
 pub use limits::STEP_LIMIT;
 pub use memory::struct_layouts;
 pub use natives::hide_printing;

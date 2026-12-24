@@ -2,8 +2,8 @@
 //! the program reaches of its packages, the *base*, and then the program's own functions after
 //! it ([`Mir::after`]).
 //!
-//! What goes in the base is found by lowering the program whole once: every function that was
-//! asked for in terms of its packages alone, as the program would ask for it ([`Roots`]). By the
+//! What goes in the base is found by lowering the program's own functions first: every function they
+//! ask for in terms of its packages alone, which isn't lowered then ([`Roots`]). By the
 //! orphan rule these lower the same whatever the program is (see `cache`), so the base is
 //! lowered from them with an empty program, checked as any other, and kept for as long as the
 //! packages stay as they are. A program that then reaches more of its packages lowers that
@@ -93,9 +93,9 @@ impl Roots {
         roots
     }
 
-    /// Notes which the program runs: those `mir` still has, once what nothing calls is gone.
-    pub fn note_run(&mut self, mir: &Mir) {
-        self.run = self.funcs.iter().map(|&id| mir.funcs.get(id).is_some()).collect();
+    /// Notes which the program runs, those `runs` says of its functions.
+    pub fn note_run(&mut self, runs: impl Fn(FuncId) -> bool) {
+        self.run = self.funcs.iter().map(|&id| runs(id)).collect();
     }
 }
 
@@ -149,6 +149,15 @@ impl<'a> Lowerer<'a> {
         self.closure_instances = kept.closure_instances;
         self.closure_functions = kept.closure_functions;
         self.tracked = kept.tracked;
+    }
+
+    /// Whether `id` is only looked for, not lowered: a function of the packages alone.
+    pub(crate) fn is_scouted(&mut self, id: FuncId) -> bool {
+        let (Some(known), Some(origin)) = (&mut self.scouting, self.cache.origins.get(&id)) else {
+            return false;
+        };
+        let (program, types) = (self.ast.unit, &self.mir.types);
+        origin.is_before(program, &mut |ty| is_before(types, ty, program, known))
     }
 
     /// Lowers what `roots` ask for, and all it reaches: the functions the program runs of them.

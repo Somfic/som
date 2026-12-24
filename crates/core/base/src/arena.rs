@@ -102,6 +102,11 @@ pub mod renumbering {
         reading_with(Some(Arc::new(renumbering)), read)
     }
 
+    /// `reading`, on each of the threads that read parts of what was written together.
+    pub fn reading_shared<R>(renumbering: &Arc<Renumbering>, read: impl FnOnce() -> R) -> R {
+        reading_with(Some(renumbering.clone()), read)
+    }
+
     /// How ids are read now.
     pub(crate) fn now() -> Option<Arc<Renumbering>> {
         NOW.with(|now| now.borrow().clone())
@@ -437,6 +442,19 @@ impl<T: Clone> Clone for Arena<T> {
     }
 }
 
+impl<T: Clone + Send + Sync> Arena<T> {
+    /// A clone, made on several threads: of one with much in its last unit.
+    pub fn clone_at_once(&self) -> Self {
+        const SOME: usize = 256;
+        let mut units = self.units.clone();
+        if let Some(last) = units.last_mut() {
+            let some: Vec<&[Option<T>]> = last.chunks(SOME).collect();
+            *last = Arc::new(crate::parallel::map(&some, |some| some.to_vec()).into_iter().flatten().collect());
+        }
+        Self { units, live: self.live }
+    }
+}
+
 /// A value for each id of an arena's, kept unit by unit as the arena is: what a pass works
 /// out about a unit's items, `None` until it has.
 #[derive(serde::Serialize)]
@@ -454,14 +472,11 @@ impl<K, V> Default for PerId<K, V> {
     }
 }
 
-impl<K, V: Clone> Clone for PerId<K, V> {
+/// Every unit's values are shared with the clone, and copied when either changes them.
+impl<K, V> Clone for PerId<K, V> {
     fn clone(&self) -> Self {
-        let mut units = self.units.clone();
-        if let Some(last) = units.last_mut() {
-            *last = Arc::new(last.as_ref().clone());
-        }
         Self {
-            units,
+            units: self.units.clone(),
             _marker: PhantomData,
         }
     }
@@ -495,6 +510,18 @@ impl<K, V: Clone + Default> PerId<K, V> {
             own.resize(id.index() + 1, V::default());
         }
         &mut own[id.index()]
+    }
+
+    /// Leaves no room for the units with no value but the default.
+    pub fn drop_unset(&mut self)
+    where
+        V: PartialEq,
+    {
+        for unit in &mut self.units {
+            if unit.iter().all(|value| *value == V::default()) {
+                *unit = Arc::default();
+            }
+        }
     }
 
     /// Unit `unit`'s values, by index.

@@ -1,5 +1,5 @@
 //! How long each pass takes: told, as each starts and finishes, to whoever [`listen`]s (`som
-//! build` shows them as they go); and with `SOM_TIMINGS=1`, written to stderr as each finishes.
+//! build` shows them as they go); and with `SOM_TIMINGS=1`, written to stderr as each finishes, with when it started.
 
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -39,6 +39,12 @@ fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("SOM_TIMINGS").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
+/// When the first pass started: what the others are said to have started after.
+fn first() -> Instant {
+    static FIRST: OnceLock<Instant> = OnceLock::new();
+    *FIRST.get_or_init(Instant::now)
+}
+
 /// Runs pass `step`, saying how long it took.
 pub(crate) fn time<T>(step: &str, pass: impl FnOnce() -> T) -> T {
     time_in(None, step, pass)
@@ -50,6 +56,7 @@ pub(crate) fn time_in<T>(group: Option<&str>, step: &str, pass: impl FnOnce() ->
     // How far along it is, as it says: not as the pass before it said.
     som_base::progress::clear();
     tell(Event::Started(named));
+    first();
     let start = Instant::now();
     let result = pass();
     let took = start.elapsed();
@@ -60,7 +67,8 @@ pub(crate) fn time_in<T>(group: Option<&str>, step: &str, pass: impl FnOnce() ->
             Some(group) => format!("{step} {group}"),
             None => step.to_string(),
         };
-        eprintln!("{name:>12} {:>8.1} ms", took.as_secs_f64() * 1000.0);
+        let began = start.saturating_duration_since(first()).as_secs_f64() * 1000.0;
+        eprintln!("{name:>12} {:>8.1} ms  from {began:>8.1} ms", took.as_secs_f64() * 1000.0);
     }
     result
 }

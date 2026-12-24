@@ -21,11 +21,7 @@
 use som_mir::*;
 
 pub fn dce(mir: &mut Mir) {
-    for func in &mut mir.funcs {
-        if let Some(body) = &mut func.body {
-            dce_body(body);
-        }
-    }
+    som_base::parallel::each_mut((&mut mir.funcs).into_iter().filter_map(|func| func.body.as_mut()), dce_body);
 }
 
 fn dce_body(body: &mut Body) {

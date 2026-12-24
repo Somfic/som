@@ -20,6 +20,7 @@ pub mod findings;
 mod index;
 mod invariants;
 pub mod knowledge;
+mod outcome;
 mod overflow;
 mod values;
 mod walk;
@@ -34,7 +35,7 @@ pub use error::ProveError;
 use facts::{Facts, Term, Value};
 use som_base::Span;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
@@ -86,36 +87,28 @@ pub fn prove_all_knowing(
             prover.check_wheres(id);
         }
     }
-    for (id, func) in ast.funcs.iter().filter(|&(id, _)| precompiled_too || own(id)) {
-        let errors_before = prover.errors.len();
-        // A member only some instances have is proven for each: what's in it depends on them.
-        if typed.is_per_instance(id) && !func.when.is_empty() {
-            continue;
-        }
-        if let Some(body) = func.body {
-            prover.facts = Facts::default();
-            prover.place_ints.clear();
-            prover.impl_block = names.impl_of(id);
-            prover.proving = Some(id);
-            prover.quiet = typed.is_per_instance(id)
-                || (names.impl_of(id)).is_some_and(|i| typed.impls[i].attribute.is_some());
-            prover.assume_requires(id);
-            prover.expr(body);
-            // A body that's a value, not a block: `fn add(&mut self, v: T) = self.push(v);`.
-            if !matches!(ast.exprs[body], Expr::Block { .. }) {
-                prover.check_ensures(id, Some(body), &ast.funcs[id].name.span);
-                prover.check_invariants_at_end(id, &ast.funcs[id].name.span);
-            }
-        }
+    // A member only some instances have is proven for each: what's in it depends on them.
+    let bodies: Vec<(Id<Func>, Id<Expr>)> = (ast.funcs.iter())
+        .filter(|&(id, func)| {
+            (precompiled_too || own(id)) && !(typed.is_per_instance(id) && !func.when.is_empty())
+        })
+        .filter_map(|(id, func)| Some((id, func.body?)))
+        .collect();
+    let outcomes = each(&bodies, |&(_, body)| ast.exprs.span(body).length, |&(id, body)| {
+        let mut prover = Prover::new(ast, names, typed, HashMap::new());
+        prover.knowing = knowing;
+        prover.prove_body(id, body);
         if !own(id) {
-            prover.errors.truncate(errors_before);
+            prover.out.errors.clear();
         }
+        prover.out
+    });
+    for outcome in outcomes {
+        prover.out.absorb(outcome);
     }
     // Their `@require`s and `@contract`s, from their types and each other alone.
     for (id, _) in ast.funcs.iter().filter(|&(id, _)| own(id)) {
-        let stand_ins = typed.is_per_instance(id)
-            || (names.impl_of(id)).is_some_and(|i| typed.impls[i].attribute.is_some());
-        if !stand_ins {
+        if !prover.is_for_stand_ins(id) {
             prover.judge_func_attributes(id);
         }
     }
@@ -136,22 +129,37 @@ pub fn prove_all_knowing(
             prover.expr(constant.value);
         }
     }
-    let mut needless: Vec<Span> = (prover.needless_casts.iter())
+    let mut needless: Vec<Span> = (prover.out.needless_casts.iter())
         .filter(|&(_, &needless)| needless)
         .filter_map(|(&cast, _)| as_part(ast.exprs.span(cast)))
         .collect();
     needless.sort_by_key(|span| (span.source.identifier().to_string(), span.start_offset));
-    let fits = (prover.fits.iter()).filter(|&(_, &fits)| fits).map(|(&expr, _)| expr).collect();
+    let fits = (prover.out.fits.iter()).filter(|&(_, &fits)| fits).map(|(&expr, _)| expr).collect();
     Proven {
         settled: prover.settled(),
         found: prover.findings(),
-        known: std::mem::take(&mut prover.known),
-        unproven: std::mem::take(&mut prover.unproven),
-        drafts: prover.drafts.len(),
-        errors: prover.errors,
+        known: std::mem::take(&mut prover.out.known),
+        unproven: std::mem::take(&mut prover.out.unproven),
+        drafts: prover.out.drafts.len(),
+        errors: prover.out.errors,
         needless_casts: needless,
         fits,
     }
+}
+
+/// `work` of each of `items`, in their order: on every core where there are enough of them to be worth it, the
+/// ones with the most `size` first, so no long one is left for last.
+fn each<T: Sync, R: Send>(items: &[T], size: impl Fn(&T) -> usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    const ENOUGH: usize = 16;
+    if items.len() < ENOUGH {
+        return items.iter().map(work).collect();
+    }
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(size(&items[i])));
+    let done = som_base::parallel::map(&order, |&i| work(&items[i]));
+    let mut results: Vec<(usize, R)> = order.into_iter().zip(done).collect();
+    results.sort_by_key(|&(i, _)| i);
+    results.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The ` as T` of conversion `cast`.
@@ -182,7 +190,7 @@ pub fn prove_instance(
         prover.assume_requires(func);
         prover.expr(body);
     }
-    (prover.errors.into_iter())
+    (prover.out.errors.into_iter())
         .filter(|error| {
             regions
                 .iter()
@@ -293,17 +301,9 @@ struct Prover<'a> {
     names: &'a Names,
     typed: &'a Typed,
     facts: Facts<Place>,
-    errors: Vec<ProveError>,
-    /// What isn't proven in a `@draft`: checked as the program runs.
-    unproven: Unproven,
-    /// The `@draft`s with something in `unproven`.
-    drafts: HashSet<Id<Func>>,
+    out: outcome::Outcome,
     /// One instance is being proven, after it's lowered: too late for a check.
     instance: bool,
-    /// Each `as` conversion gone through → whether it converted nothing, every time it was.
-    needless_casts: HashMap<Id<Expr>, bool>,
-    /// Each plain `+`, `-` and `*` gone through → whether it fit its type, every time it was.
-    fits: HashMap<Id<Expr>, bool>,
     /// The integer type of each place read: what a place bounds `i + 1` below says whether
     /// its type holds it.
     place_ints: Vec<(Place, som_lang::IntTy)>,
@@ -331,8 +331,6 @@ struct Prover<'a> {
     /// Closures written at a call for a parameter with a `@contract kernel(i) => …`: what
     /// holds of their parameters in their bodies.
     closure_facts: HashMap<Id<Expr>, Vec<facts::Cond<Place>>>,
-    /// Each condition judged → what it was every time it was, and where it is.
-    conditions: HashMap<Id<Expr>, (Option<conditions::Seen>, conditions::At)>,
     /// How many comparisons, `&&`s and `||`s, or `assert`s, are being gone through, one
     /// inside another: only the outermost is judged, its sides with it, and nothing in an
     /// `assert`.
@@ -343,40 +341,8 @@ struct Prover<'a> {
     quiet: bool,
     /// Whether to note what's known of each variable where it's used (`note_known`).
     knowing: bool,
-    known: HashMap<Id<Expr>, knowledge::Knowledge>,
     /// Going through a loop's body only to try what holds each time round it: nothing's found.
     trying: usize,
-    /// Each plain `+`, `-` and `*` gone through → whether it went past an end of its type, every
-    /// time it was; and what it would have been, where that's known.
-    stops: HashMap<Id<Expr>, bool>,
-    stop_ranges: HashMap<Id<Expr>, Option<(i128, i128)>>,
-    /// Each shift gone through → whether it moved every bit out, every time it was.
-    shifted_out: HashMap<Id<Expr>, bool>,
-    lossy_casts: HashMap<Id<Expr>, bool>,
-    cast_ranges: HashMap<Id<Expr>, (i128, i128)>,
-    /// Each `for` over a range → whether the range was empty, every time it was gone through.
-    empty_ranges: HashMap<Id<Stmt>, bool>,
-    /// Each `x else y` whose `else` never runs → the function that never fails, of a `T!`.
-    needless_elses: HashMap<Id<Expr>, Option<Id<Func>>>,
-    /// Each `xs.get(i) else …` → whether `i` was inside `xs`, every time it was gone through.
-    gets: HashMap<Id<Expr>, bool>,
-    /// Each `x.max(n)`, `x.min(n)` and `x.clamp(a, b)` of integers → whether it changed nothing,
-    /// every time it was gone through.
-    bounds_kept: HashMap<Id<Expr>, bool>,
-    /// Each `xs.clamped(i)` → whether `i` was inside `xs`, every time it was gone through.
-    clamps_kept: HashMap<Id<Expr>, bool>,
-    /// Each arm of a `match`, by its place in it → whether what's known of the scrutinee ruled
-    /// it out, every time it was gone through.
-    arms_never: HashMap<(Id<Expr>, usize), bool>,
-    /// Each loop nothing in leaves, from what's known where it's entered.
-    endless: HashMap<Id<Stmt>, bool>,
-    /// Each `f()?` of an `f` that never fails → that function.
-    needless_tries: HashMap<Id<Expr>, Id<Func>>,
-    /// Each `+%`, `-|` and the like → whether the plain operator would have fit, every time it
-    /// was gone through.
-    wraps_kept: HashMap<Id<Expr>, bool>,
-    /// What's found of `@require`s and `@contract`s.
-    found: Vec<findings::Found>,
 }
 
 /// What's known where a loop's time round ends early, `continue`, and where it's left, `break`.
@@ -408,12 +374,8 @@ impl<'a> Prover<'a> {
             names,
             typed,
             facts: Facts::default(),
-            errors: Vec::new(),
-            unproven: Unproven::default(),
-            drafts: HashSet::new(),
+            out: outcome::Outcome::default(),
             instance: false,
-            needless_casts: HashMap::new(),
-            fits: HashMap::new(),
             place_ints: Vec::new(),
             within: Vec::new(),
             bound,
@@ -424,33 +386,37 @@ impl<'a> Prover<'a> {
             loops: Vec::new(),
             writes: RefCell::default(),
             closure_facts: HashMap::new(),
-            conditions: HashMap::new(),
             judging: 0,
             quiet: false,
             knowing: false,
-            known: HashMap::new(),
             each_time: false,
             trying: 0,
-            stops: HashMap::new(),
-            stop_ranges: HashMap::new(),
-            shifted_out: HashMap::new(),
-            lossy_casts: HashMap::new(),
-            cast_ranges: HashMap::new(),
-            empty_ranges: HashMap::new(),
-            needless_elses: HashMap::new(),
-            gets: HashMap::new(),
-            bounds_kept: HashMap::new(),
-            clamps_kept: HashMap::new(),
-            arms_never: HashMap::new(),
-            endless: HashMap::new(),
-            needless_tries: HashMap::new(),
-            wraps_kept: HashMap::new(),
-            found: Vec::new(),
         }
     }
 }
 
 impl Prover<'_> {
+    /// Goes through function `id`'s `body`, with what its `@require`s say.
+    fn prove_body(&mut self, id: Id<Func>, body: Id<Expr>) {
+        self.impl_block = self.names.impl_of(id);
+        self.proving = Some(id);
+        self.quiet = self.is_for_stand_ins(id);
+        self.assume_requires(id);
+        self.expr(body);
+        // A body that's a value, not a block: `fn add(&mut self, v: T) = self.push(v);`.
+        if !matches!(self.ast.exprs[body], Expr::Block { .. }) {
+            self.check_ensures(id, Some(body), &self.ast.funcs[id].name.span);
+            self.check_invariants_at_end(id, &self.ast.funcs[id].name.span);
+        }
+    }
+
+    /// Whether function `id` is proven with stand-ins for the types it's for, which say nothing of what it does for
+    /// a real one.
+    fn is_for_stand_ins(&self, id: Id<Func>) -> bool {
+        self.typed.is_per_instance(id)
+            || (self.names.impl_of(id)).is_some_and(|i| self.typed.impls[i].attribute.is_some())
+    }
+
     /// Whether what isn't proven here is checked as the program runs: in a `@draft`. It takes the
     /// standard library to say what failed.
     fn drafting(&self) -> bool {
@@ -466,8 +432,8 @@ impl Prover<'_> {
         if self.trying > 0 || self.each_time {
             return;
         }
-        add(&mut self.unproven);
-        self.drafts.extend(self.proving);
+        add(&mut self.out.unproven);
+        self.out.drafts.extend(self.proving);
     }
 
     fn callee(&self, call: Id<Expr>) -> Option<Id<Func>> {

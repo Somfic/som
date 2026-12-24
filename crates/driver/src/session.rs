@@ -11,19 +11,19 @@
 //! a circle: a unit is checked after the units it uses.
 
 use som_ast::{Ast, UnitId};
+use som_base::parallel::{beside, joined};
 use som_base::renumbering::{self, Renumbering};
 use som_base::sources;
 use som_base::units::Units;
-use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
 /// Changed whenever what's written changes in a way the compiler's own stamp wouldn't show.
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 
 /// The standard library, and packages after it, loaded and checked for a system: a session
 /// of units, for programs checked after them ([`crate::check_on`]) without checking them
@@ -63,13 +63,35 @@ struct SavedRef<'a> {
     typeck: &'a som_typeck::Base,
 }
 
-/// A unit's part of a session, as it's written: after the session's units' names, which it
-/// numbers units by, and the session's types, which its types are ids of.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// A unit's part of a session, which is written after its [`Front`].
 struct Part {
     ast: Ast,
     resolved: som_resolve::Resolved,
     typeck: som_typeck::Base,
+}
+
+/// What's before a unit's part: the session's types, which its types are ids of, then its syntax
+/// tree, names and types, and what its check lowered. Each is read apart.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Front {
+    opened: Vec<Opened>,
+    sources: Vec<sources::Written>,
+    /// The session's units' names, which it numbers units by: its own the last.
+    units: Vec<String>,
+    /// How many bytes each of them has.
+    sizes: [u64; 5],
+}
+
+/// What `piece` of a part is, its spans of `sources` and its ids as `renumbering` says.
+fn read_piece<T: serde::de::DeserializeOwned>(
+    piece: &[u8],
+    sources: &sources::Sources,
+    renumbering: &Arc<Renumbering>,
+) -> Option<T> {
+    use bincode::Options as _;
+    sources::reading_from(sources, || {
+        renumbering::reading_shared(renumbering, || bincode::DefaultOptions::new().deserialize(piece)).ok()
+    })
 }
 
 /// A library, by its name and folder: `wgpu`, `../wgpu`.
@@ -152,7 +174,7 @@ impl Session {
         options: &Options,
     ) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
-        let before: HashSet<PathBuf> = som_comptime::opened().into_iter().collect();
+        let before = som_comptime::times_opened();
         let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
             crate::loops::written_out(Some(self), toolchain, |elements| {
                 load::load_unit_on(&self.ast, name, folder, root, toolchain, elements)
@@ -195,7 +217,8 @@ impl Session {
         let mut all = self.lowered.clone();
         all.push(Arc::new(lowered));
         let mut opened = self.opened.clone();
-        opened.extend((som_comptime::opened().into_iter()).filter(|p| !before.contains(p)).map(Opened::now));
+        // By anything checked at once with it too, which can only have it checked again needlessly.
+        opened.extend(som_comptime::opened_since(before).into_iter().map(Opened::now));
         Ok(Session {
             ast,
             resolved,
@@ -220,17 +243,23 @@ impl Session {
         };
         let empty = som_lower::Saved::default();
         let lowered = self.lowered.last().map_or(&empty, |l| &**l);
-        let (body, table) = sources::writing(|| {
-            let mut body = codec.serialize(&self.units)?;
-            body.extend(codec.serialize(self.typeck.table())?);
-            body.extend(codec.serialize(&part)?);
-            body.extend(codec.serialize(lowered)?);
-            Ok::<_, bincode::Error>(body)
+        let (pieces, table) = sources::writing(|| {
+            Ok::<_, bincode::Error>([
+                codec.serialize(self.typeck.table())?,
+                codec.serialize(&part.ast)?,
+                codec.serialize(&part.resolved)?,
+                codec.serialize(&part.typeck)?,
+                codec.serialize(lowered)?,
+            ])
         });
+        let pieces = pieces.expect("a unit's part is written");
+        let sizes = pieces.each_ref().map(|piece| piece.len() as u64);
         let mut bytes = codec
-            .serialize(&(&self.opened, &table))
-            .expect("a table of sources is written");
-        bytes.extend(body.expect("a unit's part is written"));
+            .serialize(&Front { opened: self.opened.clone(), sources: table, units: self.units.clone(), sizes })
+            .expect("what's before a unit's part is written");
+        for piece in pieces {
+            bytes.extend(piece);
+        }
         bytes
     }
 
@@ -240,56 +269,50 @@ impl Session {
         use bincode::Options as _;
         let codec = bincode::DefaultOptions::new();
         let mut rest = bytes;
-        let (opened, table): (Vec<Opened>, Vec<sources::Written>) =
-            codec.deserialize_from(&mut rest).ok()?;
-        for file in opened {
+        let front: Front = codec.deserialize_from(&mut rest).ok()?;
+        for file in front.opened {
             if !self.opened.contains(&file) {
                 self.opened.push(file);
             }
         }
-        sources::reading(table, || {
-            let names: Vec<String> = codec.deserialize_from(&mut rest).ok()?;
-            let (own, uses) = names.split_last()?;
-            // Each unit it names as this session numbers it, and its own after them.
-            let unit = self.units.len() as UnitId;
-            let mut renumbered = Renumbering::default();
-            for (number, name) in uses.iter().enumerate() {
-                let here = self.units.iter().position(|u| u == name)?;
-                renumbered.units.insert(number as UnitId, here as UnitId);
-            }
-            renumbered.units.insert(uses.len() as UnitId, unit);
-            let units = renumbered.units.clone();
-            let types: som_typeck::TypeTable = renumbering::reading(
-                Renumbering {
-                    units: units.clone(),
-                    ..Renumbering::default()
-                },
-                || codec.deserialize_from(&mut rest),
-            )
-            .ok()?;
-            let same = self.std_types;
-            renumbered.ids_of(self.typeck.table_mut().take_in(&types, same));
-            let part: Part =
-                renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
+        let [types, ast, resolved, typeck, lowered] = front.sizes.map(|size| {
+            let (piece, after) = rest.split_at_checked(size as usize)?;
+            rest = after;
+            Some(piece)
+        });
+        let sources = sources::made(front.sources);
+        let (own, uses) = front.units.split_last()?;
+        // Each unit it names as this session numbers it, and its own after them.
+        let unit = self.units.len() as UnitId;
+        let mut units = Renumbering::default();
+        for (number, name) in uses.iter().enumerate() {
+            let here = self.units.iter().position(|u| u == name)?;
+            units.units.insert(number as UnitId, here as UnitId);
+        }
+        units.units.insert(uses.len() as UnitId, unit);
+        let mut all = Renumbering { units: units.units.clone(), ..Renumbering::default() };
+        let units = Arc::new(units);
+        let types: som_typeck::TypeTable = read_piece(types?, &sources, &units)?;
+        all.ids_of(self.typeck.table_mut().take_in(&types, self.std_types));
+        let all = Arc::new(all);
+        let (ast, resolved, typeck, lowered) = std::thread::scope(|scope| {
+            let ast = beside(scope, || read_piece::<Ast>(ast?, &sources, &all));
+            let resolved = beside(scope, || read_piece::<som_resolve::Resolved>(resolved?, &sources, &all));
             // Its types are its own table's, not the session's: only its units are renumbered.
-            let lowered: som_lower::Saved = renumbering::reading(
-                Renumbering {
-                    units,
-                    ..Renumbering::default()
-                },
-                || codec.deserialize_from(&mut rest),
-            )
-            .ok()?;
-            self.lowered.push(Arc::new(lowered));
-            self.ast.absorb(part.ast);
-            self.resolved.absorb(part.resolved);
-            self.typeck.absorb(part.typeck);
-            self.ast.unit = unit;
-            self.resolved.continue_at(unit + 1);
-            self.typeck.continue_at(unit + 1);
-            self.units.push(own.clone());
-            Some(())
-        })
+            let lowered = beside(scope, || read_piece::<som_lower::Saved>(lowered?, &sources, &units));
+            let typeck = typeck.and_then(|piece| read_piece::<som_typeck::Base>(piece, &sources, &all));
+            (joined(ast), joined(resolved), typeck, joined(lowered))
+        });
+        let (ast, resolved, typeck, lowered) = (ast?, resolved?, typeck?, lowered?);
+        self.lowered.push(Arc::new(lowered));
+        self.ast.absorb(ast);
+        self.resolved.absorb(resolved);
+        self.typeck.absorb(typeck);
+        self.ast.unit = unit;
+        self.resolved.continue_at(unit + 1);
+        self.typeck.continue_at(unit + 1);
+        self.units.push(own.clone());
+        Some(())
     }
 
     /// What the program at `path` is checked after, kept in memory for whatever else this
@@ -483,38 +506,108 @@ impl Chain {
             }
         };
         let mut session = timings::time_in(Some("std"), "clone", || std.clone());
-        // Each library's part, as it's taken in.
-        let mut parts: HashMap<String, Vec<u8>> = HashMap::new();
         // Those before one being edited, which is checked with the program, as it is.
-        for library in self.kept(options) {
-            let (name, _) = &library.unit;
-            let saved = timings::time_in(Some(name), "read", || {
-                (!options.no_cache)
-                    .then(|| read_part(&library.path, &library.stamp))
-                    .flatten()
-            });
-            let part = match saved {
-                Some(part) => part,
-                None => {
-                    // Checked after only what it uses.
-                    let mut own = std.clone();
-                    for used in &library.uses {
-                        own.take_in(parts.get(used)?)?;
-                    }
-                    let Ok(checked) = own.then(&library.unit, &self.root, options) else {
-                        break;
+        let libraries = self.kept(options);
+        let saved = som_base::parallel::map(libraries, |library| {
+            (!options.no_cache).then(|| read_part(&library.path, &library.stamp)).flatten()
+        });
+        let parts = Parts::of(saved);
+        let (std, root, parts) = (&std, &self.root, &parts);
+        std::thread::scope(|scope| {
+            // Each that isn't as it's saved is checked beside the others, once those it uses are.
+            for (i, library) in libraries.iter().enumerate().filter(|&(i, _)| parts.get(i).is_none()) {
+                beside(scope, move || {
+                    parts.wait_for_turn(i);
+                    let check = || {
+                        // Checked after only what it uses.
+                        let mut own = std.clone();
+                        for used in &library.uses {
+                            let at = libraries.iter().position(|l| l.unit.0 == *used).ok_or(NoPart::Unreadable)?;
+                            own.take_in(&parts.wait(at)?).ok_or(NoPart::Unreadable)?;
+                        }
+                        let checked = own.then(&library.unit, root, options).map_err(|_| NoPart::Errors)?;
+                        Ok(Arc::new(checked.part()))
                     };
-                    let part = checked.part();
-                    let _ = timings::time_in(Some(name), "save", || {
-                        write_part(&library.path, &library.stamp, &part)
-                    });
-                    part
+                    let part = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+                    let (part, panic) = match part {
+                        Ok(part) => (part, None),
+                        Err(panic) => (Err(NoPart::Unreadable), Some(panic)),
+                    };
+                    parts.set(i, part.clone());
+                    if let Some(panic) = panic {
+                        std::panic::resume_unwind(panic);
+                    }
+                    if let Ok(part) = part {
+                        let _ = timings::time_in(Some(&library.unit.0), "save", || {
+                            write_part(&library.path, &library.stamp, &part)
+                        });
+                    }
+                });
+            }
+            for (i, library) in libraries.iter().enumerate() {
+                match parts.wait(i) {
+                    Ok(part) => timings::time_in(Some(&library.unit.0), "merge", || session.take_in(&part))?,
+                    // It's checked with the program, which says what's wrong, as those after it are.
+                    Err(NoPart::Errors) => break,
+                    Err(NoPart::Unreadable) => return None,
                 }
-            };
-            timings::time_in(Some(name), "merge", || session.take_in(&part))?;
-            parts.insert(name.clone(), part);
+            }
+            Some(session)
+        })
+    }
+}
+
+/// Why there's no part of a library to take in.
+#[derive(Clone, Copy)]
+enum NoPart {
+    /// It has errors, or one it uses does.
+    Errors,
+    /// What's saved of one it uses can't be read.
+    Unreadable,
+}
+
+/// Each library's part, by its place in the chain, as it's read or checked: for those that wait for it.
+struct Parts {
+    parts: Mutex<Vec<Option<Result<Arc<Vec<u8>>, NoPart>>>>,
+    more: Condvar,
+}
+
+/// How many libraries are checked at once: each has a session of its own, some hundreds of megabytes.
+const AT_ONCE: usize = 6;
+
+impl Parts {
+    fn of(saved: Vec<Option<Vec<u8>>>) -> Parts {
+        let parts = saved.into_iter().map(|part| part.map(|part| Ok(Arc::new(part)))).collect();
+        Parts { parts: Mutex::new(parts), more: Condvar::new() }
+    }
+
+    fn get(&self, i: usize) -> Option<Result<Arc<Vec<u8>>, NoPart>> {
+        self.parts.lock().unwrap_or_else(|e| e.into_inner())[i].clone()
+    }
+
+    fn set(&self, i: usize, part: Result<Arc<Vec<u8>>, NoPart>) {
+        self.parts.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(part);
+        self.more.notify_all();
+    }
+
+    /// Library `i`'s, once it's there.
+    fn wait(&self, i: usize) -> Result<Arc<Vec<u8>>, NoPart> {
+        let mut parts = self.parts.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(part) = &parts[i] {
+                return part.clone();
+            }
+            parts = self.more.wait(parts).unwrap_or_else(|e| e.into_inner());
         }
-        Some(session)
+    }
+
+    /// Waits until fewer than `AT_ONCE` of the libraries before `i` are still to be done: the ones
+    /// it waits for among them, so there's always one that can go on.
+    fn wait_for_turn(&self, i: usize) {
+        let mut parts = self.parts.lock().unwrap_or_else(|e| e.into_inner());
+        while parts[..i].iter().filter(|part| part.is_none()).count() >= AT_ONCE {
+            parts = self.more.wait(parts).unwrap_or_else(|e| e.into_inner());
+        }
     }
 }
 

@@ -44,14 +44,7 @@ struct Vars {
 impl Vars {
     /// Numbered after every variable in `table`.
     fn after(table: &TypeTable) -> Vars {
-        let first = (table.ids().into_iter())
-            .filter_map(|id| match table.get(id) {
-                Ty::Var(v) => Some(v + 1),
-                _ => None,
-            })
-            .max()
-            .unwrap_or(0);
-        Vars { first, list: Vec::new() }
+        Vars { first: table.next_var, list: Vec::new() }
     }
 
     fn push(&mut self, var: Var) -> u32 {

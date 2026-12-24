@@ -815,14 +815,23 @@ impl Checker<'_> {
         for ty in locals.values_mut() {
             *ty = self.u.finish(*ty, &mut ignore);
         }
-        let funcs = std::mem::take(&mut self.sigs).map(|sig| Signature {
+        let mut finish_signature = |sig: Signature| Signature {
                 params: sig
                     .params
                     .into_iter()
                     .map(|p| self.u.finish(p, &mut ignore))
                     .collect(),
                 ret: self.u.finish(sig.ret, &mut ignore),
-            });
+        };
+        let mut sigs = std::mem::take(&mut self.sigs);
+        let funcs = match (self.instance, self.outer_sigs.take()) {
+            // The rest are as the program's check has them.
+            (Some(own), Some(mut all)) => {
+                *all.get_mut(own) = finish_signature(std::mem::take(sigs.get_mut(own)));
+                all
+            }
+            _ => sigs.map(finish_signature),
+        };
         let conversions = std::mem::take(&mut self.conversions)
             .into_iter()
             .map(|(expr, (def, args))| {
@@ -869,7 +878,7 @@ impl Checker<'_> {
         let only = self.instance.map(|_| typed_ids.as_slice());
         self.check_literals_fit(&exprs, only);
         let typed = Typed {
-            table: self.u.table,
+            table: std::sync::Arc::new(self.u.table),
             exprs,
             locals,
             funcs,

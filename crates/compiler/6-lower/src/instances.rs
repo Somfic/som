@@ -370,7 +370,7 @@ impl<'a> Lowerer<'a> {
             return true;
         }
         let regions = self.typed.region_spans(self.ast);
-        let (typed, errors) = som_typeck::check_instance(
+        let (typed, table, errors) = som_typeck::check_instance(
             self.ast,
             self.names,
             self.typed.const_values(),
@@ -383,7 +383,7 @@ impl<'a> Lowerer<'a> {
             &mut self.instance_template,
         );
         // Its types were added to lowering's: the ids lowering has are still theirs.
-        self.mir.types = typed.lowering_table();
+        self.mir.types = table;
         if !errors.is_empty() {
             let used_at = (self.requested_at.get(&id).cloned())
                 .unwrap_or_else(|| self.ast.funcs.span(func).clone());

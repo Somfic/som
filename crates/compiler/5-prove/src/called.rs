@@ -140,7 +140,7 @@ impl Prover<'_> {
             let text = self.condition_text(fact.fact.condition, &written);
             let title = msg!["check it first: ", code(format!("if {text} {{ … }}"))];
             let fix = self.check_fix(&text, title);
-            self.errors.push(ProveError::CalledWithUnmet {
+            self.out.errors.push(ProveError::CalledWithUnmet {
                 callee: fact.callee.name.to_string(),
                 condition: text,
                 reason: fact.fact.reason.as_deref().map(String::from),

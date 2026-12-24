@@ -25,7 +25,11 @@ use som_mir::{FuncId, Mir};
 /// itself stays as it was lowered, which is what compile-time code runs and shaders are made of.
 pub fn optimized_base(mir: &mut Mir, roots: &[FuncId]) -> Mir {
     mir.compiled = std::sync::Arc::new(shake::reached(mir, roots.to_vec()));
+    // The functions are most of it.
+    let funcs = std::mem::take(&mut mir.funcs);
     let mut optimized = mir.clone();
+    optimized.funcs = funcs.clone_at_once();
+    mir.funcs = funcs;
     fold(&mut optimized);
     dce(&mut optimized);
     optimized

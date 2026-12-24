@@ -282,14 +282,20 @@ pub mod sources {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     /// The sources spans are read as being of, by their places.
     pub type Sources = Arc<[Arc<Source>]>;
 
-    #[derive(Default)]
+    /// The table a thread writes places in, and those it knows of it.
     struct Writing {
-        places: HashMap<*const Source, u32>,
+        places: HashMap<usize, u32>,
+        table: Arc<Mutex<Table>>,
+    }
+
+    #[derive(Default)]
+    struct Table {
+        places: HashMap<usize, u32>,
         sources: Vec<Arc<Source>>,
     }
 
@@ -308,16 +314,34 @@ pub mod sources {
     /// Runs `write`, in which spans and sources are written as places in a table; gives
     /// what it gave and the table.
     pub fn writing<T>(write: impl FnOnce() -> T) -> (T, Vec<Written>) {
-        WRITING.with(|w| *w.borrow_mut() = Some(Writing::default()));
+        let table = Arc::default();
+        let result = writing_in(&table, write);
+        (result, written(&table))
+    }
+
+    /// [`writing`] of each of `items`, at once, with one table for them all.
+    pub fn writing_each<T: Sync, R: Send>(items: &[T], write: impl Fn(&T) -> R + Sync) -> (Vec<R>, Vec<Written>) {
+        let table = Arc::default();
+        let results = crate::parallel::map(items, |item| writing_in(&table, || write(item)));
+        (results, written(&table))
+    }
+
+    fn writing_in<T>(table: &Arc<Mutex<Table>>, write: impl FnOnce() -> T) -> T {
+        let writing = Writing { places: HashMap::new(), table: table.clone() };
+        WRITING.with(|w| *w.borrow_mut() = Some(writing));
         let result = write();
-        let table = WRITING.with(|w| w.borrow_mut().take()).unwrap_or_default();
-        let written = (table.sources.iter())
+        WRITING.with(|w| w.borrow_mut().take());
+        result
+    }
+
+    fn written(table: &Mutex<Table>) -> Vec<Written> {
+        let table = table.lock().unwrap_or_else(|e| e.into_inner());
+        (table.sources.iter())
             .map(|s| Written {
                 path: s.path.clone(),
                 content: s.content.clone(),
             })
-            .collect();
-        (result, written)
+            .collect()
     }
 
     /// Runs `read`, in which spans and sources are read from `table`'s places.
@@ -352,13 +376,18 @@ pub mod sources {
         WRITING.with(|w| {
             let mut w = w.borrow_mut();
             let w = w.as_mut().ok_or_else(|| E::custom("a source written outside `writing`"))?;
-            let key = Arc::as_ptr(source);
+            // Its address, which is its alone while the table has it.
+            let key = Arc::as_ptr(source) as usize;
             if let Some(&place) = w.places.get(&key) {
                 return Ok(place);
             }
-            let place = w.sources.len() as u32;
+            let mut table = w.table.lock().unwrap_or_else(|e| e.into_inner());
+            let table = &mut *table;
+            let place = *table.places.entry(key).or_insert_with(|| {
+                table.sources.push(source.clone());
+                table.sources.len() as u32 - 1
+            });
             w.places.insert(key, place);
-            w.sources.push(source.clone());
             Ok(place)
         })
     }

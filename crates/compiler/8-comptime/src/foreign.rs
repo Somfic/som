@@ -139,16 +139,28 @@ fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
     }
 }
 
-/// The files and folders compile-time code gave C a path of, in this process.
-fn paths() -> &'static Mutex<BTreeSet<PathBuf>> {
-    static PATHS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+/// The files and folders compile-time code gave C a path of, in this process, each time it did.
+fn paths() -> &'static Mutex<Vec<PathBuf>> {
+    static PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     &PATHS
 }
 
 /// Every file and folder compile-time code opened or asked about so far, there or not: what a
 /// value it worked out may depend on, besides the program's sources.
 pub fn opened() -> Vec<PathBuf> {
-    paths().lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    opened_since(0)
+}
+
+/// How many times one was opened so far: for [`opened_since`].
+pub fn times_opened() -> usize {
+    paths().lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
+/// Those opened after the first `times`, each once.
+pub fn opened_since(times: usize) -> Vec<PathBuf> {
+    let paths = paths().lock().unwrap_or_else(|e| e.into_inner());
+    let once: BTreeSet<&PathBuf> = paths[times..].iter().collect();
+    once.into_iter().cloned().collect()
 }
 
 /// Whether C function `name`'s argument `i` is a path: one a relative path is made from.
@@ -366,7 +378,7 @@ impl Machine<'_, '_> {
         let file = self.state.origin.as_deref().or(started.source.path());
         let dir = file.and_then(|file| file.parent());
         let full = dir.map_or_else(|| PathBuf::from(path), |dir| dir.join(path));
-        paths().lock().unwrap_or_else(|e| e.into_inner()).insert(full.clone());
+        paths().lock().unwrap_or_else(|e| e.into_inner()).push(full.clone());
         Ok(match dir {
             Some(_) if Path::new(path).is_relative() => {
                 CString::new(full.into_os_string().into_encoded_bytes()).ok()

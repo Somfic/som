@@ -79,6 +79,8 @@ pub(crate) struct Checker<'a> {
     /// Checking one instance of a function: the program's anonymous functions, checked where
     /// they're written, so one passed in can be called.
     pub(crate) outer_closures: HashMap<Id<Expr>, crate::ClosureSig>,
+    /// Checking one instance: each function's signature, as the program's check has it.
+    pub(crate) outer_sigs: Option<PerId<Func, Signature>>,
     /// Constants needed before their values are known: worked out by running code.
     needed: Vec<Id<som_ast::Const>>,
     /// Checking one instance: what its generic parameters stand for.
@@ -292,7 +294,17 @@ impl<'a> Checker<'a> {
 
     /// One whose types are added to `table`, so the ids of the types it has stay theirs.
     pub fn with_table(ast: &'a Ast, names: &'a Names, table: crate::TypeTable) -> Self {
-        let mut checker = Checker {
+        let mut checker = Self::empty(ast, names, table);
+        if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
+            checker.u.table.text = checker.u.table.intern(Ty::Struct(def, Vec::new()));
+        }
+        checker.grow();
+        checker
+    }
+
+    /// One with no room for what's checked yet.
+    fn empty(ast: &'a Ast, names: &'a Names, table: crate::TypeTable) -> Self {
+        Checker {
             ast,
             names,
             u: Unifier::with_table(table),
@@ -315,6 +327,7 @@ impl<'a> Checker<'a> {
             next_narrowing: 0,
             known: crate::ConstValues::default(),
             outer_closures: HashMap::new(),
+            outer_sigs: None,
             needed: Vec::new(),
             bound: HashMap::new(),
             instance: None,
@@ -338,12 +351,7 @@ impl<'a> Checker<'a> {
             open_closures: Vec::new(),
             anys: Vec::new(),
             from: From::default(),
-        };
-        if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
-            checker.u.table.text = checker.u.table.intern(Ty::Struct(def, Vec::new()));
         }
-        checker.grow();
-        checker
     }
 
     /// Also gives the constants it needed and didn't know, to work out by running code.
@@ -384,7 +392,7 @@ impl<'a> Checker<'a> {
     /// Goes on from `base`, an earlier unit checked: `ast` and `names` are its, with the
     /// program's after them. Only what's the program's is checked.
     pub(crate) fn from_base(ast: &'a Ast, names: &'a Names, base: Base) -> Self {
-        let mut checker = Self::with_table(ast, names, crate::TypeTable::default());
+        let mut checker = Self::empty(ast, names, crate::TypeTable::default());
         let Base {
             u,
             exprs,
@@ -530,6 +538,7 @@ impl<'a> Checker<'a> {
         checker.known = known.clone();
         checker.check_declarations();
         let mut base = checker.to_base();
+        base.exprs.drop_unset();
         // Each instance has the types of lowering's table, not these.
         let table = std::mem::take(&mut base.u.table);
         (InstanceBase { base }, table)

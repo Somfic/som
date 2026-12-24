@@ -71,18 +71,7 @@ impl Prover<'_> {
             };
             relations.push(relation);
         }
-        match self.known.get_mut(&id) {
-            None => {
-                self.known.insert(id, Knowledge { range, relations });
-            }
-            Some(seen) => {
-                seen.range = match (seen.range, range) {
-                    (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
-                    _ => None,
-                };
-                seen.relations.retain(|r| relations.contains(r));
-            }
-        }
+        self.out.know(id, Knowledge { range, relations });
     }
 
     /// How a place is written: `i`, `xs.len`, `p.x`. Not what's worked out of others.

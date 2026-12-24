@@ -15,9 +15,11 @@
 
 use crate::types::Types;
 use crate::{CodegenError, Declared, Emitter};
-use som_base::progress;
+use som_base::{parallel, progress};
 use som_mir::{FuncId, Mir};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// One of the C files a program is cut into.
 pub struct Unit {
@@ -29,6 +31,9 @@ pub struct Unit {
 /// A function with this many statements or fewer in its body is copied into the units that call
 /// it (see [`statements`]), and so is an iterator's `next` of any length (`Mir::steps`).
 const INLINE_STATEMENTS: usize = 12;
+
+/// How many functions a thread writes before it asks for more.
+const AT_A_TIME: usize = 64;
 
 /// From how many bytes of C a `string` literal is defined once for all the units, not in each it's
 /// in: a shader's source is hundreds of kilobytes.
@@ -103,7 +108,7 @@ pub fn emit_base(mir: &Mir, units: usize) -> (Vec<Unit>, Base) {
         }
         function.text = String::new();
     }
-    let (names, c_types) = (c.names, c.c_types);
+    let (names, c_types) = (Arc::unwrap_or_clone(c.names), Arc::unwrap_or_clone(c.c_types));
     (made, Base { names, c_types, program, index, structs: mir.structs.len() })
 }
 
@@ -138,31 +143,45 @@ impl Program {
         let mir = c.mir;
         let types = c.types(base.map(|b| &b.types), known);
         let declared = c.declared(base.map(|b| &b.declared));
-        let bodies = wanted.len();
         let mut functions = Vec::new();
-        for (i, &id) in wanted.iter().enumerate() {
-            let func = &mir.funcs[id];
-            if let Some(body) = &func.body {
-                c.function(id, func, body);
-            }
-            let mut text = std::mem::take(&mut c.out);
-            let statements = statements(&text);
-            let inline =
-                Some(id) != entry && (statements <= INLINE_STATEMENTS || mir.steps.contains(&id));
-            // A base's are defined once besides, for the programs after it to call.
-            let shared = entry.is_none();
-            if inline && let Some((name, rest)) = text.split_once('\n') {
-                let kind = if shared { "inline" } else { "static inline" };
-                text = format!("{name}\n{kind} {rest}");
-            }
-            functions.push(Function { name: c.func_name(id).to_string(), text, inline, shared, statements });
-            progress::done(i + 1, bodies);
+        let some: Vec<&[FuncId]> = wanted.chunks(AT_A_TIME).collect();
+        let (emitter, written) = (c.others(), AtomicUsize::new(0));
+        let made = parallel::map(&some, |ids| {
+            let mut c = emitter();
+            let made: Vec<Function> = ids.iter().map(|&id| c.unit_function_of(id, entry)).collect();
+            let so_far = written.fetch_add(ids.len(), Ordering::Relaxed) + ids.len();
+            progress::done(so_far, wanted.len());
+            (made, c.helpers.take())
+        });
+        for (made, helpers) in made {
+            functions.extend(made);
+            c.helpers.get_mut().extend(helpers);
         }
         if let Some(entry) = entry {
             c.main(entry);
         }
         let main = std::mem::take(&mut c.out);
         Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir), hot: crate::hot::runtime(mir) }
+    }
+}
+
+impl Emitter<'_> {
+    /// Function `id`, of a program whose entry point is `entry`, or of a base.
+    fn unit_function_of(&mut self, id: FuncId, entry: Option<FuncId>) -> Function {
+        let func = &self.mir.funcs[id];
+        if let Some(body) = &func.body {
+            self.function(id, func, body);
+        }
+        let mut text = std::mem::take(&mut self.out);
+        let statements = statements(&text);
+        let inline = Some(id) != entry && (statements <= INLINE_STATEMENTS || self.mir.steps.contains(&id));
+        // A base's are defined once besides, for the programs after it to call.
+        let shared = entry.is_none();
+        if inline && let Some((name, rest)) = text.split_once('\n') {
+            let kind = if shared { "inline" } else { "static inline" };
+            text = format!("{name}\n{kind} {rest}");
+        }
+        Function { name: self.func_name(id).to_string(), text, inline, shared, statements }
     }
 }
 
@@ -276,8 +295,8 @@ impl Program {
                 owned[fnv(&function.name) as usize % count].push(i);
             }
         }
-        let mut units = Vec::new();
-        for (n, own) in owned.iter().enumerate().filter(|(_, own)| !own.is_empty()) {
+        let owned: Vec<(usize, Vec<usize>)> = owned.into_iter().enumerate().filter(|(_, own)| !own.is_empty()).collect();
+        let mut units = parallel::map(&owned, |(n, own)| {
             let texts: Vec<String> = (own.iter().map(|&i| &self.functions[i]))
                 .map(|f| match index.declaration.get(f.name.as_str()) {
                     // C defines one that's `inline` where it's declared `extern`.
@@ -286,8 +305,8 @@ impl Program {
                 })
                 .collect();
             let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-            units.push(Unit { name: format!("{prefix}{n:02}"), source: layers.assemble(&texts, "") });
-        }
+            Unit { name: format!("{prefix}{n:02}"), source: layers.assemble(&texts, "") }
+        });
         let texts: Vec<String> = (self.helpers.iter())
             .filter(|(_, text)| shared_text(text).is_some())
             .map(|(_, text)| text.replacen("static ", "", 1))

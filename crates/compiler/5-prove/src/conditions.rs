@@ -63,7 +63,7 @@ pub(crate) enum Seen {
 /// Where a condition is, as said by the most telling place it was judged at: an `if`'s
 /// condition is first judged as the comparison it is.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct At(Part);
+pub(crate) struct At(pub Part);
 
 impl Prover<'_> {
     /// Judges `condition`, worked out as `part`, with what's known now: it, and each side of
@@ -73,16 +73,7 @@ impl Prover<'_> {
             return;
         }
         let seen = self.seen_now(condition);
-        let entry = self.conditions.entry(condition).or_insert((seen, At(part)));
-        entry.0 = match (entry.0, seen) {
-            (now, None) => now,
-            (Some(a), Some(b)) if a == b => Some(a),
-            (Some(_), Some(_)) => Some(Seen::Either),
-            (None, now) => now,
-        };
-        if part != Part::Value {
-            entry.1 = At(part);
-        }
+        self.out.see(condition, seen, part);
         if let Expr::Binary {
             op: op @ (BinOp::And | BinOp::Or),
             lhs,
@@ -140,12 +131,12 @@ impl Prover<'_> {
     /// The conditions that were always the same, the outermost of each: not a side of an
     /// `&&` or `||` that was itself.
     pub(crate) fn settled(&self) -> Vec<Settled> {
-        let always = |expr: Id<Expr>| match self.conditions.get(&expr) {
+        let always = |expr: Id<Expr>| match self.out.conditions.get(&expr) {
             Some((Some(Seen::Always(truth)), _)) => Some(*truth),
             _ => None,
         };
         let mut settled = Vec::new();
-        for (&expr, &(_, At(part))) in &self.conditions {
+        for (&expr, &(_, At(part))) in &self.out.conditions {
             let Some(truth) = always(expr) else {
                 continue;
             };
@@ -187,7 +178,7 @@ impl Prover<'_> {
 
     /// The `&&` or `||` whose sides are `lhs` and `rhs`.
     fn whole_of(&self, lhs: Id<Expr>, rhs: Id<Expr>) -> Option<Id<Expr>> {
-        (self.conditions.keys().copied()).find(|&e| {
+        (self.out.conditions.keys().copied()).find(|&e| {
             matches!(self.ast.exprs[e], Expr::Binary { lhs: l, rhs: r, .. } if l == lhs && r == rhs)
         })
     }

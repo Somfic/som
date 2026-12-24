@@ -47,6 +47,7 @@ use names::Names;
 use som_mir::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodegenError {
@@ -132,17 +133,17 @@ struct Emitter<'a> {
     /// functions are then not `static`, and the profiler isn't there.
     split: bool,
     mir: &'a Mir,
-    names: Names,
+    names: Arc<Names>,
     /// Every function's C name, which a local's name mustn't be: made once, not for each function.
-    function_names: HashSet<String>,
+    function_names: Arc<HashSet<String>>,
     out: String,
     /// Definitions the code needs besides the program's, by name: shift helpers and the
     /// blocks of `string` literals.
     helpers: RefCell<BTreeMap<String, String>>,
     /// The C functions some declaration says are `@weak`, by their symbols.
-    weak: HashSet<String>,
+    weak: Arc<HashSet<String>>,
     /// Each C function's type as C declares it, `@c_type`, by its symbol.
-    c_types: HashMap<String, String>,
+    c_types: Arc<HashMap<String, String>>,
     /// Whether each function is timed: `--profile`.
     profiling: bool,
     /// Each function timed, by its number there: its name, and where it is.
@@ -183,12 +184,32 @@ impl<'a> Emitter<'a> {
         Emitter {
             split,
             mir,
-            function_names: names.funcs.values().cloned().collect(),
-            names,
-            weak: weak_symbols(mir),
+            function_names: Arc::new(names.funcs.values().cloned().collect()),
+            names: Arc::new(names),
+            weak: Arc::new(weak_symbols(mir)),
             out: String::new(),
             helpers: RefCell::new(BTreeMap::new()),
-            c_types,
+            c_types: Arc::new(c_types),
+            profiling,
+            profile_sites: Vec::new(),
+        }
+    }
+
+    /// What makes emitters as this one is, with nothing written: for each thread that writes some of its
+    /// functions.
+    fn others(&self) -> impl Fn() -> Emitter<'a> + Sync + use<'a> {
+        let (split, mir, profiling) = (self.split, self.mir, self.profiling);
+        let (names, function_names) = (self.names.clone(), self.function_names.clone());
+        let (weak, c_types) = (self.weak.clone(), self.c_types.clone());
+        move || Emitter {
+            split,
+            mir,
+            names: names.clone(),
+            function_names: function_names.clone(),
+            out: String::new(),
+            helpers: RefCell::new(BTreeMap::new()),
+            weak: weak.clone(),
+            c_types: c_types.clone(),
             profiling,
             profile_sites: Vec::new(),
         }

@@ -29,7 +29,7 @@ impl Prover<'_> {
             _ if op.overflow() == Some(Overflow::Stop) => self.fits(int, op, lhs, rhs),
             _ => return,
         };
-        *self.fits.entry(expr).or_insert(true) &= fits;
+        *self.out.fits.entry(expr).or_insert(true) &= fits;
     }
 
     /// Notes whether `-inner`, `expr`, fits its type: whether `inner` is known to be above the
@@ -43,7 +43,7 @@ impl Prover<'_> {
         };
         let (min, _) = everywhere(int);
         let fits = self.range_of(inner).is_some_and(|(least, _)| least > min);
-        *self.fits.entry(expr).or_insert(true) &= fits;
+        *self.out.fits.entry(expr).or_insert(true) &= fits;
     }
 
     /// Whether `lhs op rhs` of type `int` stays within it.

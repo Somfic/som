@@ -41,7 +41,7 @@ impl Prover<'_> {
                 .find(|(_, t)| t.methods.contains(&declared))
                 .map(|(_, t)| t.name.name.to_string())
                 .unwrap_or_default();
-            self.errors.push(ProveError::WhereOnImpl {
+            self.out.errors.push(ProveError::WhereOnImpl {
                 method: func.name.name.to_string(),
                 trait_,
                 span: ast.exprs.span(clause.condition).clone(),
@@ -49,7 +49,7 @@ impl Prover<'_> {
         }
         for clause in &func.requires {
             if self.cond(clause.condition, true, &as_is).has_unknown() {
-                self.errors.push(ProveError::UnfollowedWhere {
+                self.out.errors.push(ProveError::UnfollowedWhere {
                     span: ast.exprs.span(clause.condition).clone(),
                 });
             }
@@ -75,7 +75,7 @@ impl Prover<'_> {
                 code(format!("if {} {{ … }}", unmet.text))
             ];
             let fix = self.check_fix(&unmet.text, title);
-            self.errors.push(ProveError::Unproven {
+            self.out.errors.push(ProveError::Unproven {
                 func: self.ast.funcs[func].name.name.to_string(),
                 condition: unmet.text,
                 reason: unmet.reason,

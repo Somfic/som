@@ -103,7 +103,7 @@ fn check_from(
 pub use check::InstanceBase;
 
 /// Checks one instance of generic `func`, its parameters bound to `args`. Types go into
-/// `table` (lowering's) so its ids stay valid. Only errors inside `regions` are kept: the rest
+/// `table` (lowering's), which is given back, so its ids stay valid. Only errors inside `regions` are kept: the rest
 /// of the body was checked once, generically.
 ///
 /// The declarations of the whole program, which an instance doesn't change but for its own
@@ -119,8 +119,8 @@ pub fn check_instance(
     regions: &[som_base::Span],
     outer: &Typed,
     template: &mut Option<InstanceBase>,
-) -> (Typed, Vec<TypeError>) {
-    let (typed, errors) = if std::env::var_os("SOM_INSTANCES_FROM_SCRATCH").is_some() {
+) -> (Typed, TypeTable, Vec<TypeError>) {
+    let (mut typed, errors) = if std::env::var_os("SOM_INSTANCES_FROM_SCRATCH").is_some() {
         let mut checker = check::Checker::with_table(ast, names, table);
         checker.known = known.clone();
         checker.outer_closures = outer.records.closures.clone();
@@ -138,6 +138,7 @@ pub fn check_instance(
         let mut checker = check::Checker::after_declarations(ast, names, base, table);
         checker.known = known.clone();
         checker.outer_closures = outer.records.closures.clone();
+        checker.outer_sigs = Some(outer.funcs.clone());
         checker.run_instance_after(func, args)
     };
     let inside = |error: &TypeError| {
@@ -153,7 +154,9 @@ pub fn check_instance(
         })
     };
     let errors = errors.into_iter().filter(|e| inside(e)).collect();
-    (typed, errors)
+    let table = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut typed.table));
+    let table = typed.erased(table);
+    (typed, table, errors)
 }
 
 pub struct Checked {
@@ -177,7 +180,7 @@ pub fn member_holds(
     if ast.funcs[func].when.is_empty() {
         return Some(true);
     }
-    let mut checker = check::Checker::with_table(ast, names, typed.table.clone());
+    let mut checker = check::Checker::with_table(ast, names, TypeTable::clone(&typed.table));
     checker.known = typed.const_values.clone();
     checker.member_holds_in(typed.impls.clone(), func, receiver)
 }
@@ -217,7 +220,8 @@ pub struct Capture {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Typed {
-    pub table: TypeTable,
+    /// Of an instance: the default until lowering is done, whose table has its types.
+    pub table: std::sync::Arc<TypeTable>,
     exprs: PerId<Expr, TypeId>,
     locals: HashMap<DefId, TypeId>,
     funcs: PerId<Func, Signature>,
@@ -611,7 +615,8 @@ impl Typed {
     }
 
     pub fn expr(&self, expr: Id<Expr>) -> TypeId {
-        self.exprs[expr]
+        // One an instance doesn't have.
+        self.exprs.get(expr).copied().unwrap_or(self.table.error)
     }
 
     /// Whether plain `+`, `-` or `*` `expr` was shown never to go past an end of its type.
@@ -858,7 +863,11 @@ impl Typed {
     /// The types as lowering has them: each distinct type the type it's made like, and so
     /// each type holding one, `&Color`, `[Color; 3]`, holding that.
     pub fn lowering_table(&self) -> TypeTable {
-        let mut table = self.table.clone();
+        self.erased(TypeTable::clone(&self.table))
+    }
+
+    /// `table`, which has the types it was checked with, as lowering has them.
+    fn erased(&self, mut table: TypeTable) -> TypeTable {
         // One with parameters, `Color<4>`: what it's made like with its arguments, for each
         // there is now and each made later.
         for (&def, params) in &self.distinct_params {

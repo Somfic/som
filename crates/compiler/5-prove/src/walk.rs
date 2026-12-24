@@ -552,7 +552,7 @@ impl Prover<'_> {
             let cond = self.cond(clause.condition, true, &subst);
             if !self.facts.holds(&cond) {
                 let never = self.facts.refuted(&cond);
-                self.errors.push(crate::ProveError::EnsuresUnmet {
+                self.out.errors.push(crate::ProveError::EnsuresUnmet {
                     condition: self.ast.exprs.span(clause.condition).get_text().to_string(),
                     reason: clause.reason.as_deref().map(String::from),
                     never,
@@ -614,7 +614,7 @@ impl Prover<'_> {
             return None;
         }
         let def = self.names.local(stmt)?;
-        let (errors, around) = (self.errors.len(), std::mem::replace(&mut self.facts, before));
+        let (errors, around) = (self.out.errors.len(), std::mem::replace(&mut self.facts, before));
         let mut whole = true;
         self.each_time = true;
         for at in start..end {
@@ -637,7 +637,7 @@ impl Prover<'_> {
             .chain([def])
             .collect();
         self.facts.forget(|p| p.roots().iter().any(|root| own.contains(root)));
-        self.errors.truncate(errors);
+        self.out.errors.truncate(errors);
         let after = std::mem::replace(&mut self.facts, around);
         whole.then_some(after)
     }

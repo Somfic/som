@@ -102,34 +102,38 @@ pub(crate) fn write(path: &Path, key: &str, files: &Files, base: &Base) -> std::
         return Ok(());
     };
     let session = &base.session;
-    let mut pieces: Vec<(Kind, Vec<u8>)> = Vec::new();
-    let (made, table) = sources::writing(|| -> bincode::Result<()> {
-        let mut put = |kind: Kind, bytes: bincode::Result<Vec<u8>>| bytes.map(|bytes| pieces.push((kind, bytes)));
-        for unit in 0..session.units().len() as UnitId {
-            put(Kind::Ast, codec().serialize(&session.ast.part(unit)))?;
-            put(Kind::Resolved, codec().serialize(&session.resolved.part(unit)))?;
+    type Put<'a> = Box<dyn Fn() -> bincode::Result<Vec<u8>> + Sync + 'a>;
+    let mut puts: Vec<(Kind, Put)> = Vec::new();
+    for unit in 0..session.units().len() as UnitId {
+        puts.push((Kind::Ast, Box::new(move || codec().serialize(&session.ast.part(unit)))));
+        puts.push((Kind::Resolved, Box::new(move || codec().serialize(&session.resolved.part(unit)))));
+        puts.push((Kind::Typeck, Box::new(move || {
             let mut typeck = session.typeck.part(unit);
             // The session's, which is a piece of its own.
             *typeck.table_mut() = TypeTable::default();
-            put(Kind::Typeck, codec().serialize(&typeck))?;
-        }
-        put(Kind::Types, codec().serialize(session.typeck.table()))?;
-        for lowered in &session.lowered {
-            put(Kind::Lowered, codec().serialize(&**lowered))?;
-        }
-        let last = base.mir.funcs.unit();
-        for functions in base.mir.funcs.items_of(last).chunks(FUNCTIONS) {
-            put(Kind::Functions, codec().serialize(functions))?;
-        }
+            codec().serialize(&typeck)
+        })));
+    }
+    puts.push((Kind::Types, Box::new(|| codec().serialize(session.typeck.table()))));
+    for lowered in &session.lowered {
+        puts.push((Kind::Lowered, Box::new(|| codec().serialize(&**lowered))));
+    }
+    let last = base.mir.funcs.unit();
+    for functions in base.mir.funcs.items_of(last).chunks(FUNCTIONS) {
+        puts.push((Kind::Functions, Box::new(|| codec().serialize(functions))));
+    }
+    puts.push((Kind::Mir, Box::new(|| {
         let mut rest = base.mir.clone();
         rest.funcs = Arena::new();
-        put(Kind::Mir, codec().serialize(&rest))?;
-        put(Kind::Kept, codec().serialize(&base.kept))?;
-        put(Kind::Shaders, codec().serialize(&base.shaders))?;
-        put(Kind::Code, codec().serialize(&compiled.code))?;
-        put(Kind::Symbols, codec().serialize(&libraries::symbols_read()))
-    });
-    made.map_err(std::io::Error::other)?;
+        codec().serialize(&rest)
+    })));
+    puts.push((Kind::Kept, Box::new(|| codec().serialize(&base.kept))));
+    puts.push((Kind::Shaders, Box::new(|| codec().serialize(&base.shaders))));
+    puts.push((Kind::Code, Box::new(|| codec().serialize(&compiled.code))));
+    puts.push((Kind::Symbols, Box::new(|| codec().serialize(&libraries::symbols_read()))));
+    let (made, table) = sources::writing_each(&puts, |(kind, put)| put().map(|bytes| (*kind, bytes)));
+    let made: bincode::Result<Vec<(Kind, Vec<u8>)>> = made.into_iter().collect();
+    let mut pieces = made.map_err(std::io::Error::other)?;
     let table = codec().serialize(&table).map_err(std::io::Error::other)?;
     pieces.insert(0, (Kind::Sources, table));
     let head = Head {

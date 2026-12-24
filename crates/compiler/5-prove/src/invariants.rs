@@ -203,7 +203,7 @@ impl Prover<'_> {
                     continue;
                 };
                 let declared = self.ast.exprs.span(body).clone();
-                self.errors.push(ProveError::InvariantBroken {
+                self.out.errors.push(ProveError::InvariantBroken {
                     condition: declared.get_text().to_string(),
                     never,
                     made: false,
@@ -244,7 +244,7 @@ impl Prover<'_> {
             return;
         };
         let declared = self.ast.exprs.span(body).clone();
-        self.errors.push(ProveError::InvariantBroken {
+        self.out.errors.push(ProveError::InvariantBroken {
             condition: declared.get_text().to_string(),
             never,
             made,

@@ -27,6 +27,31 @@ pub fn map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<
     results.into_iter().map(|r| r.expect("every item was done")).collect()
 }
 
+/// Does `work` to each of `items`.
+pub fn each_mut<T: Send>(items: impl Iterator<Item = T>, work: impl Fn(T) + Sync) {
+    // Handed out some at a time: most take less than handing one out does.
+    const SOME: usize = 32;
+    let items: Vec<T> = items.collect();
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.len().div_ceil(SOME));
+    if workers < 2 {
+        return items.into_iter().for_each(work);
+    }
+    let left = Mutex::new(items.into_iter());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            beside(scope, || {
+                loop {
+                    let some: Vec<T> = left.lock().unwrap_or_else(|e| e.into_inner()).by_ref().take(SOME).collect();
+                    if some.is_empty() {
+                        return;
+                    }
+                    some.into_iter().for_each(&work);
+                }
+            });
+        }
+    });
+}
+
 /// How much stack a thread has: `work` follows a program's code as deep as it goes.
 const STACK: usize = 64 << 20;
 
@@ -54,6 +79,13 @@ mod tests {
         let items: Vec<u64> = (0..1000).collect();
         let squares = map(&items, |&n| n * n);
         assert_eq!(squares, items.iter().map(|n| n * n).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn each_item_is_changed_once() {
+        let mut items: Vec<u64> = (0..1000).collect();
+        super::each_mut(items.iter_mut(), |n| *n += 1);
+        assert_eq!(items, (1..=1000).collect::<Vec<_>>());
     }
 
     #[test]

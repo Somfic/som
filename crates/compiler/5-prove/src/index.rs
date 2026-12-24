@@ -117,7 +117,7 @@ impl Prover<'_> {
                 get,
             )
         });
-        self.errors.push(ProveError::MaybeOutOfBounds {
+        self.out.errors.push(ProveError::MaybeOutOfBounds {
             never,
             index: index_text.to_string(),
             check,
@@ -263,7 +263,7 @@ impl Prover<'_> {
         let written = matches!(self.ast.exprs[divisor], Expr::Int(_));
         let title = msg!["check it first: ", code(format!("if {check} {{ … }}"))];
         let fix = (!written).then(|| self.check_fix(&check, title)).flatten();
-        self.errors.push(ProveError::MaybeZeroDivisor {
+        self.out.errors.push(ProveError::MaybeZeroDivisor {
             written,
             divisor: text,
             check,
@@ -307,7 +307,7 @@ impl Prover<'_> {
             false => format!("({text}) as {ty}"),
         };
         let span = self.ast.exprs.span(expr).clone();
-        self.errors.push(ProveError::MaybeDoesNotFit {
+        self.out.errors.push(ProveError::MaybeDoesNotFit {
             value: text,
             ty: ty.clone(),
             least,
@@ -333,7 +333,7 @@ impl Prover<'_> {
             return;
         };
         let needless = self.converts_nothing(cast, value, site);
-        *self.needless_casts.entry(cast).or_insert(true) &= needless;
+        *self.out.needless_casts.entry(cast).or_insert(true) &= needless;
     }
 
     fn converts_nothing(&mut self, cast: Id<Expr>, value: Id<Expr>, site: CastSite) -> bool {

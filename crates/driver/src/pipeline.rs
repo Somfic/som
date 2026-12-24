@@ -658,7 +658,7 @@ pub(crate) fn lower_rounds(
             let (worked, found) = work_out_calls(ast, names, typed, &waiting, pointer_bytes, &[]).map_err(Stuck::wrong)?;
             let progress = !worked.is_empty();
             for (call, value) in worked {
-                typed.table.know_call(call, value);
+                Arc::make_mut(&mut typed.table).know_call(call, value);
             }
             let mut still: Vec<TypeCall> = Vec::new();
             for call in waiting.iter().cloned().chain(found) {

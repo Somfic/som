@@ -94,8 +94,8 @@ pub struct Apart {
 /// What to lower apart ([`base`]): a program, after its base if there's one, or a base.
 #[derive(Clone, Copy)]
 pub enum Part<'a> {
-    /// The program whole, to make a base for it.
-    Whole,
+    /// The program's own functions alone, for what they ask of its packages: what its base is made of.
+    Scout,
     Base(&'a Roots),
     After(Base<'a>),
 }
@@ -112,8 +112,9 @@ pub fn lower_apart(
     lowerer.cache = cache::Cache::new(saved, ast.profiling, ast.check_proofs, false);
     let mut run = Vec::new();
     match part {
-        Part::Whole => {
+        Part::Scout => {
             lowerer.cache.asking = true;
+            lowerer.scouting = Some(HashMap::new());
             lowerer.run();
         }
         Part::Base(from) => run = lowerer.run_roots(from),
@@ -129,7 +130,7 @@ pub fn lower_apart(
     lowerer.set_side(Side::Cpu);
     let instances = lowerer.checked_instances();
     let roots = match part {
-        Part::Whole => lowerer.roots(),
+        Part::Scout => lowerer.roots(),
         _ => Roots::default(),
     };
     let kept = match part {
@@ -141,7 +142,16 @@ pub fn lower_apart(
 
 impl Lowerer<'_> {
     /// Each function's instance checked as it was reached, for the prover: not a base's, proven with it.
-    fn checked_instances(&self) -> Vec<CheckedInstance> {
+    fn checked_instances(&mut self) -> Vec<CheckedInstance> {
+        // Lowering's types, their own among them, as they were checked with.
+        if !self.instance_typed.is_empty() {
+            let table = Arc::new(self.mir.types.unerased());
+            for typed in self.instance_typed.values_mut() {
+                if let Some(typed) = Arc::get_mut(typed) {
+                    typed.table = table.clone();
+                }
+            }
+        }
         let mut checked = Vec::new();
         for ((func, args), typed) in &self.instance_typed {
             let Some(&id) = self.instances.get(&(*func, args.clone())) else {
@@ -348,6 +358,9 @@ struct Lowerer<'a> {
     /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
     /// called on one has no implementation to be.
     stand_ins: bool,
+    /// Only what the program asks of its packages is looked for: which types are theirs alone, and no
+    /// function that is is lowered, as its base finds what it asks for.
+    scouting: Option<HashMap<TypeId, bool>>,
     /// Whether to assert what the prover showed (`--check-proofs`): not in what runs while
     /// compiling, which has its own errors for them.
     proofs: bool,
@@ -406,6 +419,7 @@ impl<'a> Lowerer<'a> {
             closure_instances: HashMap::new(),
             closure_functions: HashMap::new(),
             stand_ins: false,
+            scouting: None,
             proofs: ast.check_proofs,
             broken: &[],
             met: Vec::new(),
@@ -637,6 +651,9 @@ impl<'a> Lowerer<'a> {
                 _ => Side::Cpu,
             };
             self.set_side(side);
+            if self.is_scouted(func_id) {
+                continue;
+            }
             if !self.broken.is_empty() && self.meets_broken(&job) {
                 continue;
             }

@@ -152,17 +152,29 @@ impl Incremental {
             let exe = crate::build(&checked, output, options)?;
             return Ok((checked, exe));
         };
-        // Checked whole, to find what it reaches of them.
         *base = None;
-        let (checked, roots) = whole(&self.path, &self.options, session).map_err(NotBuilt::Failed)?;
-        if let Some(made) = Base::of(&roots, &self.path, &self.options, session, Some((output, options)))?
-            && let Some(built) = made.build(&self.path, &self.options, output, options)?
+        if let Some(roots) = asked(&self.path, &self.options, session)
+            && let Some(made) = Base::of(&roots, &self.path, &self.options, session, Some((output, options)))?
         {
-            // In a folder that can't be written to it's made again next time.
-            let _ = time_in(Some("base"), "save", || snapshot::write(&saved, &key, files, &made));
-            *base = Some(made);
-            return Ok(built);
+            // Kept while the program is built after it, and if that has errors too: it's the packages' alone.
+            let built = std::thread::scope(|scope| {
+                // In a folder that can't be written to it's made again next time.
+                som_base::parallel::beside(scope, || {
+                    let _ = time_in(Some("base"), "save", || snapshot::write(&saved, &key, files, &made));
+                });
+                made.build(&self.path, &self.options, output, options)
+            });
+            match built {
+                Ok(None) => {
+                    let _ = std::fs::remove_file(&saved);
+                }
+                built => {
+                    *base = Some(made);
+                    return built.map(|built| built.expect("gone on from"));
+                }
+            }
         }
+        let checked = whole(&self.path, &self.options, session).map_err(NotBuilt::Failed)?;
         let exe = crate::build(&checked, output, options)?;
         Ok((checked, exe))
     }
@@ -184,12 +196,16 @@ impl Incremental {
             return crate::check(&self.path, &self.options);
         };
         *base = None;
-        let (checked, roots) = whole(&self.path, &self.options, session)?;
-        *base = Base::of(&roots, &self.path, &self.options, session, None).unwrap_or(None);
-        match base {
-            Some(base) => Ok(base.check(&self.path, &self.options)?.unwrap_or(checked)),
-            None => Ok(checked),
+        if let Some(roots) = asked(&self.path, &self.options, session)
+            && let Ok(Some(made)) = Base::of(&roots, &self.path, &self.options, session, None)
+        {
+            let checked = made.check(&self.path, &self.options);
+            if !matches!(checked, Ok(None)) {
+                *base = Some(made);
+                return checked.map(|checked| checked.expect("gone on from"));
+            }
         }
+        whole(&self.path, &self.options, session)
     }
 
     /// Every file of the program and its packages, as it is now: what a change to asks for it to be
@@ -216,15 +232,41 @@ impl Incremental {
     }
 }
 
-/// The program at `path`, checked whole after `session`, and what it asked of its packages.
-fn whole(path: &Path, options: &Options, session: &Session) -> Result<(Checked, Roots), Failed> {
+/// The program at `path`, checked whole after `session`: for what's wrong with it, or where it can't go on from
+/// a base.
+fn whole(path: &Path, options: &Options, session: &Session) -> Result<Checked, Failed> {
     let mut passes = Passes::new(options, OnError::Stop);
     passes.library = Some(session);
-    passes.part = Some(Part::Whole);
-    let checked = checked(path, options, session, &mut passes)?;
-    let mut roots = passes.apart.take().expect("lowered in parts").roots;
-    roots.note_run(&checked.mir);
-    Ok((checked, roots))
+    checked(path, options, session, &mut passes)
+}
+
+/// What the program at `path` asks of its packages, `session`, found from its own functions alone. `None`
+/// if anything's wrong with it, which checking it whole says.
+fn asked(path: &Path, options: &Options, session: &Session) -> Option<Roots> {
+    let (ast, errors) = crate::load_on_session(session, path, &options.toolchain);
+    if !errors.is_empty() {
+        return None;
+    }
+    let mut passes = Passes::new(options, OnError::Stop);
+    passes.library = Some(session);
+    let mut front = passes.front(ast).ok()?;
+    front.ast.strict = options.strict;
+    let proven = som_prove::prove_all(&front.ast, &front.names, &front.typed, false);
+    if !passes.errors.is_empty() || !proven.errors.is_empty() {
+        return None;
+    }
+    front.typed.mark_unproven(proven.unproven);
+    let pointer_bytes = options.toolchain.target.pointer_bytes();
+    let part = How::Part(Part::Scout);
+    let lowered =
+        pipeline::lower_rounds(&front.ast, &front.names, &mut front.typed, pointer_bytes, &session.lowered, part);
+    let pipeline::Lowered { mir, apart: Some(apart), .. } = lowered.ok()? else {
+        return None;
+    };
+    let mut roots = apart.roots;
+    let run = som_optimize::shake::run(&mir)?;
+    roots.note_run(|id| run.contains(&id));
+    Some(roots)
 }
 
 fn checked(path: &Path, options: &Options, session: &Session, passes: &mut Passes) -> Result<Checked, Failed> {

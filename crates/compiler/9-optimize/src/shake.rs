@@ -29,6 +29,12 @@ pub fn shake(mir: &mut Mir) {
     mir.also = funcs.into_iter().filter(|id| id.unit() != own).collect();
 }
 
+/// The functions `mir` runs, from its entry point: `None` if it has none.
+pub fn run(mir: &Mir) -> Option<HashSet<FuncId>> {
+    let (entry, _) = mir.funcs.iter_with_ids().find(|(_, f)| f.is_entry)?;
+    Some(used_funcs(mir, entry))
+}
+
 /// The functions reachable from `entry`.
 fn used_funcs(mir: &Mir, entry: FuncId) -> HashSet<FuncId> {
     let mut roots = vec![entry];

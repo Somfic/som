@@ -242,7 +242,7 @@ impl Prover<'_> {
         let base = self.facts.clone();
         let mut kept = before.missing_from(&base);
         while !kept.is_empty() {
-            let errors = self.errors.len();
+            let errors = self.out.errors.len();
             for cond in &kept {
                 self.facts.assume(cond);
             }
@@ -256,7 +256,7 @@ impl Prover<'_> {
                 ends.push(self.facts.clone());
             }
             // Only trying: what's wrong is found when it's gone through for real.
-            self.errors.truncate(errors);
+            self.out.errors.truncate(errors);
             self.facts = base.clone();
             let holding: Vec<_> = (kept.iter())
                 .filter(|cond| ends.iter().all(|end| end.holds(cond)))

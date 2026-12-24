@@ -241,6 +241,8 @@ pub type Polynomial = std::collections::BTreeMap<Vec<TypeId>, u128>;
 pub struct TypeTable {
     tys: Arena<Ty>,
     ids: HashMap<Ty, TypeId>,
+    /// What an inference variable is numbered to come after every one in it.
+    pub(crate) next_var: u32,
     /// In lowering's table, each distinct type with parameters: those, and what it's made
     /// like in terms of them. An instance of one, `Color<4>`, is interned as that.
     erased: HashMap<DefId, (Vec<DefId>, TypeId)>,
@@ -275,6 +277,7 @@ impl Default for TypeTable {
         let mut table = TypeTable {
             tys: Arena::new(),
             ids: HashMap::new(),
+            next_var: 0,
             erased: HashMap::new(),
             erased_from: HashMap::new(),
             calls: HashMap::new(),
@@ -382,6 +385,9 @@ impl TypeTable {
             let like = self.normalize(like);
             self.make_like(id, like);
             return id;
+        }
+        if let Ty::Var(var) = ty {
+            self.next_var = self.next_var.max(var + 1);
         }
         let id = self.tys.alloc(ty.clone());
         self.ids.insert(ty, id);

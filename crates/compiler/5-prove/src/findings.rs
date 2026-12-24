@@ -13,6 +13,7 @@ use som_resolve::DefKind;
 use som_typeck::{ArrayMethod, Ty};
 
 use crate::facts::{Compare, Cond, Value};
+use crate::outcome::note;
 use crate::values::arithmetic_range;
 use crate::{Place, Prover, as_is};
 
@@ -138,12 +139,6 @@ impl Found {
     }
 }
 
-/// What's seen of something each time it's gone through: `Some(true)` while it's been so
-/// every time.
-fn note<K: std::hash::Hash + Eq>(seen: &mut std::collections::HashMap<K, bool>, key: K, so: bool) {
-    *seen.entry(key).or_insert(true) &= so;
-}
-
 impl Prover<'_> {
     /// Whether what's found here is noted: not in a function proven with stand-ins, nor
     /// while only trying what holds each time round a loop.
@@ -190,9 +185,9 @@ impl Prover<'_> {
         let Some(stops) = self.telling(past || below) else {
             return;
         };
-        note(&mut self.stops, expr, stops);
+        note(&mut self.out.stops, expr, stops);
         if past {
-            self.stop_ranges.insert(expr, range);
+            self.out.stop_ranges.insert(expr, range);
         }
     }
 
@@ -214,7 +209,7 @@ impl Prover<'_> {
             .range_of(rhs)
             .is_some_and(|(least, _)| least >= int.bits() as i128);
         if let Some(out) = self.telling(out) {
-            note(&mut self.shifted_out, expr, out);
+            note(&mut self.out.shifted_out, expr, out);
         }
     }
 
@@ -237,10 +232,9 @@ impl Prover<'_> {
             above || (to.is_signed() && most < to.min())
         });
         if let Some(lost) = self.telling(lost) {
-            note(&mut self.lossy_casts, expr, lost);
-            if let Some((least, most)) = range {
-                let hull = self.cast_ranges.entry(expr).or_insert((least, most));
-                *hull = (hull.0.min(least), hull.1.max(most));
+            note(&mut self.out.lossy_casts, expr, lost);
+            if let Some(range) = range {
+                self.out.widen_cast(expr, range);
             }
         }
     }
@@ -293,7 +287,7 @@ impl Prover<'_> {
                     _ => false,
                 });
         if let Some(empty) = self.telling(empty) {
-            note(&mut self.empty_ranges, stmt, empty);
+            note(&mut self.out.empty_ranges, stmt, empty);
         }
     }
 
@@ -304,18 +298,18 @@ impl Prover<'_> {
             return;
         }
         if self.typed.is_narrowed_fallback(id) {
-            self.needless_elses.insert(id, None);
+            self.out.needless_elses.insert(id, None);
             return;
         }
         if let Some(func) = self.never_fails(optional) {
-            self.needless_elses.insert(id, Some(func));
+            self.out.needless_elses.insert(id, Some(func));
             return;
         }
         if let Some(inside) = self
             .get_inside(optional)
             .and_then(|inside| self.telling(inside))
         {
-            note(&mut self.gets, id, inside);
+            note(&mut self.out.gets, id, inside);
         }
     }
 
@@ -333,7 +327,7 @@ impl Prover<'_> {
         };
         let fits = self.fits(int, op.plain(), lhs, rhs);
         if let Some(fits) = self.telling(fits) {
-            note(&mut self.wraps_kept, expr, fits);
+            note(&mut self.out.wraps_kept, expr, fits);
         }
     }
 
@@ -355,7 +349,7 @@ impl Prover<'_> {
             && condition.is_none_or(|c| self.reads_locals(c, &mut reads))
             && body.iter().all(|&s| self.stays_in(Child::Stmt(s), &reads));
         if let Some(ends_never) = self.telling(ends_never) {
-            note(&mut self.endless, stmt, ends_never);
+            note(&mut self.out.endless, stmt, ends_never);
         }
     }
 
@@ -474,7 +468,7 @@ impl Prover<'_> {
                 _ => continue,
             };
             if let Some(ruled_out) = self.telling(ruled_out) {
-                note(&mut self.arms_never, (id, at), ruled_out);
+                note(&mut self.out.arms_never, (id, at), ruled_out);
             }
         }
     }
@@ -509,7 +503,7 @@ impl Prover<'_> {
             .unproven(call, get, 1, Some(receiver), &[index])
             .is_empty();
         if let Some(inside) = self.telling(inside) {
-            note(&mut self.clamps_kept, call, inside);
+            note(&mut self.out.clamps_kept, call, inside);
         }
     }
 
@@ -542,7 +536,7 @@ impl Prover<'_> {
             _ => return,
         };
         if let Some(unchanged) = self.telling(unchanged) {
-            note(&mut self.bounds_kept, call, unchanged);
+            note(&mut self.out.bounds_kept, call, unchanged);
         }
     }
 
@@ -568,7 +562,7 @@ impl Prover<'_> {
             _ => return,
         };
         if let Some(unchanged) = self.telling(unchanged) {
-            note(&mut self.bounds_kept, expr, unchanged);
+            note(&mut self.out.bounds_kept, expr, unchanged);
         }
     }
 
@@ -590,7 +584,7 @@ impl Prover<'_> {
             return;
         }
         if let Some(func) = self.never_fails(call) {
-            self.needless_tries.insert(id, func);
+            self.out.needless_tries.insert(id, func);
         }
     }
 
@@ -754,17 +748,17 @@ impl Prover<'_> {
                 let text = line.get_text().trim().to_string();
                 Fix::replace(msg!["remove ", code(text)], line, "")
             });
-            self.found.push(Found::AlwaysHolds { span, of, fix });
+            self.out.found.push(Found::AlwaysHolds { span, of, fix });
         } else if never && self.facts.refuted(cond) {
-            self.found.push(Found::NeverHolds { span, of });
+            self.out.found.push(Found::NeverHolds { span, of });
         }
     }
 
     /// What's found, once everything's been gone through.
     pub(crate) fn findings(&mut self) -> Vec<Found> {
-        let mut found = std::mem::take(&mut self.found);
+        let mut found = std::mem::take(&mut self.out.found);
         let text = |p: &Self, e: Id<Expr>| p.ast.exprs.span(e).get_text().to_string();
-        for (&expr, _) in self.stops.iter().filter(|&(_, &so)| so) {
+        for (&expr, _) in self.out.stops.iter().filter(|&(_, &so)| so) {
             let Expr::Binary { op, .. } = self.ast.exprs[expr] else {
                 continue;
             };
@@ -774,10 +768,10 @@ impl Prover<'_> {
                 ty: self
                     .int_ty(expr)
                     .map_or(String::new(), |int| int.name().to_string()),
-                range: self.stop_ranges.get(&expr).copied().flatten(),
+                range: self.out.stop_ranges.get(&expr).copied().flatten(),
             });
         }
-        for (&expr, _) in self.shifted_out.iter().filter(|&(_, &so)| so) {
+        for (&expr, _) in self.out.shifted_out.iter().filter(|&(_, &so)| so) {
             let (Expr::Binary { op, .. }, Some(int)) = (&self.ast.exprs[expr], self.int_ty(expr))
             else {
                 continue;
@@ -789,11 +783,11 @@ impl Prover<'_> {
                 bits: int.bits(),
             });
         }
-        for (&expr, _) in self.lossy_casts.iter().filter(|&(_, &so)| so) {
+        for (&expr, _) in self.out.lossy_casts.iter().filter(|&(_, &so)| so) {
             let (Expr::Cast { value, .. }, Some(to), Some(range)) = (
                 &self.ast.exprs[expr],
                 self.int_ty(expr),
-                self.cast_ranges.get(&expr).copied(),
+                self.out.cast_ranges.get(&expr).copied(),
             ) else {
                 continue;
             };
@@ -804,7 +798,7 @@ impl Prover<'_> {
                 range,
             });
         }
-        for (&stmt, _) in self.empty_ranges.iter().filter(|&(_, &so)| so) {
+        for (&stmt, _) in self.out.empty_ranges.iter().filter(|&(_, &so)| so) {
             let som_ast::Stmt::For { iterable, .. } = self.ast.stmts[stmt] else {
                 continue;
             };
@@ -822,7 +816,7 @@ impl Prover<'_> {
                 end: text(self, end),
             });
         }
-        for (&id, &never_fails) in &self.needless_elses {
+        for (&id, &never_fails) in &self.out.needless_elses {
             let Expr::Fallback { optional, .. } = self.ast.exprs[id] else {
                 continue;
             };
@@ -852,7 +846,7 @@ impl Prover<'_> {
                 fix,
             });
         }
-        for (&id, _) in self.gets.iter().filter(|&(_, &so)| so) {
+        for (&id, _) in self.out.gets.iter().filter(|&(_, &so)| so) {
             let Expr::Fallback { optional, .. } = self.ast.exprs[id] else {
                 continue;
             };
@@ -895,7 +889,7 @@ impl Prover<'_> {
                 span,
             });
         }
-        for (&id, _) in self.bounds_kept.iter().filter(|&(_, &so)| so) {
+        for (&id, _) in self.out.bounds_kept.iter().filter(|&(_, &so)| so) {
             let whole = self.ast.exprs.span(id);
             let end = whole.start_offset + whole.length;
             let dot = match self.ast.exprs[id] {
@@ -928,7 +922,7 @@ impl Prover<'_> {
                 span,
             });
         }
-        for (&id, &func) in &self.needless_tries {
+        for (&id, &func) in &self.out.needless_tries {
             let Expr::Propagate(inner) = self.ast.exprs[id] else {
                 continue;
             };
@@ -944,7 +938,7 @@ impl Prover<'_> {
                 func: self.ast.funcs[func].name.name.to_string(),
             });
         }
-        for (&id, _) in self.wraps_kept.iter().filter(|&(_, &so)| so) {
+        for (&id, _) in self.out.wraps_kept.iter().filter(|&(_, &so)| so) {
             let Expr::Binary { op, lhs, rhs } = self.ast.exprs[id] else {
                 continue;
             };
@@ -969,7 +963,7 @@ impl Prover<'_> {
                 span,
             });
         }
-        for (&id, _) in self.endless.iter().filter(|&(_, &so)| so) {
+        for (&id, _) in self.out.endless.iter().filter(|&(_, &so)| so) {
             let whole = self.ast.stmts.span(id);
             let (span, condition) = match self.ast.stmts[id] {
                 Stmt::While { condition, .. } => {
@@ -990,7 +984,7 @@ impl Prover<'_> {
             };
             found.push(Found::NeverEnds { span, condition });
         }
-        for (&(id, at), _) in self.arms_never.iter().filter(|&(_, &so)| so) {
+        for (&(id, at), _) in self.out.arms_never.iter().filter(|&(_, &so)| so) {
             let Expr::Match { ref arms, .. } = self.ast.exprs[id] else {
                 continue;
             };
@@ -1019,7 +1013,7 @@ impl Prover<'_> {
                 fix,
             });
         }
-        for (&id, _) in self.clamps_kept.iter().filter(|&(_, &so)| so) {
+        for (&id, _) in self.out.clamps_kept.iter().filter(|&(_, &so)| so) {
             let Expr::MethodCall {
                 receiver,
                 ref method,
