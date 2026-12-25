@@ -19,6 +19,9 @@ use super::{LIBC, identifier, macros, top_level};
 use som_lang::Primitive;
 use std::collections::BTreeMap;
 
+/// The header of all of Windows' own API.
+const WINDOWS_HEADER: &str = "windows.h";
+
 /// The header's declarations as som source, and where each is declared: lines of
 /// `name\tfile\tline`, for [`super::origins`].
 pub(super) fn generate(
@@ -32,12 +35,18 @@ pub(super) fn generate(
     target: &Target,
 ) -> (String, String) {
     let decls = top_level(json);
+    // All of Windows' own API, which its sockets' headers bring in: not the C library's.
+    let left_out = match library {
+        Some(LIBC) => macros::read_through(preprocessed, WINDOWS_HEADER),
+        _ => HashSet::new(),
+    };
     let mut emitter = Emitter {
         decls,
         docs: Docs::of(json),
         library,
         header,
         own_dirs,
+        left_out,
         origins: String::new(),
     };
     let mut c = Converter::of(decls, target);
@@ -195,6 +204,8 @@ struct Emitter<'a> {
     /// Directories whose headers are the library's too, besides those named like it: what a
     /// package says its C code's `headers` are.
     own_dirs: &'a [std::path::PathBuf],
+    /// Files whose functions and constants aren't written.
+    left_out: HashSet<String>,
     /// Lines of `name\tfile\tline`.
     origins: String,
 }
@@ -238,6 +249,10 @@ impl<'a> Emitter<'a> {
             if exported.is_some_and(|names| !names.contains(name)) {
                 continue;
             }
+            let file = decl["id"].as_str().and_then(|id| self.docs.files.get(id));
+            if file.is_some_and(|file| self.left_out.contains(file)) {
+                continue;
+            }
             // Only in the header, so no library has it to link: Windows' `printf_s`.
             if decl["storageClass"] == "static" {
                 let _ = writeln!(
@@ -256,8 +271,12 @@ impl<'a> Emitter<'a> {
             if self.library == Some(LIBC) && internal {
                 continue;
             }
-            // `InitWindow` is `init_window`, and links back to it.
-            let som_name = identifier(&snake_case(name));
+            // `InitWindow` is `init_window`, and links back to it by what the library's file exports.
+            // The C library has no file to look in: `WSAStartup` stays as it is.
+            let som_name = match self.library == Some(LIBC) {
+                true => identifier(name),
+                false => identifier(&snake_case(name)),
+            };
             if let Some(other) = functions.names.get(&som_name) {
                 if other != name {
                     let _ = writeln!(
@@ -325,8 +344,22 @@ impl<'a> Emitter<'a> {
             .cloned()
             .collect();
         let (library, header, own_dirs) = (self.library, self.header, self.own_dirs);
+        // Of what's left out, the constants a header that isn't defines too, if nothing did before
+        // it: `WSAEWOULDBLOCK`, in `winerror.h` and `_wsa_errnos.h`.
+        let left_out = &self.left_out;
+        let kept = match left_out.is_empty() {
+            true => HashSet::new(),
+            false => {
+                let files = macros::files_read(preprocessed);
+                macros::names_defined_in(files.difference(left_out).map(String::as_str))
+            }
+        };
         let wanted = |file: &str, name: &str| match library {
-            Some(LIBC) => !file.starts_with('<') && !name.starts_with('_'),
+            Some(LIBC) => {
+                !file.starts_with('<')
+                    && !name.starts_with('_')
+                    && (!left_out.contains(file) || kept.contains(name))
+            }
             _ => macros::library_file(file, header, own_dirs),
         };
         let record = |ty: &str| {
@@ -341,8 +374,22 @@ impl<'a> Emitter<'a> {
                     .collect(),
             })
         };
-        let (constants, origins, written) =
+        let (mut constants, origins, mut written) =
             macros::constants(preprocessed, &wanted, &record, &taken, &c.target);
+        if library == Some(LIBC) {
+            let values = enum_values(self.decls);
+            for (name, file) in macros::of_themselves(preprocessed) {
+                let value = values.get(name.as_str()).filter(|_| {
+                    wanted(&file, &name) && !taken.contains(&name) && !som_lexer::is_reserved(&name)
+                });
+                if let Some(value) = value.and_then(|v| i32::try_from(*v).ok())
+                    && written.insert(name.clone())
+                {
+                    let _ = writeln!(constants, "pub @const {name}: i32 = {value};");
+                }
+            }
+            constants.push('\n');
+        }
         self.origins.push_str(&origins);
         (constants, written)
     }
@@ -740,6 +787,24 @@ fn shared_prefix<'a>(names: &[&'a str]) -> &'a str {
         shared = &shared[..common];
     }
     shared.rfind('_').map_or("", |i| &shared[..=i])
+}
+
+/// Every enum's constants, each with its number.
+fn enum_values(decls: &[Value]) -> HashMap<&str, i128> {
+    let mut values = HashMap::new();
+    for decl in decls.iter().filter(|d| d["kind"] == "EnumDecl") {
+        let mut value: i128 = -1;
+        for constant in decl["inner"].as_array().into_iter().flatten() {
+            if constant["kind"] != "EnumConstantDecl" {
+                continue;
+            }
+            value = constant_value(constant).unwrap_or(value + 1);
+            if let Some(name) = constant["name"].as_str() {
+                values.insert(name, value);
+            }
+        }
+    }
+    values
 }
 
 /// The number written for an enum constant, `= 87`, as clang worked it out.

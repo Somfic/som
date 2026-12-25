@@ -254,6 +254,54 @@ fn functions_som_cannot_express_are_left_out() {
 }
 
 #[test]
+fn structs_with_unnamed_parts_or_bit_fields_are_left_out() {
+    // Their layout isn't one som can say: a function taking one by value isn't imported.
+    let dir = project();
+    let mut header = std::fs::read_to_string(dir.path().join("demo.h")).unwrap();
+    header.push_str(
+        "typedef struct Address { union { int word; char byte; } parts; } Address;
+typedef struct Choice { int kind; union { int a; float b; }; } Choice;
+typedef struct Flags { unsigned on : 1; unsigned rest : 31; } Flags;
+int demo_address(Address address);
+int demo_choice(Choice choice);
+int demo_flags(Flags flags);
+",
+    );
+    std::fs::write(dir.path().join("demo.h"), header).unwrap();
+    let mut source = std::fs::read_to_string(dir.path().join("demo.c")).unwrap();
+    source.push_str(
+        "int demo_address(Address address) { return address.parts.word; }
+int demo_choice(Choice choice) { return choice.a; }
+int demo_flags(Flags flags) { return flags.on; }
+",
+    );
+    std::fs::write(dir.path().join("demo.c"), source).unwrap();
+    let library = match cfg!(target_os = "macos") {
+        true => "libdemo.dylib",
+        false => "libdemo.so",
+    };
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(dir.path().join(library))
+        .arg(dir.path().join("demo.c"))
+        .status()
+        .unwrap();
+    assert!(built.success());
+    for (call, expected) in [
+        ("demo_address(0)", vec!["UnknownFunction"]),
+        ("demo_choice(0)", vec!["UnknownFunction"]),
+        ("demo_flags(0)", vec!["UnknownFunction"]),
+        ("demo_add(1, 2)", vec![]),
+    ] {
+        let main = write(
+            dir.path(),
+            &format!("extern \"demo\" from \"demo.h\"; fn main() -> i32 {{ demo::{call} }}"),
+        );
+        assert_eq!(kinds(check(&main, &Options::default())), expected, "{call}");
+    }
+}
+
+#[test]
 fn a_missing_header_is_reported() {
     let dir = project();
     let main = write(dir.path(), "extern \"demo\" from \"nope.h\"; fn main() {}");

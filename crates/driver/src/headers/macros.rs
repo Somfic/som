@@ -164,6 +164,64 @@ fn defines(preprocessed: &str) -> Vec<Define> {
     found
 }
 
+/// The files the preprocessor read only through `header` (`windows.h`), itself among them: those
+/// first included by it, or by what it includes.
+pub(super) fn read_through(preprocessed: &str, header: &str) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    let mut through = HashSet::new();
+    let mut open: Vec<&str> = Vec::new();
+    for text in preprocessed.lines() {
+        // `# 1 "windows.h" 1 3`: into a file, or with `2`, back out of one.
+        let Some((name, flags)) = (text.strip_prefix("# "))
+            .and_then(|marker| marker.split_once(" \""))
+            .and_then(|(_, rest)| rest.split_once('"'))
+        else {
+            continue;
+        };
+        let has = |flag: &str| flags.split_whitespace().any(|f| f == flag);
+        if has("2") {
+            open.pop();
+        } else if has("1") {
+            open.push(name);
+            let within = (open.iter()).any(|f| Path::new(f).file_name() == Some(header.as_ref()));
+            if seen.insert(name) && within {
+                through.insert(name.to_string());
+            }
+        }
+    }
+    through
+}
+
+/// The names each of `files` has a `#define` for, whether or not the preprocessor took it: one
+/// that another file defined first is still the file's.
+pub(super) fn names_defined_in<'a>(files: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for text in files.filter_map(|file| std::fs::read_to_string(file).ok()) {
+        let defined = (text.lines())
+            .filter_map(|line| line.trim_start().strip_prefix('#')?.trim_start().strip_prefix("define"))
+            .filter_map(|rest| rest.split_whitespace().next());
+        names.extend(defined.map(str::to_string));
+    }
+    names
+}
+
+/// The files the preprocessor read.
+pub(super) fn files_read(preprocessed: &str) -> HashSet<String> {
+    (preprocessed.lines())
+        .filter_map(|text| text.strip_prefix("# ")?.split_once(" \"")?.1.split_once('"'))
+        .map(|(name, _)| name.to_string())
+        .collect()
+}
+
+/// The definitions that stand for themselves, by name and file: `#define SOCK_STREAM SOCK_STREAM`,
+/// which is how glibc says an enum's constant is there.
+pub(super) fn of_themselves(preprocessed: &str) -> Vec<(String, String)> {
+    (defines(preprocessed).into_iter())
+        .filter(|d| d.name == d.body)
+        .map(|d| (d.name, d.file))
+        .collect()
+}
+
 /// C's integer types a definition's value can have: `int`, `unsigned`, `long`, `unsigned
 /// long`, from narrowest to widest as C ranks them when they meet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

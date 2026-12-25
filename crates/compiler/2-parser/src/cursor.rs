@@ -158,6 +158,7 @@ impl Parser<'_> {
     pub(crate) fn skip_trivia(&mut self) {
         while self.peek().is_trivia() {
             self.pos += 1;
+            self.fuel.set(crate::FUEL);
         }
     }
 

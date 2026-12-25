@@ -660,7 +660,9 @@ impl Target {
                 "-Wl,--export=malloc",
                 "-Wl,--export=free",
             ],
-            Os::MacOs | Os::Windows => &[],
+            // Its sockets, which are the C library's elsewhere: in the program only if it uses them.
+            Os::Windows => &["-lws2_32"],
+            Os::MacOs => &[],
         }
     }
 
@@ -715,6 +717,8 @@ impl Target {
             "process.h",
             "errno.h",
             "dirent.h",
+            "winsock2.h",
+            "ws2tcpip.h",
         ];
         const POSIX: &[&str] = &[
             "stdio.h",
@@ -728,6 +732,10 @@ impl Target {
             "sys/wait.h",
             "errno.h",
             "dirent.h",
+            "sys/socket.h",
+            "netinet/in.h",
+            "arpa/inet.h",
+            "unistd.h",
         ];
         // WASI has no processes to start or wait for.
         const WASI: &[&str] = &[

@@ -2055,7 +2055,7 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
     }
 }
 
-/// Writes `std/c/<system>.som` for each of `LIBC_TARGETS`.
+/// Writes `std/c/<system>.som`, laid out as `som format` does, for each of `LIBC_TARGETS`.
 #[cfg(debug_assertions)]
 fn generate_libc(cc: String) -> ExitCode {
     let Some(std) = som_driver::stdlib::root() else {
@@ -2078,6 +2078,9 @@ fn generate_libc(cc: String) -> ExitCode {
         };
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
         let written = som_driver::libc_bindings(&scratch, &toolchain)
+            .and_then(|text| {
+                som_fmt::format(&text, &som_fmt::Options::default()).map_err(|e| e.to_string())
+            })
             .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         match written {
             Ok(()) => ui::success("wrote", message::path(path.display())),

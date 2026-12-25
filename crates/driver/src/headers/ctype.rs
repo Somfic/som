@@ -377,6 +377,9 @@ impl Converter {
         if text.contains('[') {
             return Err("it uses an array".into());
         }
+        if is_unnamed(text) {
+            return Err("it uses an unnamed struct or union".into());
+        }
         // A function pointer, `void (*)(int, void *)`: the function type, `fn(i32, *)`, so
         // what's given is checked; `*` where som can't say what it takes.
         if text.contains('(') {
@@ -583,8 +586,13 @@ impl Converter {
         };
         let mut converted = Vec::new();
         for field in fields.iter().filter(|f| f["kind"] == "FieldDecl") {
-            let name = field["name"].as_str().unwrap_or_default().to_string();
-            match self.ty(self.type_text(&field["type"])) {
+            let name = field["name"].as_str().unwrap_or("(unnamed)").to_string();
+            // `unsigned flag : 1`: a few bits of what C packs together, not a field of its type.
+            let ty = match field["isBitfield"] == true {
+                true => Err("it's a bit-field".to_string()),
+                false => self.ty(self.type_text(&field["type"])),
+            };
+            match ty {
                 Ok(ty) => converted.push((name, ty)),
                 Err(reason) => {
                     let reason = format!(
@@ -599,6 +607,12 @@ impl Converter {
         self.structs.insert(name.clone(), converted);
         Ok(name)
     }
+}
+
+/// Whether `text` is a struct, union or enum without a name, itself rather than a pointer to it, as
+/// clang writes one: `union in_addr::(unnamed at inaddr.h:15:3)`.
+fn is_unnamed(text: &str) -> bool {
+    (text.contains("(unnamed ") || text.contains("(anonymous ")) && !text.ends_with('*')
 }
 
 /// `text` without `restrict`, a promise to the C compiler that pointers don't overlap,
@@ -680,6 +694,9 @@ mod tests {
         assert_eq!(c.ty("const Handle *").unwrap(), "*");
         assert_eq!(c.ty("Handle").unwrap(), "Opaque");
         assert!(c.ty("float [4]").is_err());
+        let unnamed = "union in_addr::(unnamed at inaddr.h:15:3)";
+        assert!(c.ty(unnamed).is_err());
+        assert_eq!(c.ty(&format!("{unnamed} *")).unwrap(), "*");
     }
 
     #[test]

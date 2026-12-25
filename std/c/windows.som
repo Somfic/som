@@ -98,7 +98,6 @@
 // skipped _vsnwprintf_s: it's `static`, defined in the header
 // skipped _snwprintf_s_l: it's `static`, defined in the header
 // skipped _snwprintf_s: it's `static`, defined in the header
-// skipped _Exit: in som it would be called _exit, like _exit
 // skipped atexit: its return type is too complex
 // skipped at_quick_exit: its return type is too complex
 // skipped bsearch: its return type is too complex
@@ -182,6 +181,57 @@
 // skipped clock_gettime: it's `static`, defined in the header
 // skipped clock_settime: it's `static`, defined in the header
 // skipped _getdllprocaddr: its return type is too complex
+// skipped inet_ntoa: it uses `in_addr`, whose field `S_un` can't be expressed (it uses an unnamed struct or union)
+
+pub struct Addrinfo {
+    pub ai_flags: i32
+    pub ai_family: i32
+    pub ai_socktype: i32
+    pub ai_protocol: i32
+    pub ai_addrlen: usize
+    pub ai_canonname: *
+    pub ai_addr: *
+    pub ai_next: *
+}
+
+pub struct AddrinfoW {
+    pub ai_flags: i32
+    pub ai_family: i32
+    pub ai_socktype: i32
+    pub ai_protocol: i32
+    pub ai_addrlen: usize
+    pub ai_canonname: *
+    pub ai_addr: *
+    pub ai_next: *
+}
+
+pub struct AddrinfoexA {
+    pub ai_flags: i32
+    pub ai_family: i32
+    pub ai_socktype: i32
+    pub ai_protocol: i32
+    pub ai_addrlen: usize
+    pub ai_canonname: *
+    pub ai_addr: *
+    pub ai_blob: *
+    pub ai_bloblen: usize
+    pub ai_provider: *
+    pub ai_next: *
+}
+
+pub struct AddrinfoexW {
+    pub ai_flags: i32
+    pub ai_family: i32
+    pub ai_socktype: i32
+    pub ai_protocol: i32
+    pub ai_addrlen: usize
+    pub ai_canonname: *
+    pub ai_addr: *
+    pub ai_blob: *
+    pub ai_bloblen: usize
+    pub ai_provider: *
+    pub ai_next: *
+}
 
 pub struct Complex {
     pub x: f64
@@ -201,6 +251,21 @@ pub struct Exception {
     pub retval: f64
 }
 
+pub struct Flowspec {
+    pub token_rate: u32
+    pub token_bucket_size: u32
+    pub peak_bandwidth: u32
+    pub latency: u32
+    pub delay_variation: u32
+    pub service_type: u32
+    pub max_sdu_size: u32
+    pub minimum_policed_size: u32
+}
+
+pub struct HWND {
+    pub unused: i32
+}
+
 pub struct LdivT {
     pub quot: i32
     pub rem: i32
@@ -209,6 +274,40 @@ pub struct LdivT {
 pub struct LocaleinfoStruct {
     pub locinfo: Threadlocaleinfostruct
     pub mbcinfo: Threadmbcinfostruct
+}
+
+pub struct Pollfd {
+    pub fd: u64
+    pub events: i16
+    pub revents: i16
+}
+
+pub struct QualityOfService {
+    pub sending_flowspec: Flowspec
+    pub receiving_flowspec: Flowspec
+    pub provider_specific: WSABUF
+}
+
+pub struct SOCKETADDRESS {
+    pub lp_sockaddr: *
+    pub i_sockaddr_length: i32
+}
+
+pub struct SOCKETSECURITYQUERYINFO {
+    pub security_protocol: i32
+    pub flags: u32
+    pub peer_application_access_token_handle: u64
+    pub peer_machine_access_token_handle: u64
+}
+
+pub struct SOCKETSECURITYSETTINGS {
+    pub security_protocol: i32
+    pub security_flags: u32
+}
+
+pub struct TagBLOB {
+    pub cb_size: u32
+    pub p_blob_data: *
 }
 
 pub struct Timeb {
@@ -269,6 +368,73 @@ pub struct Tm {
     pub tm_wday: i32
     pub tm_yday: i32
     pub tm_isdst: i32
+}
+
+pub struct WSABUF {
+    pub len: u32
+    pub buf: *
+}
+
+/// FIXME: WSAMSG originally lived in mswsock.h,
+/// newer SDKs moved it into a new ws2def.h. for
+/// now we keep it here.
+pub struct WSAMSG {
+    pub name: *
+    pub namelen: i32
+    pub lp_buffers: *
+    pub dw_buffer_count: u32
+    pub control: WSABUF
+    pub dw_flags: u32
+}
+
+pub struct WSAQuerySetA {
+    pub dw_size: u32
+    pub lpsz_service_instance_name: *
+    pub lp_service_class_id: *
+    pub lp_version: *
+    pub lpsz_comment: *
+    pub dw_name_space: u32
+    pub lp_ns_provider_id: *
+    pub lpsz_context: *
+    pub dw_number_of_protocols: u32
+    pub lpafp_protocols: *
+    pub lpsz_query_string: *
+    pub dw_number_of_cs_addrs: u32
+    pub lpcsa_buffer: *
+    pub dw_output_flags: u32
+    pub lp_blob: *
+}
+
+pub struct WSAQuerySetW {
+    pub dw_size: u32
+    pub lpsz_service_instance_name: *
+    pub lp_service_class_id: *
+    pub lp_version: *
+    pub lpsz_comment: *
+    pub dw_name_space: u32
+    pub lp_ns_provider_id: *
+    pub lpsz_context: *
+    pub dw_number_of_protocols: u32
+    pub lpafp_protocols: *
+    pub lpsz_query_string: *
+    pub dw_number_of_cs_addrs: u32
+    pub lpcsa_buffer: *
+    pub dw_output_flags: u32
+    pub lp_blob: *
+}
+
+pub struct WSAServiceClassInfoA {
+    pub lp_service_class_id: *
+    pub lpsz_service_class_name: *
+    pub dw_count: u32
+    pub lp_class_infos: *
+}
+
+pub struct WSAServiceClassInfoW {
+    pub lp_service_class_id: *
+    pub lpsz_service_class_name: *
+    pub dw_count: u32
+    pub lp_class_infos: *
 }
 
 pub @const USE___UUIDOF: i32 = 0
@@ -461,6 +627,658 @@ pub @const ETXTBSY: i32 = 139
 pub @const ELOOP: i32 = 114
 pub @const EPROTOTYPE: i32 = 136
 pub @const EOVERFLOW: i32 = 132
+pub @const INCL_WINSOCK_API_TYPEDEFS: i32 = 0
+pub @const WSABASEERR: i32 = 10000
+pub @const WSAEINTR: i32 = 10004
+pub @const WSAEBADF: i32 = 10009
+pub @const WSAEACCES: i32 = 10013
+pub @const WSAEFAULT: i32 = 10014
+pub @const WSAEINVAL: i32 = 10022
+pub @const WSAEMFILE: i32 = 10024
+pub @const WSAEWOULDBLOCK: i32 = 10035
+pub @const WSAEINPROGRESS: i32 = 10036
+pub @const WSAEALREADY: i32 = 10037
+pub @const WSAENOTSOCK: i32 = 10038
+pub @const WSAEDESTADDRREQ: i32 = 10039
+pub @const WSAEMSGSIZE: i32 = 10040
+pub @const WSAEPROTOTYPE: i32 = 10041
+pub @const WSAENOPROTOOPT: i32 = 10042
+pub @const WSAEPROTONOSUPPORT: i32 = 10043
+pub @const WSAESOCKTNOSUPPORT: i32 = 10044
+pub @const WSAEOPNOTSUPP: i32 = 10045
+pub @const WSAEPFNOSUPPORT: i32 = 10046
+pub @const WSAEAFNOSUPPORT: i32 = 10047
+pub @const WSAEADDRINUSE: i32 = 10048
+pub @const WSAEADDRNOTAVAIL: i32 = 10049
+pub @const WSAENETDOWN: i32 = 10050
+pub @const WSAENETUNREACH: i32 = 10051
+pub @const WSAENETRESET: i32 = 10052
+pub @const WSAECONNABORTED: i32 = 10053
+pub @const WSAECONNRESET: i32 = 10054
+pub @const WSAENOBUFS: i32 = 10055
+pub @const WSAEISCONN: i32 = 10056
+pub @const WSAENOTCONN: i32 = 10057
+pub @const WSAESHUTDOWN: i32 = 10058
+pub @const WSAETOOMANYREFS: i32 = 10059
+pub @const WSAETIMEDOUT: i32 = 10060
+pub @const WSAECONNREFUSED: i32 = 10061
+pub @const WSAELOOP: i32 = 10062
+pub @const WSAENAMETOOLONG: i32 = 10063
+pub @const WSAEHOSTDOWN: i32 = 10064
+pub @const WSAEHOSTUNREACH: i32 = 10065
+pub @const WSAENOTEMPTY: i32 = 10066
+pub @const WSAEPROCLIM: i32 = 10067
+pub @const WSAEUSERS: i32 = 10068
+pub @const WSAEDQUOT: i32 = 10069
+pub @const WSAESTALE: i32 = 10070
+pub @const WSAEREMOTE: i32 = 10071
+pub @const WSASYSNOTREADY: i32 = 10091
+pub @const WSAVERNOTSUPPORTED: i32 = 10092
+pub @const WSANOTINITIALISED: i32 = 10093
+pub @const WSAEDISCON: i32 = 10101
+pub @const WSAENOMORE: i32 = 10102
+pub @const WSAECANCELLED: i32 = 10103
+pub @const WSAEINVALIDPROCTABLE: i32 = 10104
+pub @const WSAEINVALIDPROVIDER: i32 = 10105
+pub @const WSAEPROVIDERFAILEDINIT: i32 = 10106
+pub @const WSASYSCALLFAILURE: i32 = 10107
+pub @const WSASERVICE_NOT_FOUND: i32 = 10108
+pub @const WSATYPE_NOT_FOUND: i32 = 10109
+pub @const WSA_E_NO_MORE: i32 = 10110
+pub @const WSA_E_CANCELLED: i32 = 10111
+pub @const WSAEREFUSED: i32 = 10112
+pub @const WSAHOST_NOT_FOUND: i32 = 11001
+pub @const WSATRY_AGAIN: i32 = 11002
+pub @const WSANO_RECOVERY: i32 = 11003
+pub @const WSANO_DATA: i32 = 11004
+pub @const WSA_QOS_RECEIVERS: i32 = 11005
+pub @const WSA_QOS_SENDERS: i32 = 11006
+pub @const WSA_QOS_NO_SENDERS: i32 = 11007
+pub @const WSA_QOS_NO_RECEIVERS: i32 = 11008
+pub @const WSA_QOS_REQUEST_CONFIRMED: i32 = 11009
+pub @const WSA_QOS_ADMISSION_FAILURE: i32 = 11010
+pub @const WSA_QOS_POLICY_FAILURE: i32 = 11011
+pub @const WSA_QOS_BAD_STYLE: i32 = 11012
+pub @const WSA_QOS_BAD_OBJECT: i32 = 11013
+pub @const WSA_QOS_TRAFFIC_CTRL_ERROR: i32 = 11014
+pub @const WSA_QOS_GENERIC_ERROR: i32 = 11015
+pub @const WSA_QOS_ESERVICETYPE: i32 = 11016
+pub @const WSA_QOS_EFLOWSPEC: i32 = 11017
+pub @const WSA_QOS_EPROVSPECBUF: i32 = 11018
+pub @const WSA_QOS_EFILTERSTYLE: i32 = 11019
+pub @const WSA_QOS_EFILTERTYPE: i32 = 11020
+pub @const WSA_QOS_EFILTERCOUNT: i32 = 11021
+pub @const WSA_QOS_EOBJLENGTH: i32 = 11022
+pub @const WSA_QOS_EFLOWCOUNT: i32 = 11023
+pub @const WSA_QOS_EUNKNOWNPSOBJ: i32 = 11024
+pub @const WSA_QOS_EPOLICYOBJ: i32 = 11025
+pub @const WSA_QOS_EFLOWDESC: i32 = 11026
+pub @const WSA_QOS_EPSFLOWSPEC: i32 = 11027
+pub @const WSA_QOS_EPSFILTERSPEC: i32 = 11028
+pub @const WSA_QOS_ESDMODEOBJ: i32 = 11029
+pub @const WSA_QOS_ESHAPERATEOBJ: i32 = 11030
+pub @const WSA_QOS_RESERVED_PETYPE: i32 = 11031
+pub @const SOCKET_ERROR: i32 = -1
+pub @const FD_SETSIZE: i32 = 64
+pub @const WSADESCRIPTION_LEN: i32 = 256
+pub @const WSASYS_STATUS_LEN: i32 = 128
+pub @const IOCPARM_MASK: i32 = 127
+pub @const IOC_VOID: i32 = 536870912
+pub @const IOC_OUT: i32 = 1073741824
+pub @const IOC_IN: u32 = 2147483648
+pub @const IOC_INOUT: u32 = 3221225472
+pub @const IPPROTO_IP: i32 = 0
+pub @const IPPROTO_HOPOPTS: i32 = 0
+pub @const IPPROTO_ICMP: i32 = 1
+pub @const IPPROTO_IGMP: i32 = 2
+pub @const IPPROTO_GGP: i32 = 3
+pub @const IPPROTO_IPV4: i32 = 4
+pub @const IPPROTO_ST: i32 = 5
+pub @const IPPROTO_TCP: i32 = 6
+pub @const IPPROTO_CBT: i32 = 7
+pub @const IPPROTO_EGP: i32 = 8
+pub @const IPPROTO_IGP: i32 = 9
+pub @const IPPROTO_PUP: i32 = 12
+pub @const IPPROTO_UDP: i32 = 17
+pub @const IPPROTO_IDP: i32 = 22
+pub @const IPPROTO_RDP: i32 = 27
+pub @const IPPROTO_IPV6: i32 = 41
+pub @const IPPROTO_ROUTING: i32 = 43
+pub @const IPPROTO_FRAGMENT: i32 = 44
+pub @const IPPROTO_ESP: i32 = 50
+pub @const IPPROTO_AH: i32 = 51
+pub @const IPPROTO_ICMPV6: i32 = 58
+pub @const IPPROTO_NONE: i32 = 59
+pub @const IPPROTO_DSTOPTS: i32 = 60
+pub @const IPPROTO_ND: i32 = 77
+pub @const IPPROTO_ICLFXBM: i32 = 78
+pub @const IPPROTO_PIM: i32 = 103
+pub @const IPPROTO_PGM: i32 = 113
+pub @const IPPROTO_L2TP: i32 = 115
+pub @const IPPROTO_SCTP: i32 = 132
+pub @const IPPROTO_RAW: i32 = 255
+pub @const IPPROTO_MAX: i32 = 256
+pub @const IPPORT_ECHO: i32 = 7
+pub @const IPPORT_DISCARD: i32 = 9
+pub @const IPPORT_SYSTAT: i32 = 11
+pub @const IPPORT_DAYTIME: i32 = 13
+pub @const IPPORT_NETSTAT: i32 = 15
+pub @const IPPORT_FTP: i32 = 21
+pub @const IPPORT_TELNET: i32 = 23
+pub @const IPPORT_SMTP: i32 = 25
+pub @const IPPORT_TIMESERVER: i32 = 37
+pub @const IPPORT_NAMESERVER: i32 = 42
+pub @const IPPORT_WHOIS: i32 = 43
+pub @const IPPORT_MTP: i32 = 57
+pub @const IPPORT_TFTP: i32 = 69
+pub @const IPPORT_RJE: i32 = 77
+pub @const IPPORT_FINGER: i32 = 79
+pub @const IPPORT_TTYLINK: i32 = 87
+pub @const IPPORT_SUPDUP: i32 = 95
+pub @const IPPORT_EXECSERVER: i32 = 512
+pub @const IPPORT_LOGINSERVER: i32 = 513
+pub @const IPPORT_CMDSERVER: i32 = 514
+pub @const IPPORT_EFSSERVER: i32 = 520
+pub @const IPPORT_BIFFUDP: i32 = 512
+pub @const IPPORT_WHOSERVER: i32 = 513
+pub @const IPPORT_ROUTESERVER: i32 = 520
+pub @const IPPORT_RESERVED: i32 = 1024
+pub @const IMPLINK_IP: i32 = 155
+pub @const IMPLINK_LOWEXPER: i32 = 156
+pub @const IMPLINK_HIGHEXPER: i32 = 158
+pub @const IN_CLASSA_NET: u32 = 4278190080
+pub @const IN_CLASSA_NSHIFT: i32 = 24
+pub @const IN_CLASSA_HOST: i32 = 16777215
+pub @const IN_CLASSA_MAX: i32 = 128
+pub @const IN_CLASSB_NET: u32 = 4294901760
+pub @const IN_CLASSB_NSHIFT: i32 = 16
+pub @const IN_CLASSB_HOST: i32 = 65535
+pub @const IN_CLASSB_MAX: i32 = 65536
+pub @const IN_CLASSC_NET: u32 = 4294967040
+pub @const IN_CLASSC_NSHIFT: i32 = 8
+pub @const IN_CLASSC_HOST: i32 = 255
+pub @const IN_CLASSD_NET: u32 = 4026531840
+pub @const IN_CLASSD_NSHIFT: i32 = 28
+pub @const IN_CLASSD_HOST: i32 = 268435455
+pub @const INADDR_LOOPBACK: i32 = 2130706433
+pub @const INADDR_NONE: u32 = 4294967295
+pub @const FROM_PROTOCOL_INFO: i32 = -1
+pub @const SOCK_STREAM: i32 = 1
+pub @const SOCK_DGRAM: i32 = 2
+pub @const SOCK_RAW: i32 = 3
+pub @const SOCK_RDM: i32 = 4
+pub @const SOCK_SEQPACKET: i32 = 5
+pub @const SO_DEBUG: i32 = 1
+pub @const SO_ACCEPTCONN: i32 = 2
+pub @const SO_REUSEADDR: i32 = 4
+pub @const SO_KEEPALIVE: i32 = 8
+pub @const SO_DONTROUTE: i32 = 16
+pub @const SO_BROADCAST: i32 = 32
+pub @const SO_USELOOPBACK: i32 = 64
+pub @const SO_LINGER: i32 = 128
+pub @const SO_OOBINLINE: i32 = 256
+pub @const SO_DONTLINGER: i32 = -129
+pub @const SO_EXCLUSIVEADDRUSE: i32 = -5
+pub @const SO_SNDBUF: i32 = 4097
+pub @const SO_RCVBUF: i32 = 4098
+pub @const SO_SNDLOWAT: i32 = 4099
+pub @const SO_RCVLOWAT: i32 = 4100
+pub @const SO_SNDTIMEO: i32 = 4101
+pub @const SO_RCVTIMEO: i32 = 4102
+pub @const SO_ERROR: i32 = 4103
+pub @const SO_TYPE: i32 = 4104
+pub @const SO_GROUP_ID: i32 = 8193
+pub @const SO_GROUP_PRIORITY: i32 = 8194
+pub @const SO_MAX_MSG_SIZE: i32 = 8195
+pub @const SO_PROTOCOL_INFOA: i32 = 8196
+pub @const SO_PROTOCOL_INFOW: i32 = 8197
+pub @const PVD_CONFIG: i32 = 12289
+pub @const SO_CONDITIONAL_ACCEPT: i32 = 12290
+pub @const TCP_NODELAY: i32 = 1
+pub @const AF_UNSPEC: i32 = 0
+pub @const AF_UNIX: i32 = 1
+pub @const AF_INET: i32 = 2
+pub @const AF_IMPLINK: i32 = 3
+pub @const AF_PUP: i32 = 4
+pub @const AF_CHAOS: i32 = 5
+pub @const AF_NS: i32 = 6
+pub @const AF_IPX: i32 = 6
+pub @const AF_ISO: i32 = 7
+pub @const AF_OSI: i32 = 7
+pub @const AF_ECMA: i32 = 8
+pub @const AF_DATAKIT: i32 = 9
+pub @const AF_CCITT: i32 = 10
+pub @const AF_SNA: i32 = 11
+pub @const AF_DECnet: i32 = 12
+pub @const AF_DLI: i32 = 13
+pub @const AF_LAT: i32 = 14
+pub @const AF_HYLINK: i32 = 15
+pub @const AF_APPLETALK: i32 = 16
+pub @const AF_NETBIOS: i32 = 17
+pub @const AF_VOICEVIEW: i32 = 18
+pub @const AF_FIREFOX: i32 = 19
+pub @const AF_UNKNOWN1: i32 = 20
+pub @const AF_BAN: i32 = 21
+pub @const AF_ATM: i32 = 22
+pub @const AF_INET6: i32 = 23
+pub @const AF_CLUSTER: i32 = 24
+pub @const AF_12844: i32 = 25
+pub @const AF_IRDA: i32 = 26
+pub @const AF_NETDES: i32 = 28
+pub @const AF_TCNPROCESS: i32 = 29
+pub @const AF_TCNMESSAGE: i32 = 30
+pub @const AF_ICLFXBM: i32 = 31
+pub @const AF_BTH: i32 = 32
+pub @const AF_MAX: i32 = 33
+pub @const PF_UNSPEC: i32 = 0
+pub @const PF_UNIX: i32 = 1
+pub @const PF_INET: i32 = 2
+pub @const PF_IMPLINK: i32 = 3
+pub @const PF_PUP: i32 = 4
+pub @const PF_CHAOS: i32 = 5
+pub @const PF_NS: i32 = 6
+pub @const PF_IPX: i32 = 6
+pub @const PF_ISO: i32 = 7
+pub @const PF_OSI: i32 = 7
+pub @const PF_ECMA: i32 = 8
+pub @const PF_DATAKIT: i32 = 9
+pub @const PF_CCITT: i32 = 10
+pub @const PF_SNA: i32 = 11
+pub @const PF_DECnet: i32 = 12
+pub @const PF_DLI: i32 = 13
+pub @const PF_LAT: i32 = 14
+pub @const PF_HYLINK: i32 = 15
+pub @const PF_APPLETALK: i32 = 16
+pub @const PF_VOICEVIEW: i32 = 18
+pub @const PF_FIREFOX: i32 = 19
+pub @const PF_UNKNOWN1: i32 = 20
+pub @const PF_BAN: i32 = 21
+pub @const PF_ATM: i32 = 22
+pub @const PF_INET6: i32 = 23
+pub @const PF_BTH: i32 = 32
+pub @const PF_MAX: i32 = 33
+pub @const SOL_SOCKET: i32 = 65535
+pub @const SOMAXCONN: i32 = 2147483647
+pub @const MSG_OOB: i32 = 1
+pub @const MSG_PEEK: i32 = 2
+pub @const MSG_DONTROUTE: i32 = 4
+pub @const MSG_WAITALL: i32 = 8
+pub @const MSG_PUSH_IMMEDIATE: i32 = 32
+pub @const MSG_PARTIAL: i32 = 32768
+pub @const MSG_INTERRUPT: i32 = 16
+pub @const MSG_MAXIOVLEN: i32 = 16
+pub @const MAXGETHOSTSTRUCT: i32 = 1024
+pub @const FD_READ_BIT: i32 = 0
+pub @const FD_READ: i32 = 1
+pub @const FD_WRITE_BIT: i32 = 1
+pub @const FD_WRITE: i32 = 2
+pub @const FD_OOB_BIT: i32 = 2
+pub @const FD_OOB: i32 = 4
+pub @const FD_ACCEPT_BIT: i32 = 3
+pub @const FD_ACCEPT: i32 = 8
+pub @const FD_CONNECT_BIT: i32 = 4
+pub @const FD_CONNECT: i32 = 16
+pub @const FD_CLOSE_BIT: i32 = 5
+pub @const FD_CLOSE: i32 = 32
+pub @const FD_QOS_BIT: i32 = 6
+pub @const FD_QOS: i32 = 64
+pub @const FD_GROUP_QOS_BIT: i32 = 7
+pub @const FD_GROUP_QOS: i32 = 128
+pub @const FD_ROUTING_INTERFACE_CHANGE_BIT: i32 = 8
+pub @const FD_ROUTING_INTERFACE_CHANGE: i32 = 256
+pub @const FD_ADDRESS_LIST_CHANGE_BIT: i32 = 9
+pub @const FD_ADDRESS_LIST_CHANGE: i32 = 512
+pub @const FD_MAX_EVENTS: i32 = 10
+pub @const FD_ALL_EVENTS: i32 = 1023
+pub @const HOST_NOT_FOUND: i32 = 11001
+pub @const TRY_AGAIN: i32 = 11002
+pub @const NO_RECOVERY: i32 = 11003
+pub @const NO_DATA: i32 = 11004
+pub @const WSANO_ADDRESS: i32 = 11004
+pub @const NO_ADDRESS: i32 = 11004
+pub @const WSA_MAXIMUM_WAIT_EVENTS: i32 = 64
+pub @const WSA_INFINITE: u32 = 4294967295
+pub @const SERVICETYPE_NOTRAFFIC: i32 = 0
+pub @const SERVICETYPE_BESTEFFORT: i32 = 1
+pub @const SERVICETYPE_CONTROLLEDLOAD: i32 = 2
+pub @const SERVICETYPE_GUARANTEED: i32 = 3
+pub @const SERVICETYPE_NETWORK_UNAVAILABLE: i32 = 4
+pub @const SERVICETYPE_GENERAL_INFORMATION: i32 = 5
+pub @const SERVICETYPE_NOCHANGE: i32 = 6
+pub @const SERVICETYPE_NONCONFORMING: i32 = 9
+pub @const SERVICETYPE_NETWORK_CONTROL: i32 = 10
+pub @const SERVICETYPE_QUALITATIVE: i32 = 13
+pub @const SERVICE_BESTEFFORT: u32 = 2147549184
+pub @const SERVICE_CONTROLLEDLOAD: u32 = 2147614720
+pub @const SERVICE_GUARANTEED: u32 = 2147745792
+pub @const SERVICE_QUALITATIVE: u32 = 2149580800
+pub @const SERVICE_NO_TRAFFIC_CONTROL: u32 = 2164260864
+pub @const SERVICE_NO_QOS_SIGNALING: i32 = 1073741824
+pub @const QOS_NOT_SPECIFIED: u32 = 4294967295
+pub @const POSITIVE_INFINITY_RATE: u32 = 4294967294
+pub @const QOS_GENERAL_ID_BASE: i32 = 2000
+pub @const QOS_OBJECT_END_OF_LIST: i32 = 2001
+pub @const QOS_OBJECT_SD_MODE: i32 = 2002
+pub @const QOS_OBJECT_SHAPING_RATE: i32 = 2003
+pub @const QOS_OBJECT_DESTADDR: i32 = 2004
+pub @const TC_NONCONF_BORROW: i32 = 0
+pub @const TC_NONCONF_SHAPE: i32 = 1
+pub @const TC_NONCONF_DISCARD: i32 = 2
+pub @const TC_NONCONF_BORROW_PLUS: i32 = 3
+pub @const CF_ACCEPT: i32 = 0
+pub @const CF_REJECT: i32 = 1
+pub @const CF_DEFER: i32 = 2
+pub @const SD_RECEIVE: i32 = 0
+pub @const SD_SEND: i32 = 1
+pub @const SD_BOTH: i32 = 2
+pub @const SG_UNCONSTRAINED_GROUP: i32 = 1
+pub @const SG_CONSTRAINED_GROUP: i32 = 2
+pub @const MAX_PROTOCOL_CHAIN: i32 = 7
+pub @const BASE_PROTOCOL: i32 = 1
+pub @const LAYERED_PROTOCOL: i32 = 0
+pub @const WSAPROTOCOL_LEN: i32 = 255
+pub @const PFL_MULTIPLE_PROTO_ENTRIES: i32 = 1
+pub @const PFL_RECOMMENDED_PROTO_ENTRY: i32 = 2
+pub @const PFL_HIDDEN: i32 = 4
+pub @const PFL_MATCHES_PROTOCOL_ZERO: i32 = 8
+pub @const PFL_NETWORKDIRECT_PROVIDER: i32 = 16
+pub @const XP1_CONNECTIONLESS: i32 = 1
+pub @const XP1_GUARANTEED_DELIVERY: i32 = 2
+pub @const XP1_GUARANTEED_ORDER: i32 = 4
+pub @const XP1_MESSAGE_ORIENTED: i32 = 8
+pub @const XP1_PSEUDO_STREAM: i32 = 16
+pub @const XP1_GRACEFUL_CLOSE: i32 = 32
+pub @const XP1_EXPEDITED_DATA: i32 = 64
+pub @const XP1_CONNECT_DATA: i32 = 128
+pub @const XP1_DISCONNECT_DATA: i32 = 256
+pub @const XP1_SUPPORT_BROADCAST: i32 = 512
+pub @const XP1_SUPPORT_MULTIPOINT: i32 = 1024
+pub @const XP1_MULTIPOINT_CONTROL_PLANE: i32 = 2048
+pub @const XP1_MULTIPOINT_DATA_PLANE: i32 = 4096
+pub @const XP1_QOS_SUPPORTED: i32 = 8192
+pub @const XP1_INTERRUPT: i32 = 16384
+pub @const XP1_UNI_SEND: i32 = 32768
+pub @const XP1_UNI_RECV: i32 = 65536
+pub @const XP1_IFS_HANDLES: i32 = 131072
+pub @const XP1_PARTIAL_MESSAGE: i32 = 262144
+pub @const XP1_SAN_SUPPORT_SDP: i32 = 524288
+pub @const BIGENDIAN: i32 = 0
+pub @const LITTLEENDIAN: i32 = 1
+pub @const SECURITY_PROTOCOL_NONE: i32 = 0
+pub @const JL_SENDER_ONLY: i32 = 1
+pub @const JL_RECEIVER_ONLY: i32 = 2
+pub @const JL_BOTH: i32 = 4
+pub @const WSA_FLAG_OVERLAPPED: i32 = 1
+pub @const WSA_FLAG_MULTIPOINT_C_ROOT: i32 = 2
+pub @const WSA_FLAG_MULTIPOINT_C_LEAF: i32 = 4
+pub @const WSA_FLAG_MULTIPOINT_D_ROOT: i32 = 8
+pub @const WSA_FLAG_MULTIPOINT_D_LEAF: i32 = 16
+pub @const WSA_FLAG_ACCESS_SYSTEM_SECURITY: i32 = 64
+pub @const WSA_FLAG_NO_HANDLE_INHERIT: i32 = 128
+pub @const WSA_FLAG_REGISTERED_IO: i32 = 256
+pub @const IOC_UNIX: i32 = 0
+pub @const IOC_WS2: i32 = 134217728
+pub @const IOC_PROTOCOL: i32 = 268435456
+pub @const IOC_VENDOR: i32 = 402653184
+pub @const TH_NETDEV: i32 = 1
+pub @const TH_TAPI: i32 = 2
+pub @const SERVICE_MULTIPLE: i32 = 1
+pub @const NS_ALL: i32 = 0
+pub @const NS_SAP: i32 = 1
+pub @const NS_NDS: i32 = 2
+pub @const NS_PEER_BROWSE: i32 = 3
+pub @const NS_SLP: i32 = 5
+pub @const NS_DHCP: i32 = 6
+pub @const NS_TCPIP_LOCAL: i32 = 10
+pub @const NS_TCPIP_HOSTS: i32 = 11
+pub @const NS_DNS: i32 = 12
+pub @const NS_NETBT: i32 = 13
+pub @const NS_WINS: i32 = 14
+pub @const NS_NLA: i32 = 15
+pub @const NS_BTH: i32 = 16
+pub @const NS_NBP: i32 = 20
+pub @const NS_MS: i32 = 30
+pub @const NS_STDA: i32 = 31
+pub @const NS_NTDS: i32 = 32
+pub @const NS_EMAIL: i32 = 37
+pub @const NS_PNRPNAME: i32 = 38
+pub @const NS_PNRPCLOUD: i32 = 39
+pub @const NS_X500: i32 = 40
+pub @const NS_NIS: i32 = 41
+pub @const NS_NISPLUS: i32 = 42
+pub @const NS_WRQ: i32 = 50
+pub @const NS_NETDES: i32 = 60
+pub @const RES_UNUSED_1: i32 = 1
+pub @const RES_FLUSH_CACHE: i32 = 2
+pub @const RES_SERVICE: i32 = 4
+pub @const SERVICE_TYPE_VALUE_IPXPORTA: cstr = "IpxSocket"
+pub @const SERVICE_TYPE_VALUE_SAPIDA: cstr = "SapId"
+pub @const SERVICE_TYPE_VALUE_TCPPORTA: cstr = "TcpPort"
+pub @const SERVICE_TYPE_VALUE_UDPPORTA: cstr = "UdpPort"
+pub @const SERVICE_TYPE_VALUE_OBJECTIDA: cstr = "ObjectId"
+pub @const LUP_DEEP: i32 = 1
+pub @const LUP_CONTAINERS: i32 = 2
+pub @const LUP_NOCONTAINERS: i32 = 4
+pub @const LUP_NEAREST: i32 = 8
+pub @const LUP_RETURN_NAME: i32 = 16
+pub @const LUP_RETURN_TYPE: i32 = 32
+pub @const LUP_RETURN_VERSION: i32 = 64
+pub @const LUP_RETURN_COMMENT: i32 = 128
+pub @const LUP_RETURN_ADDR: i32 = 256
+pub @const LUP_RETURN_BLOB: i32 = 512
+pub @const LUP_RETURN_ALIASES: i32 = 1024
+pub @const LUP_RETURN_QUERY_STRING: i32 = 2048
+pub @const LUP_RETURN_ALL: i32 = 4080
+pub @const LUP_RES_SERVICE: i32 = 32768
+pub @const LUP_FLUSHCACHE: i32 = 4096
+pub @const LUP_FLUSHPREVIOUS: i32 = 8192
+pub @const LUP_NON_AUTHORITATIVE: i32 = 16384
+pub @const LUP_SECURE: i32 = 32768
+pub @const LUP_RETURN_PREFERRED_NAMES: i32 = 65536
+pub @const LUP_DNS_ONLY: i32 = 131072
+pub @const LUP_ADDRCONFIG: i32 = 1048576
+pub @const LUP_DUAL_ADDR: i32 = 2097152
+pub @const LUP_FILESERVER: i32 = 4194304
+pub @const LUP_DISABLE_IDN_ENCODING: i32 = 8388608
+pub @const LUP_API_ANSI: i32 = 16777216
+pub @const LUP_RESOLUTION_HANDLE: u32 = 2147483648
+/// FIXME: not in PSDK anymore??
+pub @const LUP_RES_RESERVICE: i32 = 32768
+pub @const RESULT_IS_ALIAS: i32 = 1
+pub @const RESULT_IS_ADDED: i32 = 16
+pub @const RESULT_IS_CHANGED: i32 = 32
+pub @const RESULT_IS_DELETED: i32 = 64
+pub @const POLLRDNORM: i32 = 256
+pub @const POLLRDBAND: i32 = 512
+pub @const POLLIN: i32 = 768
+pub @const POLLPRI: i32 = 1024
+pub @const POLLWRNORM: i32 = 16
+pub @const POLLOUT: i32 = 16
+pub @const POLLWRBAND: i32 = 32
+pub @const POLLERR: i32 = 1
+pub @const POLLHUP: i32 = 2
+pub @const POLLNVAL: i32 = 4
+pub @const SOCK_NOTIFY_REGISTER_EVENT_NONE: i32 = 0
+pub @const SOCK_NOTIFY_REGISTER_EVENT_IN: i32 = 1
+pub @const SOCK_NOTIFY_REGISTER_EVENT_OUT: i32 = 2
+pub @const SOCK_NOTIFY_REGISTER_EVENT_HANGUP: i32 = 4
+pub @const SOCK_NOTIFY_REGISTER_EVENTS_ALL: i32 = 7
+pub @const SOCK_NOTIFY_EVENT_IN: i32 = 1
+pub @const SOCK_NOTIFY_EVENT_OUT: i32 = 2
+pub @const SOCK_NOTIFY_EVENT_HANGUP: i32 = 4
+pub @const SOCK_NOTIFY_EVENT_ERR: i32 = 64
+pub @const SOCK_NOTIFY_EVENT_REMOVE: i32 = 128
+pub @const SOCK_NOTIFY_EVENTS_ALL: i32 = 199
+pub @const SOCK_NOTIFY_OP_NONE: i32 = 0
+pub @const SOCK_NOTIFY_OP_ENABLE: i32 = 1
+pub @const SOCK_NOTIFY_OP_DISABLE: i32 = 2
+pub @const SOCK_NOTIFY_OP_REMOVE: i32 = 4
+pub @const SOCK_NOTIFY_TRIGGER_ONESHOT: i32 = 1
+pub @const SOCK_NOTIFY_TRIGGER_PERSISTENT: i32 = 2
+pub @const SOCK_NOTIFY_TRIGGER_LEVEL: i32 = 4
+pub @const SOCK_NOTIFY_TRIGGER_EDGE: i32 = 8
+pub @const SOCK_NOTIFY_TRIGGER_ALL: i32 = 15
+pub @const IP_OPTIONS: i32 = 1
+pub @const IP_HDRINCL: i32 = 2
+pub @const IP_TOS: i32 = 3
+pub @const IP_TTL: i32 = 4
+pub @const IP_MULTICAST_IF: i32 = 9
+pub @const IP_MULTICAST_TTL: i32 = 10
+pub @const IP_MULTICAST_LOOP: i32 = 11
+pub @const IP_ADD_MEMBERSHIP: i32 = 12
+pub @const IP_DROP_MEMBERSHIP: i32 = 13
+pub @const IP_DONTFRAGMENT: i32 = 14
+pub @const IP_ADD_SOURCE_MEMBERSHIP: i32 = 15
+pub @const IP_DROP_SOURCE_MEMBERSHIP: i32 = 16
+pub @const IP_BLOCK_SOURCE: i32 = 17
+pub @const IP_UNBLOCK_SOURCE: i32 = 18
+pub @const IP_PKTINFO: i32 = 19
+pub @const IP_HOPLIMIT: i32 = 21
+pub @const IP_RECVTTL: i32 = 21
+pub @const IP_RECEIVE_BROADCAST: i32 = 22
+pub @const IP_RECVIF: i32 = 24
+pub @const IP_RECVDSTADDR: i32 = 25
+pub @const IP_IFLIST: i32 = 28
+pub @const IP_ADD_IFLIST: i32 = 29
+pub @const IP_DEL_IFLIST: i32 = 30
+pub @const IP_UNICAST_IF: i32 = 31
+pub @const IP_RTHDR: i32 = 32
+pub @const IP_GET_IFLIST: i32 = 33
+pub @const IP_RECVRTHDR: i32 = 38
+pub @const IP_TCLASS: i32 = 39
+pub @const IP_RECVTCLASS: i32 = 40
+pub @const IP_RECVTOS: i32 = 40
+pub @const IP_ORIGINAL_ARRIVAL_IF: i32 = 47
+pub @const IP_ECN: i32 = 50
+pub @const IP_PKTINFO_EX: i32 = 51
+pub @const IP_WFP_REDIRECT_RECORDS: i32 = 60
+pub @const IP_WFP_REDIRECT_CONTEXT: i32 = 70
+pub @const IP_MTU_DISCOVER: i32 = 71
+pub @const IP_MTU: i32 = 73
+pub @const IP_NRT_INTERFACE: i32 = 74
+pub @const IP_RECVERR: i32 = 75
+pub @const IP_USER_MTU: i32 = 76
+pub @const IP_UNSPECIFIED_TYPE_OF_SERVICE: i32 = -1
+pub @const IPV6_HOPOPTS: i32 = 1
+pub @const IPV6_HDRINCL: i32 = 2
+pub @const IPV6_UNICAST_HOPS: i32 = 4
+pub @const IPV6_MULTICAST_IF: i32 = 9
+pub @const IPV6_MULTICAST_HOPS: i32 = 10
+pub @const IPV6_MULTICAST_LOOP: i32 = 11
+pub @const IPV6_ADD_MEMBERSHIP: i32 = 12
+pub @const IPV6_JOIN_GROUP: i32 = 12
+pub @const IPV6_DROP_MEMBERSHIP: i32 = 13
+pub @const IPV6_LEAVE_GROUP: i32 = 13
+pub @const IPV6_DONTFRAG: i32 = 14
+pub @const IPV6_PKTINFO: i32 = 19
+pub @const IPV6_HOPLIMIT: i32 = 21
+pub @const IPV6_PROTECTION_LEVEL: i32 = 23
+pub @const IPV6_RECVIF: i32 = 24
+pub @const IPV6_RECVDSTADDR: i32 = 25
+pub @const IPV6_CHECKSUM: i32 = 26
+pub @const IPV6_V6ONLY: i32 = 27
+pub @const IPV6_IFLIST: i32 = 28
+pub @const IPV6_ADD_IFLIST: i32 = 29
+pub @const IPV6_DEL_IFLIST: i32 = 30
+pub @const IPV6_UNICAST_IF: i32 = 31
+pub @const IPV6_RTHDR: i32 = 32
+pub @const IPV6_GET_IFLIST: i32 = 33
+pub @const IPV6_RECVRTHDR: i32 = 38
+pub @const IPV6_TCLASS: i32 = 39
+pub @const IPV6_RECVTCLASS: i32 = 40
+pub @const IPV6_ECN: i32 = 50
+pub @const IPV6_PKTINFO_EX: i32 = 51
+pub @const IPV6_WFP_REDIRECT_RECORDS: i32 = 60
+pub @const IPV6_WFP_REDIRECT_CONTEXT: i32 = 70
+pub @const IPV6_MTU_DISCOVER: i32 = 71
+pub @const IPV6_MTU: i32 = 72
+pub @const IPV6_NRT_INTERFACE: i32 = 74
+pub @const IPV6_RECVERR: i32 = 75
+pub @const IPV6_USER_MTU: i32 = 76
+pub @const IP_UNSPECIFIED_HOP_LIMIT: i32 = -1
+pub @const IP_PROTECTION_LEVEL: i32 = 23
+pub @const PROTECTION_LEVEL_UNRESTRICTED: i32 = 10
+pub @const PROTECTION_LEVEL_EDGERESTRICTED: i32 = 20
+pub @const PROTECTION_LEVEL_RESTRICTED: i32 = 30
+pub @const IFF_UP: i32 = 1
+pub @const IFF_BROADCAST: i32 = 2
+pub @const IFF_LOOPBACK: i32 = 4
+pub @const IFF_POINTTOPOINT: i32 = 8
+pub @const IFF_MULTICAST: i32 = 16
+pub @const MCAST_JOIN_GROUP: i32 = 41
+pub @const MCAST_LEAVE_GROUP: i32 = 42
+pub @const MCAST_BLOCK_SOURCE: i32 = 43
+pub @const MCAST_UNBLOCK_SOURCE: i32 = 44
+pub @const MCAST_JOIN_SOURCE_GROUP: i32 = 45
+pub @const MCAST_LEAVE_SOURCE_GROUP: i32 = 46
+pub @const TCP_OFFLOAD_NO_PREFERENCE: i32 = 0
+pub @const TCP_OFFLOAD_NOT_PREFERRED: i32 = 1
+pub @const TCP_OFFLOAD_PREFERRED: i32 = 2
+pub @const TCP_EXPEDITED_1122: i32 = 2
+pub @const TCP_KEEPALIVE: i32 = 3
+pub @const TCP_MAXSEG: i32 = 4
+pub @const TCP_MAXRT: i32 = 5
+pub @const TCP_STDURG: i32 = 6
+pub @const TCP_NOURG: i32 = 7
+pub @const TCP_ATMARK: i32 = 8
+pub @const TCP_NOSYNRETRIES: i32 = 9
+pub @const TCP_TIMESTAMPS: i32 = 10
+pub @const TCP_OFFLOAD_PREFERENCE: i32 = 11
+pub @const TCP_CONGESTION_ALGORITHM: i32 = 12
+pub @const TCP_DELAY_FIN_ACK: i32 = 13
+pub @const TCP_MAXRTMS: i32 = 14
+pub @const TCP_FASTOPEN: i32 = 15
+pub @const TCP_KEEPCNT: i32 = 16
+pub @const TCP_KEEPIDLE: i32 = 3
+pub @const TCP_KEEPINTVL: i32 = 17
+pub @const TCP_FAIL_CONNECT_ON_ICMP_ERROR: i32 = 18
+pub @const TCP_ICMP_ERROR_INFO: i32 = 19
+pub @const UDP_NOCHECKSUM: i32 = 1
+pub @const UDP_CHECKSUM_COVERAGE: i32 = 20
+pub @const EAI_AGAIN: i32 = 11002
+pub @const EAI_BADFLAGS: i32 = 10022
+pub @const EAI_FAIL: i32 = 11003
+pub @const EAI_FAMILY: i32 = 10047
+pub @const EAI_NONAME: i32 = 11001
+pub @const EAI_SERVICE: i32 = 10109
+pub @const EAI_SOCKTYPE: i32 = 10044
+/// WSANO_DATA
+pub @const EAI_NODATA: i32 = 11004
+pub @const AI_PASSIVE: i32 = 1
+pub @const AI_CANONNAME: i32 = 2
+pub @const AI_NUMERICHOST: i32 = 4
+pub @const AI_NUMERICSERV: i32 = 8
+pub @const AI_ALL: i32 = 256
+pub @const AI_ADDRCONFIG: i32 = 1024
+pub @const AI_V4MAPPED: i32 = 2048
+pub @const AI_NON_AUTHORITATIVE: i32 = 16384
+pub @const AI_SECURE: i32 = 32768
+pub @const AI_RETURN_PREFERRED_NAMES: i32 = 65536
+pub @const AI_FQDN: i32 = 131072
+pub @const AI_FILESERVER: i32 = 262144
+pub @const AI_DISABLE_IDN_ENCODING: i32 = 524288
+pub @const GAI_STRERROR_BUFFER_SIZE: i32 = 1024
+pub @const NI_MAXHOST: i32 = 1025
+pub @const NI_MAXSERV: i32 = 32
+pub @const INET_ADDRSTRLEN: i32 = 22
+pub @const INET6_ADDRSTRLEN: i32 = 65
+pub @const NI_NOFQDN: i32 = 1
+pub @const NI_NUMERICHOST: i32 = 2
+pub @const NI_NAMEREQD: i32 = 4
+pub @const NI_NUMERICSERV: i32 = 8
+pub @const NI_DGRAM: i32 = 16
+pub @const TIMESTAMPING_FLAG_RX: i32 = 1
+pub @const TIMESTAMPING_FLAG_TX: i32 = 2
+pub @const SO_TIMESTAMP: i32 = 12298
+pub @const SO_TIMESTAMP_ID: i32 = 12299
+pub @const TCP_INITIAL_RTO_DEFAULT_RTT: i32 = 0
+pub @const TCP_INITIAL_RTO_DEFAULT_MAX_SYN_RETRANSMISSIONS: i32 = 0
+pub @const SOCKET_SETTINGS_GUARANTEE_ENCRYPTION: i32 = 1
+pub @const SOCKET_SETTINGS_ALLOW_INSECURE: i32 = 2
+pub @const SOCKET_INFO_CONNECTION_SECURED: i32 = 1
+pub @const SOCKET_INFO_CONNECTION_ENCRYPTED: i32 = 2
+pub @const SOCKET_INFO_CONNECTION_IMPERSONATED: i32 = 4
+pub @const SOCKET_SETTINGS_IPSEC_SKIP_FILTER_INSTANTIATION: i32 = 1
 
 pub extern struct DIR
 
@@ -921,6 +1739,9 @@ extern "c" from "c.h" {
     pub fn _exit(_code: i32)
     @c_type("void (int)")
     pub fn quick_exit(_code: i32)
+    /// C99 function name
+    @c_type("void (int)")
+    pub fn _Exit(arg0: i32)
     @c_type("void (void)")
     pub fn abort()
     @c_type("unsigned int (unsigned int, unsigned int)")
@@ -2707,4 +3528,622 @@ extern "c" from "c.h" {
     pub fn _wtelldir(arg0: *) -> i32
     @c_type("void (struct _WDIR *, long)")
     pub fn _wseekdir(arg0: *, arg1: i32)
+    /// these 46 functions have the same prototypes as in winsock2
+    @c_type("unsigned long long (unsigned long long, struct sockaddr *, int *)")
+    pub fn accept(s: u64, addr: *, addrlen: &mut i32) -> u64
+    @c_type("int (unsigned long long, const struct sockaddr *, int)")
+    pub fn bind(s: u64, name: *, namelen: i32) -> i32
+    @c_type("int (unsigned long long)")
+    pub fn closesocket(s: u64) -> i32
+    @c_type("int (unsigned long long, const struct sockaddr *, int)")
+    pub fn connect(s: u64, name: *, namelen: i32) -> i32
+    @c_type("int (unsigned long long, long, unsigned long *)")
+    pub fn ioctlsocket(s: u64, cmd: i32, argp: &mut u32) -> i32
+    @c_type("int (unsigned long long, struct sockaddr *, int *)")
+    pub fn getpeername(s: u64, name: *, namelen: &mut i32) -> i32
+    @c_type("int (unsigned long long, struct sockaddr *, int *)")
+    pub fn getsockname(s: u64, name: *, namelen: &mut i32) -> i32
+    @c_type("int (unsigned long long, int, int, char *, int *)")
+    pub fn getsockopt(s: u64, level: i32, optname: i32, optval: &mut i8, optlen: &mut i32) -> i32
+    @c_type("unsigned long (unsigned long)")
+    pub fn htonl(hostlong: u32) -> u32
+    @c_type("unsigned short (unsigned short)")
+    pub fn htons(hostshort: u16) -> u16
+    @c_type("unsigned long long (unsigned long long)")
+    pub fn htonll(value: u64) -> u64
+    @c_type("unsigned long (const char *)")
+    pub fn inet_addr(cp: cstr) -> u32
+    @c_type("int (unsigned long long, int)")
+    pub fn listen(s: u64, backlog: i32) -> i32
+    @c_type("unsigned long (unsigned long)")
+    pub fn ntohl(netlong: u32) -> u32
+    @c_type("unsigned short (unsigned short)")
+    pub fn ntohs(netshort: u16) -> u16
+    @c_type("unsigned long long (unsigned long long)")
+    pub fn ntohll(value: u64) -> u64
+    @c_type("int (unsigned long long, char *, int, int)")
+    pub fn recv(s: u64, buf: &mut i8, len: i32, flags: i32) -> i32
+    @c_type("int (unsigned long long, char *, int, int, struct sockaddr *, int *)")
+    pub fn recvfrom(s: u64, buf: &mut i8, len: i32, flags: i32, from: *, fromlen: &mut i32) -> i32
+    @c_type("int (int, struct fd_set *, struct fd_set *, struct fd_set *, const struct timeval *)")
+    pub fn select(nfds: i32, readfds: *, writefds: *, exceptfds: *, timeout: &Timeval) -> i32
+    @c_type("int (unsigned long long, const char *, int, int)")
+    pub fn send(s: u64, buf: cstr, len: i32, flags: i32) -> i32
+    @c_type("int (unsigned long long, const char *, int, int, const struct sockaddr *, int)")
+    pub fn sendto(s: u64, buf: cstr, len: i32, flags: i32, to: *, tolen: i32) -> i32
+    @c_type("int (unsigned long long, int, int, const char *, int)")
+    pub fn setsockopt(s: u64, level: i32, optname: i32, optval: cstr, optlen: i32) -> i32
+    @c_type("int (unsigned long long, int)")
+    pub fn shutdown(s: u64, how: i32) -> i32
+    @c_type("unsigned long long (int, int, int)")
+    pub fn socket(af: i32, type_: i32, protocol: i32) -> u64
+    @c_type("struct hostent * (const char *, int, int)")
+    pub fn gethostbyaddr(addr: cstr, len: i32, type_: i32) -> *
+    @c_type("struct hostent * (const char *)")
+    pub fn gethostbyname(name: cstr) -> *
+    @c_type("int (char *, int)")
+    pub fn gethostname(name: &mut i8, namelen: i32) -> i32
+    @c_type("int (unsigned short *, int)")
+    pub fn GetHostNameW(name: &mut u16, namelen: i32) -> i32
+    @c_type("struct servent * (int, const char *)")
+    pub fn getservbyport(port: i32, proto: cstr) -> *
+    @c_type("struct servent * (const char *, const char *)")
+    pub fn getservbyname(name: cstr, proto: cstr) -> *
+    @c_type("struct protoent * (int)")
+    pub fn getprotobynumber(number: i32) -> *
+    @c_type("struct protoent * (const char *)")
+    pub fn getprotobyname(name: cstr) -> *
+    @c_type("int (unsigned short, struct WSAData *)")
+    pub fn WSAStartup(w_version_requested: u16, lp_wsa_data: *) -> i32
+    @c_type("int (void)")
+    pub fn WSACleanup() -> i32
+    @c_type("void (int)")
+    pub fn WSASetLastError(i_error: i32)
+    @c_type("int (void)")
+    pub fn WSAGetLastError() -> i32
+    @c_type("int (void)")
+    pub fn WSAIsBlocking() -> i32
+    @c_type("int (void)")
+    pub fn WSAUnhookBlockingHook() -> i32
+    pub fn WSASetBlockingHook(lp_block_func: fn(*) -> i64) -> fn(*) -> i64
+    @c_type("int (void)")
+    pub fn WSACancelBlockingCall() -> i32
+    @c_type("void * (struct HWND__ *, unsigned int, const char *, const char *, char *, int)")
+    pub fn WSAAsyncGetServByName(h_wnd: &mut HWND, w_msg: u32, name: cstr, proto: cstr, buf: &mut i8, buflen: i32) -> *
+    @c_type("void * (struct HWND__ *, unsigned int, int, const char *, char *, int)")
+    pub fn WSAAsyncGetServByPort(h_wnd: &mut HWND, w_msg: u32, port: i32, proto: cstr, buf: &mut i8, buflen: i32) -> *
+    @c_type("void * (struct HWND__ *, unsigned int, const char *, char *, int)")
+    pub fn WSAAsyncGetProtoByName(h_wnd: &mut HWND, w_msg: u32, name: cstr, buf: &mut i8, buflen: i32) -> *
+    @c_type("void * (struct HWND__ *, unsigned int, int, char *, int)")
+    pub fn WSAAsyncGetProtoByNumber(h_wnd: &mut HWND, w_msg: u32, number: i32, buf: &mut i8, buflen: i32) -> *
+    @c_type("void * (struct HWND__ *, unsigned int, const char *, char *, int)")
+    pub fn WSAAsyncGetHostByName(h_wnd: &mut HWND, w_msg: u32, name: cstr, buf: &mut i8, buflen: i32) -> *
+    @c_type("void * (struct HWND__ *, unsigned int, const char *, int, int, char *, int)")
+    pub fn WSAAsyncGetHostByAddr(
+        h_wnd: &mut HWND
+        w_msg: u32
+        addr: cstr
+        len: i32
+        type_: i32
+        buf: &mut i8
+        buflen: i32
+    ) -> *
+    @c_type("int (void *)")
+    pub fn WSACancelAsyncRequest(h_async_task_handle: *) -> i32
+    @c_type("int (unsigned long long, struct HWND__ *, unsigned int, long)")
+    pub fn WSAAsyncSelect(s: u64, h_wnd: &mut HWND, w_msg: u32, l_event: i32) -> i32
+    pub fn WSAAccept(
+        s: u64
+        addr: *
+        addrlen: &mut i32
+        lpfn_condition: fn(*, *, *, *, *, *, *, *) -> i32
+        dw_callback_data: u64
+    ) -> u64
+    @c_type("int (void *)")
+    pub fn WSACloseEvent(h_event: *) -> i32
+    @c_type(
+        "int (unsigned long long, const struct sockaddr *, int, struct _WSABUF *, struct _WSABUF *, struct _QualityOfService *, struct _QualityOfService *)"
+    )
+    pub fn WSAConnect(
+        s: u64
+        name: *
+        namelen: i32
+        lp_caller_data: &mut WSABUF
+        lp_callee_data: &mut WSABUF
+        lp_sqos: &mut QualityOfService
+        lp_gqos: &mut QualityOfService
+    ) -> i32
+    @c_type("void * (void)")
+    pub fn WSACreateEvent() -> *
+    @c_type("int (unsigned long long, unsigned long, struct _WSAPROTOCOL_INFOA *)")
+    pub fn WSADuplicateSocketA(s: u64, dw_process_id: u32, lp_protocol_info: *) -> i32
+    @c_type("int (unsigned long long, unsigned long, struct _WSAPROTOCOL_INFOW *)")
+    pub fn WSADuplicateSocketW(s: u64, dw_process_id: u32, lp_protocol_info: *) -> i32
+    @c_type("int (unsigned long long, void *, struct _WSANETWORKEVENTS *)")
+    pub fn WSAEnumNetworkEvents(s: u64, h_event_object: *, lp_network_events: *) -> i32
+    @c_type("int (int *, struct _WSAPROTOCOL_INFOA *, unsigned long *)")
+    pub fn WSAEnumProtocolsA(lpi_protocols: &mut i32, lp_protocol_buffer: *, lpdw_buffer_length: &mut u32) -> i32
+    @c_type("int (int *, struct _WSAPROTOCOL_INFOW *, unsigned long *)")
+    pub fn WSAEnumProtocolsW(lpi_protocols: &mut i32, lp_protocol_buffer: *, lpdw_buffer_length: &mut u32) -> i32
+    @c_type("int (unsigned long long, void *, long)")
+    pub fn WSAEventSelect(s: u64, h_event_object: *, l_network_events: i32) -> i32
+    @c_type("int (unsigned long long, struct _OVERLAPPED *, unsigned long *, int, unsigned long *)")
+    pub fn WSAGetOverlappedResult(
+        s: u64
+        lp_overlapped: *
+        lpcb_transfer: &mut u32
+        f_wait: i32
+        lpdw_flags: &mut u32
+    ) -> i32
+    @c_type("int (unsigned long long, struct _WSABUF *, struct _QualityOfService *)")
+    pub fn WSAGetQOSByName(s: u64, lp_qos_name: &mut WSABUF, lp_qos: &mut QualityOfService) -> i32
+    @c_type("int (unsigned long long, unsigned long, unsigned long *)")
+    pub fn WSAHtonl(s: u64, hostlong: u32, lpnetlong: &mut u32) -> i32
+    @c_type("int (unsigned long long, unsigned short, unsigned short *)")
+    pub fn WSAHtons(s: u64, hostshort: u16, lpnetshort: &mut u16) -> i32
+    pub fn WSAIoctl(
+        s: u64
+        dw_io_control_code: u32
+        lpv_in_buffer: *
+        cb_in_buffer: u32
+        lpv_out_buffer: *
+        cb_out_buffer: u32
+        lpcb_bytes_returned: &mut u32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type(
+        "unsigned long long (unsigned long long, const struct sockaddr *, int, struct _WSABUF *, struct _WSABUF *, struct _QualityOfService *, struct _QualityOfService *, unsigned long)"
+    )
+    pub fn WSAJoinLeaf(
+        s: u64
+        name: *
+        namelen: i32
+        lp_caller_data: &mut WSABUF
+        lp_callee_data: &mut WSABUF
+        lp_sqos: &mut QualityOfService
+        lp_gqos: &mut QualityOfService
+        dw_flags: u32
+    ) -> u64
+    @c_type("int (unsigned long long, unsigned long, unsigned long *)")
+    pub fn WSANtohl(s: u64, netlong: u32, lphostlong: &mut u32) -> i32
+    @c_type("int (unsigned long long, unsigned short, unsigned short *)")
+    pub fn WSANtohs(s: u64, netshort: u16, lphostshort: &mut u16) -> i32
+    pub fn WSARecv(
+        s: u64
+        lp_buffers: &mut WSABUF
+        dw_buffer_count: u32
+        lp_number_of_bytes_recvd: &mut u32
+        lp_flags: &mut u32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (unsigned long long, struct _WSABUF *)")
+    pub fn WSARecvDisconnect(s: u64, lp_inbound_disconnect_data: &mut WSABUF) -> i32
+    pub fn WSARecvFrom(
+        s: u64
+        lp_buffers: &mut WSABUF
+        dw_buffer_count: u32
+        lp_number_of_bytes_recvd: &mut u32
+        lp_flags: &mut u32
+        lp_from: *
+        lp_fromlen: &mut i32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (void *)")
+    pub fn WSAResetEvent(h_event: *) -> i32
+    pub fn WSASend(
+        s: u64
+        lp_buffers: &mut WSABUF
+        dw_buffer_count: u32
+        lp_number_of_bytes_sent: &mut u32
+        dw_flags: u32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (unsigned long long, struct _WSABUF *)")
+    pub fn WSASendDisconnect(s: u64, lp_outbound_disconnect_data: &mut WSABUF) -> i32
+    pub fn WSASendTo(
+        s: u64
+        lp_buffers: &mut WSABUF
+        dw_buffer_count: u32
+        lp_number_of_bytes_sent: &mut u32
+        dw_flags: u32
+        lp_to: *
+        i_tolen: i32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (void *)")
+    pub fn WSASetEvent(h_event: *) -> i32
+    @c_type("unsigned long long (int, int, int, struct _WSAPROTOCOL_INFOA *, unsigned int, unsigned long)")
+    pub fn WSASocketA(af: i32, type_: i32, protocol: i32, lp_protocol_info: *, g: u32, dw_flags: u32) -> u64
+    @c_type("unsigned long long (int, int, int, struct _WSAPROTOCOL_INFOW *, unsigned int, unsigned long)")
+    pub fn WSASocketW(af: i32, type_: i32, protocol: i32, lp_protocol_info: *, g: u32, dw_flags: u32) -> u64
+    @c_type("unsigned long (unsigned long, const void * *, int, unsigned long, int)")
+    pub fn WSAWaitForMultipleEvents(
+        c_events: u32
+        lph_events: &*
+        f_wait_all: i32
+        dw_timeout: u32
+        f_alertable: i32
+    ) -> u32
+    @c_type("int (struct sockaddr *, unsigned long, struct _WSAPROTOCOL_INFOA *, char *, unsigned long *)")
+    pub fn WSAAddressToStringA(
+        lpsa_address: *
+        dw_address_length: u32
+        lp_protocol_info: *
+        lpsz_address_string: &mut i8
+        lpdw_address_string_length: &mut u32
+    ) -> i32
+    @c_type("int (struct sockaddr *, unsigned long, struct _WSAPROTOCOL_INFOW *, unsigned short *, unsigned long *)")
+    pub fn WSAAddressToStringW(
+        lpsa_address: *
+        dw_address_length: u32
+        lp_protocol_info: *
+        lpsz_address_string: &mut u16
+        lpdw_address_string_length: &mut u32
+    ) -> i32
+    @c_type("int (char *, int, struct _WSAPROTOCOL_INFOA *, struct sockaddr *, int *)")
+    pub fn WSAStringToAddressA(
+        address_string: &mut i8
+        address_family: i32
+        lp_protocol_info: *
+        lp_address: *
+        lp_address_length: &mut i32
+    ) -> i32
+    @c_type("int (unsigned short *, int, struct _WSAPROTOCOL_INFOW *, struct sockaddr *, int *)")
+    pub fn WSAStringToAddressW(
+        address_string: &mut u16
+        address_family: i32
+        lp_protocol_info: *
+        lp_address: *
+        lp_address_length: &mut i32
+    ) -> i32
+    @c_type("int (struct _WSAQuerySetA *, unsigned long, void * *)")
+    pub fn WSALookupServiceBeginA(
+        lpqs_restrictions: &mut WSAQuerySetA
+        dw_control_flags: u32
+        lph_lookup: &mut *
+    ) -> i32
+    @c_type("int (struct _WSAQuerySetW *, unsigned long, void * *)")
+    pub fn WSALookupServiceBeginW(
+        lpqs_restrictions: &mut WSAQuerySetW
+        dw_control_flags: u32
+        lph_lookup: &mut *
+    ) -> i32
+    @c_type("int (void *, unsigned long, unsigned long *, struct _WSAQuerySetA *)")
+    pub fn WSALookupServiceNextA(
+        h_lookup: *
+        dw_control_flags: u32
+        lpdw_buffer_length: &mut u32
+        lpqs_results: &mut WSAQuerySetA
+    ) -> i32
+    @c_type("int (void *, unsigned long, unsigned long *, struct _WSAQuerySetW *)")
+    pub fn WSALookupServiceNextW(
+        h_lookup: *
+        dw_control_flags: u32
+        lpdw_buffer_length: &mut u32
+        lpqs_results: &mut WSAQuerySetW
+    ) -> i32
+    @c_type(
+        "int (void *, unsigned long, void *, unsigned long, void *, unsigned long, unsigned long *, struct _WSACOMPLETION *)"
+    )
+    pub fn WSANSPIoctl(
+        h_lookup: *
+        dw_control_code: u32
+        lpv_in_buffer: *
+        cb_in_buffer: u32
+        lpv_out_buffer: *
+        cb_out_buffer: u32
+        lpcb_bytes_returned: &mut u32
+        lp_completion: *
+    ) -> i32
+    @c_type("int (void *)")
+    pub fn WSALookupServiceEnd(h_lookup: *) -> i32
+    @c_type("int (struct _WSAServiceClassInfoA *)")
+    pub fn WSAInstallServiceClassA(lp_service_class_info: &mut WSAServiceClassInfoA) -> i32
+    @c_type("int (struct _WSAServiceClassInfoW *)")
+    pub fn WSAInstallServiceClassW(lp_service_class_info: &mut WSAServiceClassInfoW) -> i32
+    @c_type("int (struct _GUID *)")
+    pub fn WSARemoveServiceClass(lp_service_class_id: *) -> i32
+    @c_type("int (struct _GUID *, struct _GUID *, unsigned long *, struct _WSAServiceClassInfoA *)")
+    pub fn WSAGetServiceClassInfoA(
+        lp_provider_id: *
+        lp_service_class_id: *
+        lpdw_buf_size: &mut u32
+        lp_service_class_info: &mut WSAServiceClassInfoA
+    ) -> i32
+    @c_type("int (struct _GUID *, struct _GUID *, unsigned long *, struct _WSAServiceClassInfoW *)")
+    pub fn WSAGetServiceClassInfoW(
+        lp_provider_id: *
+        lp_service_class_id: *
+        lpdw_buf_size: &mut u32
+        lp_service_class_info: &mut WSAServiceClassInfoW
+    ) -> i32
+    @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOA *)")
+    pub fn WSAEnumNameSpaceProvidersA(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOW *)")
+    pub fn WSAEnumNameSpaceProvidersW(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    @c_type("int (struct _GUID *, char *, unsigned long *)")
+    pub fn WSAGetServiceClassNameByClassIdA(
+        lp_service_class_id: *
+        lpsz_service_class_name: &mut i8
+        lpdw_buffer_length: &mut u32
+    ) -> i32
+    @c_type("int (struct _GUID *, unsigned short *, unsigned long *)")
+    pub fn WSAGetServiceClassNameByClassIdW(
+        lp_service_class_id: *
+        lpsz_service_class_name: &mut u16
+        lpdw_buffer_length: &mut u32
+    ) -> i32
+    pub fn WSASetServiceA(lpqs_reg_info: &mut WSAQuerySetA, essoperation: i32, dw_control_flags: u32) -> i32
+    pub fn WSASetServiceW(lpqs_reg_info: &mut WSAQuerySetW, essoperation: i32, dw_control_flags: u32) -> i32
+    pub fn WSAProviderConfigChange(
+        lp_notification_handle: &mut *
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type(
+        "int (unsigned long long, struct _SOCKET_ADDRESS_LIST *, unsigned long *, struct sockaddr *, unsigned long *, struct sockaddr *, const struct timeval *, struct _OVERLAPPED *)"
+    )
+    pub fn WSAConnectByList(
+        s: u64
+        socket_address_list: *
+        local_address_length: &mut u32
+        local_address: *
+        remote_address_length: &mut u32
+        remote_address: *
+        timeout: &Timeval
+        reserved: *
+    ) -> i32
+    @c_type(
+        "int (unsigned long long, char *, char *, unsigned long *, struct sockaddr *, unsigned long *, struct sockaddr *, const struct timeval *, struct _OVERLAPPED *)"
+    )
+    pub fn WSAConnectByNameA(
+        s: u64
+        nodename: &mut i8
+        servicename: &mut i8
+        local_address_length: &mut u32
+        local_address: *
+        remote_address_length: &mut u32
+        remote_address: *
+        timeout: &Timeval
+        reserved: *
+    ) -> i32
+    @c_type(
+        "int (unsigned long long, unsigned short *, unsigned short *, unsigned long *, struct sockaddr *, unsigned long *, struct sockaddr *, const struct timeval *, struct _OVERLAPPED *)"
+    )
+    pub fn WSAConnectByNameW(
+        s: u64
+        nodename: &mut u16
+        servicename: &mut u16
+        local_address_length: &mut u32
+        local_address: *
+        remote_address_length: &mut u32
+        remote_address: *
+        timeout: &Timeval
+        reserved: *
+    ) -> i32
+    @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOEXA *)")
+    pub fn WSAEnumNameSpaceProvidersExA(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOEXW *)")
+    pub fn WSAEnumNameSpaceProvidersExW(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    @c_type("int (struct pollfd *, unsigned long, int)")
+    pub fn WSAPoll(fdarray: &mut Pollfd, nfds: u32, timeout: i32) -> i32
+    pub fn WSASendMsg(
+        s: u64
+        lp_msg: &mut WSAMSG
+        dw_flags: u32
+        lp_number_of_bytes_sent: &mut u32
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (const struct in6_addr *, const struct in6_addr *)")
+    pub fn IN6_ADDR_EQUAL(arg0: *, arg1: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_UNSPECIFIED(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_LOOPBACK(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MULTICAST(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_LINKLOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_SITELOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_V4MAPPED(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_V4COMPAT(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MC_NODELOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MC_LINKLOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MC_SITELOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MC_ORGLOCAL(arg0: *) -> i32
+    @c_type("int (const struct in6_addr *)")
+    pub fn IN6_IS_ADDR_MC_GLOBAL(arg0: *) -> i32
+    @c_type("int (const struct sockaddr_in6 *)")
+    pub fn IN6ADDR_ISANY(arg0: *) -> i32
+    @c_type("int (const struct sockaddr_in6 *)")
+    pub fn IN6ADDR_ISLOOPBACK(arg0: *) -> i32
+    @c_type("void (struct in6_addr *)")
+    pub fn IN6_SET_ADDR_UNSPECIFIED(arg0: *)
+    @c_type("void (struct in6_addr *)")
+    pub fn IN6_SET_ADDR_LOOPBACK(arg0: *)
+    @c_type("void (struct sockaddr_in6 *)")
+    pub fn IN6ADDR_SETANY(arg0: *)
+    @c_type("void (struct sockaddr_in6 *)")
+    pub fn IN6ADDR_SETLOOPBACK(arg0: *)
+    @c_type("int (unsigned long long, unsigned long *)")
+    pub fn idealsendbacklogquery(s: u64, isb: &mut u32) -> i32
+    pub fn idealsendbacklognotify(s: u64, overlapped: *, routine: fn(u32, u32, *, *)) -> i32
+    @c_type("int (const char *, const char *, const struct addrinfo *, struct addrinfo **)")
+    pub fn getaddrinfo(nodename: cstr, servname: cstr, hints: &Addrinfo, res: &mut *) -> i32
+    @c_type("int (const unsigned short *, const unsigned short *, const struct addrinfoW *, struct addrinfoW * *)")
+    pub fn GetAddrInfoW(p_node_name: &u16, p_service_name: &u16, p_hints: &AddrinfoW, pp_result: &mut *) -> i32
+    @c_type("void (struct addrinfo *)")
+    pub fn freeaddrinfo(p_addr_info: &mut Addrinfo)
+    @c_type("void (struct addrinfoW *)")
+    pub fn FreeAddrInfoW(p_addr_info: &mut AddrinfoW)
+    @c_type("int (const struct sockaddr *, int, char *, unsigned long, char *, unsigned long, int)")
+    pub fn getnameinfo(sa: *, salen: i32, host: &mut i8, hostlen: u32, serv: &mut i8, servlen: u32, flags: i32) -> i32
+    @c_type("int (const struct sockaddr *, int, unsigned short *, unsigned long, unsigned short *, unsigned long, int)")
+    pub fn GetNameInfoW(
+        p_sockaddr: *
+        sockaddr_length: i32
+        p_node_buffer: &mut u16
+        node_buffer_size: u32
+        p_service_buffer: &mut u16
+        service_buffer_size: u32
+        flags: i32
+    ) -> i32
+    @c_type("char * (int)")
+    pub fn gai_strerrorA(arg0: i32) -> *
+    @c_type("unsigned short * (int)")
+    pub fn gai_strerrorW(arg0: i32) -> *
+    @c_type("char * (const struct in6_addr *, char *)")
+    pub fn RtlIpv6AddressToStringA(addr: *, s: &mut i8) -> *
+    @c_type("unsigned short * (const struct in6_addr *, unsigned short *)")
+    pub fn RtlIpv6AddressToStringW(addr: *, s: &mut u16) -> *
+    @c_type("long (const struct in6_addr *, unsigned long, unsigned short, char *, unsigned long *)")
+    pub fn RtlIpv6AddressToStringExA(
+        address: *
+        scope_id: u32
+        port: u16
+        address_string: &mut i8
+        address_string_length: &mut u32
+    ) -> i32
+    @c_type("long (const struct in6_addr *, unsigned long, unsigned short, unsigned short *, unsigned long *)")
+    pub fn RtlIpv6AddressToStringExW(
+        address: *
+        scope_id: u32
+        port: u16
+        address_string: &mut u16
+        address_string_length: &mut u32
+    ) -> i32
+    @c_type("char * (const struct in_addr *, char *)")
+    pub fn RtlIpv4AddressToStringA(addr: *, s: &mut i8) -> *
+    @c_type("unsigned short * (const struct in_addr *, unsigned short *)")
+    pub fn RtlIpv4AddressToStringW(addr: *, s: &mut u16) -> *
+    @c_type("long (const struct in_addr *, unsigned short, char *, unsigned long *)")
+    pub fn RtlIpv4AddressToStringExA(
+        address: *
+        port: u16
+        address_string: &mut i8
+        address_string_length: &mut u32
+    ) -> i32
+    @c_type("long (const struct in_addr *, unsigned short, unsigned short *, unsigned long *)")
+    pub fn RtlIpv4AddressToStringExW(
+        address: *
+        port: u16
+        address_string: &mut u16
+        address_string_length: &mut u32
+    ) -> i32
+    @c_type("long (const char *, unsigned char, char * *, struct in_addr *)")
+    pub fn RtlIpv4StringToAddressA(s: &i8, strict: u8, terminator: &mut *, addr: *) -> i32
+    @c_type("long (const unsigned short *, unsigned char, unsigned short * *, struct in_addr *)")
+    pub fn RtlIpv4StringToAddressW(s: &u16, strict: u8, terminator: &mut *, addr: *) -> i32
+    @c_type("long (const char *, unsigned char, struct in_addr *, unsigned short *)")
+    pub fn RtlIpv4StringToAddressExA(address_string: &i8, strict: u8, address: *, port: &mut u16) -> i32
+    @c_type("long (const unsigned short *, unsigned char, struct in_addr *, unsigned short *)")
+    pub fn RtlIpv4StringToAddressExW(address_string: &u16, strict: u8, address: *, port: &mut u16) -> i32
+    @c_type("long (const char *, struct in6_addr *, unsigned long *, unsigned short *)")
+    pub fn RtlIpv6StringToAddressExA(address_string: &i8, address: *, scope_id: &mut u32, port: &mut u16) -> i32
+    @c_type("long (const unsigned short *, struct in6_addr *, unsigned long *, unsigned short *)")
+    pub fn RtlIpv6StringToAddressExW(address_string: &u16, address: *, scope_id: &mut u32, port: &mut u16) -> i32
+    pub fn GetAddrInfoExA(
+        p_name: &i8
+        p_service_name: &i8
+        dw_name_space: u32
+        lp_nsp_id: *
+        p_hints: &AddrinfoexA
+        pp_result: &mut *
+        timeout: &mut Timeval
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *)
+        lp_name_handle: &mut *
+    ) -> i32
+    pub fn GetAddrInfoExW(
+        p_name: &u16
+        p_service_name: &u16
+        dw_name_space: u32
+        lp_nsp_id: *
+        p_hints: &AddrinfoexW
+        pp_result: &mut *
+        timeout: &mut Timeval
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *)
+        lp_name_handle: &mut *
+    ) -> i32
+    pub fn SetAddrInfoExA(
+        p_name: &i8
+        p_service_name: &i8
+        p_addresses: &mut SOCKETADDRESS
+        dw_address_count: u32
+        lp_blob: &mut TagBLOB
+        dw_flags: u32
+        dw_name_space: u32
+        lp_nsp_id: *
+        timeout: &mut Timeval
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *)
+        lp_name_handle: &mut *
+    ) -> i32
+    pub fn SetAddrInfoExW(
+        p_name: &u16
+        p_service_name: &u16
+        p_addresses: &mut SOCKETADDRESS
+        dw_address_count: u32
+        lp_blob: &mut TagBLOB
+        dw_flags: u32
+        dw_name_space: u32
+        lp_nsp_id: *
+        timeout: &mut Timeval
+        lp_overlapped: *
+        lp_completion_routine: fn(u32, u32, *)
+        lp_name_handle: &mut *
+    ) -> i32
+    @c_type("void (struct addrinfoexA *)")
+    pub fn FreeAddrInfoEx(p_addr_info: &mut AddrinfoexA)
+    @c_type("void (struct addrinfoexW *)")
+    pub fn FreeAddrInfoExW(p_addr_info: &mut AddrinfoexW)
+    @c_type("int (unsigned long long, const struct sockaddr *, unsigned long)")
+    pub fn WSAImpersonateSocketPeer(socket: u64, peer_address: *, peer_address_len: u32) -> i32
+    pub fn WSAQuerySocketSecurity(
+        socket: u64
+        security_query_template: *
+        security_query_template_len: u32
+        security_query_info: &mut SOCKETSECURITYQUERYINFO
+        security_query_info_len: &mut u32
+        overlapped: *
+        completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("int (void)")
+    pub fn WSARevertImpersonation() -> i32
+    pub fn WSASetSocketPeerTargetName(
+        socket: u64
+        peer_target_name: *
+        peer_target_name_len: u32
+        overlapped: *
+        completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    pub fn WSASetSocketSecurity(
+        socket: u64
+        security_settings: &SOCKETSECURITYSETTINGS
+        security_settings_len: u32
+        overlapped: *
+        completion_routine: fn(u32, u32, *, *)
+    ) -> i32
+    @c_type("const unsigned short * (int, const void *, unsigned short *, unsigned long long)")
+    pub fn InetNtopW(family: i32, p_addr: *, p_string_buf: &mut u16, string_buf_s_ize: usize) -> *
+    @c_type("const char * (int, const void *, char *, unsigned long long)")
+    pub fn inet_ntop(family: i32, p_addr: *, p_string_buf: &mut i8, string_buf_size: usize) -> *
+    @c_type("int (int, const unsigned short *, void *)")
+    pub fn InetPtonW(family: i32, p_string_buf: &u16, p_addr: *) -> i32
+    @c_type("int (int, const char *, void *)")
+    pub fn inet_pton(family: i32, p_string_buf: &i8, p_addr: *) -> i32
 }
