@@ -1,0 +1,6 @@
+// expect: error
+
+/// `Most` is one more than 255.
+enum Level: u8 { Low, High = 255, Most }
+
+fn main() -> i32 = 0

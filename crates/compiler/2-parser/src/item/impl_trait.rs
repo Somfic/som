@@ -11,7 +11,7 @@ use super::signature;
 use crate::Parser;
 use crate::report::RecoveryLevel;
 
-type TraitRef = (Path, Vec<Id<TypeExpr>>);
+pub(super) type TraitRef = (Path, Vec<Id<TypeExpr>>);
 
 /// What an `impl` block holds.
 #[derive(Default)]

@@ -37,6 +37,10 @@ fn som_files(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
+        // `.build`: what a run left behind, not a case.
+        if path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+            continue;
+        }
         if path.is_dir() {
             files.extend(som_files(&path));
         } else if path.extension().is_some_and(|e| e == "som") {

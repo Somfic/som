@@ -9,7 +9,7 @@ use choice;
 enum Mode { Walk, Run, Fly }
 
 @Choice
-enum Quality { Low = 3, Medium = 7, High }
+enum Quality: i32 { Low = 3, Medium = 7, High }
 
 fn main() -> i32 {
     let run = Mode::Run;

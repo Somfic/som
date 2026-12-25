@@ -149,6 +149,14 @@ fn a_variants_field_default_is_laid_out_as_a_structs() {
 }
 
 #[test]
+fn a_variants_value_is_laid_out_after_its_enums_type() {
+    check(
+        "enum Header:string{Accept=\"accept\",Host=\"host\"}\n",
+        "enum Header: string { Accept = \"accept\", Host = \"host\" }\n",
+    );
+}
+
+#[test]
 fn a_parameters_default_is_apart_from_its_type() {
     check(
         "fn open(title:string,width:i32=800)->i32=width\n",

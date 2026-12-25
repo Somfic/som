@@ -147,7 +147,7 @@ impl Parser<'_> {
     }
 
     /// What `read` reads at token `at`, read again: a copy whose types are its own.
-    fn again<T>(&mut self, at: usize, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+    pub(super) fn again<T>(&mut self, at: usize, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let end = std::mem::replace(&mut self.pos, at);
         self.skip_trivia();
         let errors = self.errors.len();

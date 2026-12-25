@@ -1,0 +1,6 @@
+// expect: error InvalidCast
+
+/// An enum whose values are text is that text, and no number.
+enum Header: string { Authorization = "x-authorization" }
+
+fn main() -> i32 = Header::Authorization as i32

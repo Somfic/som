@@ -92,7 +92,11 @@ impl Dumper<'_> {
     fn struct_(&mut self, id: Id<Struct>) {
         let s = &self.ast.structs[id];
         let keyword = if s.is_enum() { "enum" } else { "struct" };
-        self.node(format!("{keyword} {}", s.name), |d| {
+        let values = match s.value_ty {
+            Some(ty) => format!(": {}", self.ast.type_text(ty)),
+            None => String::new(),
+        };
+        self.node(format!("{keyword} {}{values}", s.name), |d| {
             d.fields(&s.fields);
             for v in s.variants() {
                 d.node(format!("variant {}", v.name), |d| d.fields(&v.fields));

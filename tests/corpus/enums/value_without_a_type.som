@@ -1,0 +1,6 @@
+// expect: error
+
+/// Variants with values need the type of them: `enum Key: i32`.
+enum Key { W = 87, S = 83 }
+
+fn main() -> i32 = Key::W as i32

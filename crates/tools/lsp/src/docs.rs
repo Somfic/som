@@ -263,7 +263,11 @@ pub(crate) fn struct_text(a: &Analysis, s: Id<Struct>) -> String {
         let variants: Vec<String> = (0..def.variants().len())
             .map(|i| format!("    {},", variant_text(a, s, i)))
             .collect();
-        return format!("enum {} {{\n{}\n}}", def.name, variants.join("\n"));
+        let values = match def.value_ty {
+            Some(ty) => format!(": {}", a.ast.types.span(ty).get_text()),
+            None => String::new(),
+        };
+        return format!("enum {}{values} {{\n{}\n}}", def.name, variants.join("\n"));
     }
     let fields: Vec<String> = def
         .fields
@@ -277,13 +281,13 @@ pub(crate) fn struct_text(a: &Analysis, s: Id<Struct>) -> String {
     format!("struct {} {{\n{}\n}}", def.name, fields.join("\n"))
 }
 
-/// `Circle(f32)`, `Rect { w: f32, h: f32 }`.
+/// `Circle(f32)`, `Rect { w: f32, h: f32 }`, `W = 87`.
 pub(crate) fn variant_text(a: &Analysis, s: Id<Struct>, index: usize) -> String {
     let def = &a.ast.structs[s];
     let variant = &def.variants()[index];
     let start = def.payload_start(index);
     let types = &a.typed.fields(s)[start..start + variant.fields.len()];
-    match variant.kind {
+    let shown = match variant.kind {
         som_ast::VariantKind::Unit => variant.name.to_string(),
         som_ast::VariantKind::Tuple => {
             let types: Vec<String> = (variant.fields.iter().zip(types))
@@ -300,6 +304,13 @@ pub(crate) fn variant_text(a: &Analysis, s: Id<Struct>, index: usize) -> String 
                 .collect();
             format!("{} {{ {} }}", variant.name, fields.join(", "))
         }
+    };
+    match variant.value {
+        Some(som_ast::VariantValue::Number(n)) => format!("{shown} = {n}"),
+        Some(som_ast::VariantValue::Given(value)) => {
+            format!("{shown} = {}", a.ast.exprs.span(value).get_text())
+        }
+        None => shown,
     }
 }
 

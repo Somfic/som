@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// `enum Header: string`: each variant's value is a `string`, which `as` gives. It's shown by its
+/// name still, and is what takes a `Cast<string>`. Any type can be the values'.
+@Eq
+enum Header: string {
+    Authorization = "x-authorization"
+    ContentType = "content-type"
+}
+
+enum Speed: f64 { Slow = 0.5, Fast(i32) = 2.0 * 4.0, Named { by: string } = FASTEST }
+
+@const FASTEST: f64 = 100.0
+
+enum Pair: (i32, bool) { One = (1, true), Two = (2, false) }
+
+fn text<T: Cast<string>>(value: T) -> string = value as string
+
+fn main() -> i32 {
+    let header = Header::ContentType
+    if header as string != "content-type" return 1
+    if text(Header::Authorization) != "x-authorization" return 2
+    if "{header}" != "ContentType" return 3
+    if header != Header::ContentType return 4
+    if Speed::Slow as f64 != 0.5 return 5
+    if Speed::Fast(3) as f64 != 8.0 return 6
+    if (Speed::Named { by: "me" }) as f64 != 100.0 return 7
+    let (n, yes) = Pair::Two as (i32, bool)
+    if n != 2 || yes return 8
+    0
+}

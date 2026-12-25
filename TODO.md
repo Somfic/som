@@ -1704,3 +1704,8 @@ False errors (safe, but rejected):
 - [ ] **A parameter that C lets be null is a reference**: `c::select(…, timeout: &mut Timeval)` can't be given none, which waits forever. The header doesn't say which can be null. `fd_set`, `addrinfo` and `sockaddr` are kept as `*` by name (`POINTED_TO` in `headers/ctype.rs`); a raw pointer given where C's parameter is a reference could be accepted instead.
 - [ ] **`htons` isn't in `c::` on macOS**, where it's a macro taking an argument, which isn't imported. Work around it by swapping the port's bytes.
 - [ ] **Structs with bit-fields, or packed ones, aren't imported**, as som can't say their layout: what takes one through a pointer takes a `*`.
+
+### Found giving enums values of any type (2026-12-26)
+
+- [ ] **`as` doesn't look through a reference**: with `header: &Header`, `header as string` is "cannot convert `&Header` to `string`", and `&Key` to `i32` too, so it's `*header as string`. What's copied, or an enum's value, could be read through it.
+- [ ] **An integer variant's value has to be a number written out**: `enum Flag: u32 { A = 1 << 3 }` is "expected a number", while an `enum Speed: f64` takes any expression.

@@ -1,0 +1,17 @@
+// expect: exit 42
+
+/// An enum of numbers has a `Cast` to their type, so it goes where one is asked for. Its numbers
+/// count on from the last one written, whatever integer they are.
+enum Key: i32 { W = 87, S = 83, Next }
+enum Level: u8 { Low, High = 40, Higher }
+
+fn number<T: Cast<i32>>(key: T) -> i32 = key as i32
+fn byte<T: Cast<u8>>(level: T) -> u8 = level as u8
+
+fn main() -> i32 {
+    if number(Key::W) != 87 || number(Key::Next) != 84 return 1
+    if byte(Level::Low) != 0 return 2
+    // Any integer is what `as` gives, as of a number.
+    if Level::Higher as i64 != 41 return 3
+    byte(Level::Higher) as i32 + 1
+}

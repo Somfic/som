@@ -1,0 +1,9 @@
+// expect: error Mismatch
+
+/// An enum gives its value to `as`, never where one is expected.
+enum Header: string { Authorization = "x-authorization" }
+
+fn main() -> i32 {
+    let text: string = Header::Authorization
+    0
+}

@@ -76,8 +76,8 @@ impl Checker<'_> {
                 )
         };
         // An enum converts to the number of its variant, whatever its variants hold: the values are left
-        // behind.
-        let enum_number = self.is_enum_ty(self.u.shallow_ty(found))
+        // behind. One whose values are of another type, `enum Header: string`, has no number.
+        let enum_number = self.is_numbered_ty(self.u.shallow_ty(found))
             && matches!(self.u.shallow_ty(target), Ty::Int(_));
         // A C handle (an `extern struct`) is a pointer too, so it converts to one, and to another
         // handle, as C casts one: `sphere as Shape`.
@@ -672,7 +672,6 @@ impl Checker<'_> {
         true
     }
 
-    /// Whether `ty` is an enum, whatever its variants hold.
     /// Whether `ty` is an `extern struct`: a pointer to what only C sees inside.
     pub(super) fn is_handle_ty(&self, ty: &Ty) -> bool {
         match ty {
@@ -698,14 +697,15 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn is_enum_ty(&self, ty: &Ty) -> bool {
-        match ty {
-            Ty::Struct(def, _) => match self.names.def(*def).kind {
-                DefKind::Struct(s) => self.ast.structs[s].is_enum(),
-                _ => false,
-            },
-            _ => false,
-        }
+    /// Whether `ty` is an enum whose variants are numbers: one that says no type, or an integer.
+    fn is_numbered_ty(&self, ty: &Ty) -> bool {
+        let Ty::Struct(def, _) = ty else { return false };
+        let DefKind::Struct(s) = self.names.def(*def).kind else { return false };
+        let strukt = &self.ast.structs[s];
+        strukt.is_enum()
+            && strukt.value_ty.is_none_or(|ty| {
+                matches!(self.ast.types[ty], TypeExpr::Primitive(p) if p.int().is_some())
+            })
     }
 
     pub(super) fn is_plain_enum(&self, ty: &Ty) -> bool {

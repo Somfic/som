@@ -360,6 +360,8 @@ pub struct Struct {
     pub fields: Vec<Field>,
     /// An enum's: it has no `fields` of its own; each variant has its own.
     pub variants: Option<Vec<Variant>>,
+    /// `string` in `enum Header: string`: the type of its variants' values, which `as` gives.
+    pub value_ty: Option<Id<TypeExpr>>,
     /// Set for structs imported from a C header, which are plain data, and for enums whose
     /// variants hold nothing.
     pub copy: bool,
@@ -386,13 +388,16 @@ impl Struct {
         self.variants().iter().flat_map(|v| &v.fields)
     }
 
-    /// What `as` converts it to: the number written after it, `W = 87`, or as in C, one more
+    /// The number `as` converts it to: the one written after it, `W = 87`, or as in C, one more
     /// than the variant before it's (the first's is 0).
     pub fn variant_value(&self, variant: usize) -> i128 {
         let variants = self.variants();
         let mut value = -1;
         for v in &variants[..=variant] {
-            value = v.value.unwrap_or(value + 1);
+            value = match v.value {
+                Some(VariantValue::Number(n)) => n,
+                _ => value + 1,
+            };
         }
         value
     }
@@ -416,9 +421,18 @@ pub struct Variant {
     pub kind: VariantKind,
     /// `W = 87`, or `Circle(f32) = 2` of one holding values. Only what `as` gives changes;
     /// which variant a value is stays as it is.
-    pub value: Option<i128>,
+    pub value: Option<VariantValue>,
     /// Numbered `0`, `1`, … for `Circle(f32)`.
     pub fields: Vec<Field>,
+}
+
+/// What's after a variant's `=`, of its enum's [`Struct::value_ty`].
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+pub enum VariantValue {
+    /// Where that's an integer type.
+    Number(i128),
+    /// Where it's any other, `"content-type"`: what the enum's `Cast` gives for the variant.
+    Given(Id<Expr>),
 }
 
 impl Variant {

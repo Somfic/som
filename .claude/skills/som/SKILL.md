@@ -39,6 +39,8 @@ Each point has its section in `docs/tour.md`.
   and there are no guards.
 - `for x, i in xs` gives each value and its place, `for (a, b), i in pairs` each tuple taken apart too.
 - `"{x}"` shows a float with six digits; `x.exact` is the text that reads back as the same number.
+- `enum Key: i32 { W = 87, S = 83 }`, `enum Header: string { ContentType = "content-type" }`: variants with values
+  need their type after the enum's name, any type at all. `key as i32` gives the value; `"{key}"` is still the variant's name.
 - `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
   inside the `if` is the value itself. `?` passes `none` on.
 - `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,

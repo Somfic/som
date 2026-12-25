@@ -1,0 +1,6 @@
+// expect: error Mismatch
+
+/// What's after a variant's `=` is of the type after the enum's name.
+enum Header: string { Authorization = "x-authorization", Length = 3 }
+
+fn main() -> i32 = 0

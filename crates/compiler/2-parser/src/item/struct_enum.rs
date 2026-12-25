@@ -1,4 +1,7 @@
-use som_ast::{Field, Id, Ident, Struct, Variant, VariantKind, Visibility};
+use som_ast::{
+    Arm, Expr, Field, Id, Ident, Path, Pattern, PatternFields, Struct, TypeExpr, Variant, VariantKind,
+    VariantValue, Visibility,
+};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 use som_lexer::TokenKind;
@@ -51,6 +54,7 @@ impl Parser<'_> {
             generics,
             fields,
             variants: None,
+            value_ty: None,
             // A handle is just a pointer, so copying it copies nothing C owns.
             copy: handle,
             handle,
@@ -137,6 +141,16 @@ impl Parser<'_> {
 
     /// An `impl` with the struct's generics, for the functions the parser made of it.
     fn hidden_impl(&mut self, id: Id<Struct>, methods: Vec<Id<som_ast::Func>>, close: Span) {
+        self.hidden_impl_of(id, None, methods, close);
+    }
+
+    fn hidden_impl_of(
+        &mut self,
+        id: Id<Struct>,
+        trait_: Option<super::impl_trait::TraitRef>,
+        methods: Vec<Id<som_ast::Func>>,
+        close: Span,
+    ) {
         let name = self.ast.structs[id].name.clone();
         let generics = self.ast.structs[id].generics.clone();
         let target_args = (generics.iter())
@@ -161,7 +175,7 @@ impl Parser<'_> {
             },
             target_args,
             target_ty: None,
-            trait_: None,
+            trait_,
             types: Vec::new(),
             generics,
             methods,
@@ -401,7 +415,8 @@ impl Parser<'_> {
         );
     }
 
-    /// `enum Shape { Circle(f32), Rect { w: f32, h: f32 }, Empty }`.
+    /// `enum Shape { Circle(f32), Rect { w: f32, h: f32 }, Empty }`, or one whose variants have
+    /// values, `enum Key: i32 { W = 87 }`.
     pub(super) fn parse_enum(&mut self) -> Option<Id<Struct>> {
         let wheres = std::mem::take(&mut self.wheres);
         let doc = wheres.doc.or_else(|| self.doc_comment());
@@ -410,15 +425,23 @@ impl Parser<'_> {
         self.expect(TokenKind::Enum, "an enum declaration")?;
         let name = self.parse_ident("an enum name")?;
         let generics = self.parse_generics(true)?;
+        let header = start.merge(&self.previous_span());
+        let values = match self.eat(TokenKind::Colon) {
+            true => Some(self.parse_value_type(&name)?),
+            false => None,
+        };
         self.expect(TokenKind::OpenBrace, "a list of enum variants")?;
         self.expand_fors_within();
         let outer_facts = std::mem::take(&mut self.variant_facts);
         let outer_defaults = std::mem::take(&mut self.variant_defaults);
+        let outer_values = std::mem::replace(&mut self.variant_values, values);
         let variants = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_variant());
         let facts = std::mem::replace(&mut self.variant_facts, outer_facts);
         let defaults = std::mem::replace(&mut self.variant_defaults, outer_defaults);
+        let values = std::mem::replace(&mut self.variant_values, outer_values);
         let variants = variants?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the variants")?;
+        self.check_variant_values(&name, &header, &variants, values.as_ref());
         // Variants that hold nothing are just a number.
         let copy = variants.iter().all(|v| v.fields.is_empty());
         let span = self.span_from(&start);
@@ -429,6 +452,7 @@ impl Parser<'_> {
             generics,
             fields: Vec::new(),
             variants: Some(variants),
+            value_ty: values.as_ref().map(|v| v.ty),
             copy,
             handle: false,
             attributes: wheres.attributes,
@@ -441,6 +465,9 @@ impl Parser<'_> {
         }
         if defaults.iter().any(|d| !d.is_empty()) {
             self.variant_default_methods(id, defaults, close);
+        }
+        if let Some(values) = values {
+            self.variant_values_impl(id, values);
         }
         Some(id)
     }
@@ -558,7 +585,142 @@ impl Parser<'_> {
         Some(facts)
     }
 
-    /// `Empty`, `Circle(f32)` or `Rect { w: f32, h: f32 }`, and the number it converts to.
+    /// The type after the `:` of `enum Key: i32`, read once for each place it's written out in.
+    fn parse_value_type(&mut self, name: &Ident) -> Option<ValueType> {
+        let colon = self.previous_span();
+        let at = self.pos;
+        let ty = self.parse_type()?;
+        let of = self.again(at, |p| p.parse_type())?;
+        let returns = self.again(at, |p| p.parse_type())?;
+        let int = match self.ast.types[ty] {
+            TypeExpr::Primitive(primitive) => primitive.int(),
+            _ => None,
+        };
+        let receiver = Ident {
+            name: som_lang::SELF_VALUE.into(),
+            span: name.span.clone(),
+        };
+        let self_ty = self.self_type_in(None, name.span.clone());
+        Some(ValueType { ty, of, returns, int, colon, receiver, self_ty })
+    }
+
+    /// Reports a value of an enum that doesn't say their type, one that's missing where it can't
+    /// be counted, and a number that doesn't fit the type.
+    fn check_variant_values(
+        &mut self,
+        name: &Ident,
+        header: &Span,
+        variants: &[Variant],
+        values: Option<&ValueType>,
+    ) {
+        let Some(values) = values else {
+            let Some(VariantValue::Given(value)) = variants.iter().find_map(|v| v.value) else {
+                return;
+            };
+            let ty = match &self.ast.exprs[value] {
+                Expr::Int(_) => "i32",
+                Expr::Float(_) => "f64",
+                Expr::Str(_) => "string",
+                Expr::Bool(_) => "bool",
+                Expr::Char(_) => "char",
+                _ => "",
+            };
+            let span = self.ast.exprs.span(value).clone();
+            let shown = if ty.is_empty() { "T" } else { ty };
+            let fix = (!ty.is_empty()).then(|| {
+                let title = msg!["say its values are ", code(ty)];
+                Fix::replace(title, header.after(), format!(": {ty}"))
+            });
+            self.error(
+                span,
+                msg![code(&name.name), " doesn't say what type its values are"],
+                msg!["write it after its name: ", code(format!("enum {}: {shown}", name.name))],
+                fix,
+            );
+            return;
+        };
+        let ty = self.ast.types.span(values.ty).get_text();
+        let mut number: i128 = -1;
+        for v in variants {
+            match (v.value, values.int) {
+                (None, None) => self.error_at(
+                    v.name.span.clone(),
+                    msg![code(&v.name.name), " has no value"],
+                    msg![
+                        "each variant of an ", code(format!("enum {}: {ty}", name.name)),
+                        " has one: ", code(format!("{} = …", v.name.name))
+                    ],
+                ),
+                (value, Some(int)) => {
+                    number = match value {
+                        Some(VariantValue::Number(n)) => n,
+                        _ => number + 1,
+                    };
+                    if number < int.min() || number > 0 && number as u128 > int.max() {
+                        self.error_at(
+                            v.name.span.clone(),
+                            msg![code(&v.name.name), " is ", code(number.to_string()), ", which doesn't fit in ", code(&*ty)],
+                            msg![code(&*ty), " goes from ", code(int.min().to_string()), " to ", code(int.max().to_string())],
+                        );
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `impl Cast<string> for Header`, giving each variant's value: `as` calls it, and it meets a
+    /// `T: Cast<string>`. One whose values are integers is `self as i32`, which the language does.
+    fn variant_values_impl(&mut self, id: Id<Struct>, values: ValueType) {
+        let at = values.colon.clone();
+        let variable = |segments: Vec<Ident>| Path { segments, variant: None };
+        let this = Expr::Var(variable(vec![values.receiver.clone()]));
+        let this = self.ast.exprs.alloc(this, at.clone());
+        let body = match values.int {
+            Some(_) => Expr::Cast { value: this, ty: values.ty },
+            None => {
+                let strukt = self.ast.structs[id].clone();
+                let mut arms = Vec::new();
+                for v in strukt.variants() {
+                    // One without was reported.
+                    let Some(VariantValue::Given(body)) = v.value else { continue };
+                    let fields = match v.kind {
+                        VariantKind::Unit => PatternFields::Unit,
+                        VariantKind::Named => PatternFields::Named { fields: Vec::new(), rest: true },
+                        VariantKind::Tuple => PatternFields::Tuple(
+                            (v.fields.iter())
+                                .map(|_| self.ast.patterns.alloc(Pattern::Wildcard, at.clone()))
+                                .collect(),
+                        ),
+                    };
+                    let path = variable(vec![strukt.name.clone(), v.name.clone()]);
+                    let span = v.name.span.clone();
+                    let pattern = self.ast.patterns.alloc(Pattern::Variant { path, fields }, span);
+                    arms.push(Arm { pattern, body });
+                }
+                Expr::Match { scrutinee: this, arms }
+            }
+        };
+        let body = self.ast.exprs.alloc(body, at.clone());
+        let ident = |name: &str| Ident { name: name.into(), span: at.clone() };
+        let cast = som_lang::LangTrait::Cast;
+        let mut func = super::signature(None, Visibility::Private, ident(cast.method().expect("`Cast` has a method")));
+        func.params = vec![som_ast::Param {
+            name: values.receiver,
+            ty: Some(values.self_ty),
+            out: false,
+            mutable: false,
+            default: None,
+        }];
+        func.returns = Some(values.returns);
+        func.body = Some(body);
+        let method = self.ast.funcs.alloc(func, at.clone());
+        let trait_ = variable(vec![ident(som_lang::PRELUDE_MODULE), ident(cast.name())]);
+        self.hidden_impl_of(id, Some((trait_, vec![values.of])), vec![method], at);
+    }
+
+    /// `Empty`, `Circle(f32)` or `Rect { w: f32, h: f32 }`, and the value `as` gives of it.
     fn parse_variant(&mut self) -> Option<Variant> {
         let doc = self.doc_comment();
         let facts = self.parse_variant_facts()?;
@@ -673,20 +835,38 @@ impl Parser<'_> {
         Some((fields.into_iter().map(|(field, _)| field).collect(), defaults))
     }
 
-    /// `= 87`, `= -1`, at the `=`: the number a variant converts to, whether it holds values or not:
-    /// `Gtao(Gtao) = 1`.
-    fn parse_variant_value(&mut self) -> Option<Option<i128>> {
+    /// `= 87`, `= -1` or `= "content-type"`, at the `=`: what a variant converts to, whether it
+    /// holds values or not: `Gtao(Gtao) = 1`.
+    fn parse_variant_value(&mut self) -> Option<Option<VariantValue>> {
         let at = self.current_span();
         self.advance();
+        if !self.variant_values.as_ref().is_some_and(|v| v.int.is_some()) {
+            return Some(Some(VariantValue::Given(self.parse_expr()?)));
+        }
         let negative = self.eat(TokenKind::Minus);
         let n = self.parse_count("the variant's number")?;
         match i128::try_from(n) {
-            Ok(n) if negative => Some(Some(-n)),
-            Ok(n) => Some(Some(n)),
+            Ok(n) if negative => Some(Some(VariantValue::Number(-n))),
+            Ok(n) => Some(Some(VariantValue::Number(n))),
             Err(_) => {
                 self.error_at(at, "number is too large", "this does not fit in an `i128`");
                 Some(None)
             }
         }
     }
+}
+
+/// `i32` in `enum Key: i32`, as it's read for each place it goes in.
+pub(crate) struct ValueType {
+    /// The enum's own.
+    ty: Id<TypeExpr>,
+    /// The `T` of its `Cast<T>`, and what `cast` returns.
+    of: Id<TypeExpr>,
+    returns: Id<TypeExpr>,
+    /// Which integer it is, if it is one: the values are numbers, counted on where left out.
+    int: Option<som_lang::IntTy>,
+    colon: Span,
+    /// `self` and its type, of `cast`.
+    receiver: Ident,
+    self_ty: Id<TypeExpr>,
 }

@@ -1,0 +1,6 @@
+// expect: error
+
+/// Only integers can be counted on from the last: any other value is written.
+enum Header: string { Authorization = "x-authorization", ContentType }
+
+fn main() -> i32 = 0

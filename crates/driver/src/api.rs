@@ -6,7 +6,7 @@
 
 use som_ast::{
     Alias, Ast, BinOp, Bound, BoundOn, Const, Effect, EffectChange, Expr, Field, Func, Generic, Id,
-    Item, Struct, Trait, VariantKind, Visibility, Where,
+    Item, Struct, Trait, VariantKind, VariantValue, Visibility, Where,
 };
 use som_base::{Source, Span};
 use som_resolve::{DefId, DefKind, ImplDef, Names, written_type};
@@ -567,10 +567,7 @@ fn struct_body(
                     .filter_map(fact)
                     .collect();
                 let shown = match v.kind {
-                    VariantKind::Unit => match v.value {
-                        Some(value) => format!("{} = {value}", v.name),
-                        None => v.name.to_string(),
-                    },
+                    VariantKind::Unit => v.name.to_string(),
                     VariantKind::Tuple => {
                         // `Jump(address: u16)`: with its fields' names, if they have them.
                         let types: Vec<String> = (v.fields.iter())
@@ -585,13 +582,24 @@ fn struct_body(
                         format!("{} {{ {} }}", v.name, named_fields(ast, names, &v.fields))
                     }
                 };
-                format!("{shown}{facts}")
+                let value = match v.value {
+                    Some(VariantValue::Number(n)) => format!(" = {n}"),
+                    Some(VariantValue::Given(value)) => {
+                        format!(" = {}", ast.exprs.span(value).get_text())
+                    }
+                    None => String::new(),
+                };
+                format!("{shown}{value}{facts}")
             })
             .collect();
+        let values = match strukt.value_ty {
+            Some(ty) => format!(": {}", written_type(ast, names, ty)),
+            None => String::new(),
+        };
         return match variants.is_empty() {
-            true => format!("enum {}{generics}", strukt.name),
+            true => format!("enum {}{generics}{values}", strukt.name),
             false => format!(
-                "enum {}{generics} {{ {} }}",
+                "enum {}{generics}{values} {{ {} }}",
                 strukt.name,
                 variants.join(", ")
             ),

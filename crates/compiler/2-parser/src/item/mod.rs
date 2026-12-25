@@ -5,7 +5,7 @@ mod attrs;
 mod externs;
 mod func;
 mod impl_trait;
-mod struct_enum;
+pub(crate) mod struct_enum;
 mod when;
 
 pub(crate) use func::ParamDefault;
