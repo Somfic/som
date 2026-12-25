@@ -164,6 +164,13 @@ fn used_defs(ast: &Ast, names: &Names, typed: &Typed) -> HashSet<DefId> {
         used.extend(names.loop_target(id));
     }
     for (id, pattern) in ast.patterns.of_unit(ast.unit) {
+        // The `match` an enum's `Cast` is made of, which gives each variant its value.
+        if let Some(def) = names.pattern(id)
+            && matches!(pattern, Pattern::Variant { .. })
+            && key(&names.def(def).span) == key(ast.patterns.span(id))
+        {
+            continue;
+        }
         if !matches!(pattern, Pattern::Binding { .. }) {
             used.extend(names.pattern(id));
         }

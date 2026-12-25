@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use som_ast::{Expr, Item, Pattern, PatternFields, TypeExpr};
+use som_ast::{Expr, Item, Path, Pattern, PatternFields, TypeExpr};
 use som_base::Span;
 use som_driver::Analysis;
 use som_resolve::{DefId, DefKind};
@@ -29,6 +29,21 @@ pub struct Occurrence {
     /// A field used by its position rather than named: `v` in `Set(a, v) =>`, `2` in
     /// `Set(1, 2)`. Found, but not renamed.
     pub positional: bool,
+}
+
+/// The type `path` names `def` by, `Header` in `Header::Host` or `List` in `List::new`, and where.
+fn owner_named<'p>(a: &Analysis, path: &'p Path, def: DefId) -> Option<(DefId, &'p Span)> {
+    let names = &a.names;
+    let owner = match names.def(def).kind {
+        DefKind::Variant { strukt, .. } => names.strukt(strukt),
+        DefKind::Func(f) => names.impls[names.impl_of(f)?].owner?,
+        DefKind::Const(c) => names.const_owner(c)?,
+        _ => return None,
+    };
+    let [.., named, _] = &path.segments[..] else {
+        return None;
+    };
+    Some((owner, &named.span))
 }
 
 /// Every place a symbol is named in `a`'s program, each once. Only where the text there is
@@ -79,6 +94,9 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
             Expr::Var(path) => {
                 if let (Some(def), Some(last)) = (names.expr(id), path.segments.last()) {
                     add(Symbol::Def(def), &last.span, false, false);
+                    if let Some((owner, at)) = owner_named(a, path, def) {
+                        add(Symbol::Def(owner), at, false, false);
+                    }
                 }
             }
             Expr::Call { callee, args, .. } => {
@@ -86,6 +104,9 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
                 if let (Some(def), Some(last)) = (def, callee.segments.last()) {
                     // `@one()`, called while compiling.
                     add(Symbol::Def(def), &after_at(&last.span), false, false);
+                    if let Some((owner, at)) = owner_named(a, callee, def) {
+                        add(Symbol::Def(owner), at, false, false);
+                    }
                 }
                 // `Set(1, 2)`: each argument is the variant's field in its place.
                 if let Some(def) = def
@@ -100,6 +121,9 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
                 let Some(def) = names.expr(id) else { continue };
                 if let Some(last) = ty.segments.last() {
                     add(Symbol::Def(def), &last.span, false, false);
+                }
+                if let Some((owner, at)) = owner_named(a, ty, def) {
+                    add(Symbol::Def(owner), at, false, false);
                 }
                 let declared = match names.def(def).kind {
                     DefKind::Struct(s) => &ast.structs[s].fields,
@@ -157,6 +181,11 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
         };
         let Some(def) = def else { continue };
         add(Symbol::Def(def), &name.span, false, false);
+        if let Pattern::Variant { path, .. } = pattern
+            && let Some((owner, at)) = owner_named(a, path, def)
+        {
+            add(Symbol::Def(owner), at, false, false);
+        }
         let (Pattern::Variant { fields, .. }, &DefKind::Variant { strukt, index }) =
             (pattern, &names.def(def).kind)
         else {

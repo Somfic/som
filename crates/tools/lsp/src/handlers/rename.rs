@@ -247,6 +247,29 @@ mod tests {
     }
 
     #[test]
+    fn a_type_is_renamed_where_whats_its_own_is_named_by_it() {
+        let source = "enum Shape { Round(i32), Tall { h: i32 }, Flat }\n\
+                      impl Shape { fn flat() -> Shape = Shape::Flat }\n\
+                      fn size(s: Shape) -> i32 = match s { Shape::Round(r) => r, Shape::Tall { h } => h, Shape::Flat => 0 }\n\
+                      fn main() -> i32 = size(Shape::flat()) + size(Shape::Round(1)) + size(Shape::Tall { h: 1 })\n";
+        let (_dir, file, a) = analyzed(source);
+        let uses = uses_at(&a, &file, source.find("Shape").unwrap()).unwrap();
+        assert_eq!(applied(source, &rename_edit(&uses, "Form")), source.replace("Shape", "Form"));
+    }
+
+    #[test]
+    fn a_variant_with_a_value_is_named_where_its_written() {
+        let source = "enum Header: string { Accept = \"accept\", Host = \"host\" }\nfn main() -> i32 { let h = Header::Host; (h as string).len as i32 }\n";
+        let (_dir, file, a) = analyzed(source);
+        for (name, renamed) in [("Host", "Server"), ("Header", "Field")] {
+            let uses = uses_at(&a, &file, source.find(name).unwrap()).unwrap();
+            assert_eq!(uses.at.definition, true, "{name}");
+            assert_eq!(uses.matching.iter().filter(|o| !o.definition).count(), 1, "{name}");
+            assert_eq!(applied(source, &rename_edit(&uses, renamed)), source.replace(name, renamed));
+        }
+    }
+
+    #[test]
     fn a_trait_method_is_renamed_with_its_implementations() {
         let source = "trait Shape { fn area(self: &Self) -> i32; }\n\
                       struct Square { side: i32 }\n\

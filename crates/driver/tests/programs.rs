@@ -659,6 +659,17 @@ fn private_items_nothing_names_are_unused() {
 }
 
 #[test]
+fn a_variant_with_a_value_nothing_names_is_unused() {
+    let found = unused(&[(
+        "main.som",
+        "enum Header: string { Accept = \"accept\", Host = \"host\" }\n\
+         fn main() -> i32 = (Header::Host as string).len as i32\n",
+    )]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(format!("{found:?}").contains("Accept"), "{found:?}");
+}
+
+#[test]
 fn a_use_nothing_is_named_through_is_unused() {
     let found = unused(&[
         (
@@ -740,6 +751,18 @@ fn a_cast_that_chooses_among_overloads_is_needed() {
          }\n",
     );
     assert!(!casts.contains(&"9:n as u64".to_string()), "{casts:?}");
+}
+
+#[test]
+fn an_enums_values_name_no_variant() {
+    let qualifiers = needless_qualifiers(
+        "enum Header: string {\n\
+             Accept = \"accept\"\n\
+             Host = \"host\"\n\
+         }\n\
+         fn main() -> i32 = (Header::Host as string).len as i32\n",
+    );
+    assert_eq!(qualifiers, ["Header::"]);
 }
 
 #[test]

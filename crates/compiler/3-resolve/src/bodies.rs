@@ -1116,7 +1116,10 @@ impl<'a> Resolver<'a> {
             start.start_offset..path.name().span.start_offset,
             start.source.clone(),
         );
-        self.names.qualifiers.push((qualifier, needless));
+        // The `match` an enum's `Cast` is made of names a variant without it being written.
+        if qualifier.get_text().trim_end().ends_with("::") {
+            self.names.qualifiers.push((qualifier, needless));
+        }
     }
 
     /// Whether `def` is a local from outside the constant being resolved. A generic
