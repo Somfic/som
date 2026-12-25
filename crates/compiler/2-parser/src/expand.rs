@@ -264,18 +264,28 @@ impl Parser<'_> {
         Some(elements.unwrap_or_default().into_iter().map(Copied::Value).collect())
     }
 
-    /// `[a, b]`, at the `[`: each element's tokens.
+    /// `[a, b]`, at the `[`: each element's tokens. Elements on lines of their own need no comma.
     fn parse_for_elements(&mut self) -> Vec<Vec<Token>> {
         self.advance();
         let mut elements = vec![Vec::new()];
         let mut depth = 0;
         while !self.at_eof() {
             let token = self.peek_token().clone();
+            let ended = (elements.last().and_then(|e| e.last())).is_some_and(|t: &Token| {
+                t.kind.ends_value()
+                    || matches!(
+                        t.kind,
+                        TokenKind::CloseBrace | TokenKind::GreaterThan | TokenKind::Primitive(_)
+                    )
+            });
+            if depth == 0 && ended && self.on_new_line() && !self.line_continues() {
+                elements.push(Vec::new());
+            }
             match token.kind {
                 TokenKind::CloseBracket if depth == 0 => break,
                 TokenKind::Comma if depth == 0 => {
                     elements.push(Vec::new());
-                    self.advance();
+                    self.eat_comma(TokenKind::CloseBracket);
                     continue;
                 }
                 TokenKind::OpenBracket

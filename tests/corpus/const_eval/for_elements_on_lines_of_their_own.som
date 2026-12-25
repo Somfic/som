@@ -1,0 +1,41 @@
+// expect: exit 42
+
+// The elements of an `@for` around items or fields need no comma on lines of their own.
+
+struct Pair<T> { value: T }
+
+struct Row {
+    @for name in [
+        width
+        height // with a comment
+        depth,
+    ] {
+        name: i32
+    }
+}
+
+trait Size { pub fn size(&self) -> i32 }
+
+@for T in [
+    i32
+    Pair<i32>
+    bool
+] {
+    impl Size for T { fn size(&self) -> i32 = 4 }
+}
+
+@for (i, n) in [
+    10 +
+        5
+    -2
+    1
+        + 4
+] {
+    @const @ident("N", i): i32 = n
+}
+
+fn main() -> i32 {
+    let row = Row { width: 3, height: 4, depth: 5 }
+    let sizes = 1.size() + true.size() + Pair { value: 1 }.size()
+    row.width + row.height + row.depth + sizes + N0 + N1 + N2
+}

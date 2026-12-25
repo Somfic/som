@@ -29,6 +29,7 @@ Each point has its section in `docs/tour.md`.
 - Don't end lines with `;`. It's optional, and the editor shows it faded; use it only between
   two statements on one line. `if c a else b` needs no braces. A branch starting with `-`,
   `(` or `[` is set apart from the condition by a space.
+- Items on lines of their own need no `,`, in any list: fields, arguments, an array's elements, those of an `@for`.
 - `fn f(x: i32) = x * 2`: a one-expression body comes after `=`, and the `->` can be left out.
   A block without `->` gives nothing, whatever its last line is.
 - `fn open(title: string, width: i32 = 800)`: the last parameters can have defaults, which a call

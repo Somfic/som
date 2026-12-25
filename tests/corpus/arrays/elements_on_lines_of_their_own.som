@@ -1,0 +1,30 @@
+// expect: exit 79
+
+// Elements on lines of their own need no comma, as a struct's fields don't.
+
+@const HEADERS: [string; 3] = [
+    "stdio.h"
+    "stdlib.h"
+    "sys/socket.h"
+]
+
+fn main() -> i32 {
+    let numbers = [
+        10
+        -2 // starts an element: the `-` is right before the number
+        (3)
+        4 +
+            5
+        20
+            + 2
+    ]
+    let nested = [
+        [1, 2]
+        [3, 4]
+    ]
+    let mut total = 0
+    for n in numbers { total = total + n }
+    for header in HEADERS { total = total + header.len as i32 }
+    for pair in nested { for n in pair { total = total + n } }
+    total
+}
