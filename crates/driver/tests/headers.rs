@@ -16,6 +16,7 @@ int demo_add(int a, int b);
 Pair demo_pair(int left);
 int demo_count(const char *format, ...);
 int demo_sum(Buffer buffer);
+void demo_long(long double x);
 // Section heading, not documentation
 int AddNumbers(int a, int b); // Adds two numbers
 /** Frames per second. */
@@ -63,6 +64,7 @@ const SOURCE: &str = "
 int demo_add(int a, int b) { return a + b; }
 Pair demo_pair(int left) { Pair p = { left, 1.5f }; return p; }
 int demo_count(const char *format, ...) { return 3; }
+void demo_long(long double x) {}
 int demo_sum(Buffer buffer) { return buffer.data[0]; }
 int AddNumbers(int a, int b) { return a + b; }
 int GetFPS(void) { return 60; }
@@ -240,12 +242,23 @@ fn structs_the_header_only_declares_are_handles() {
 }
 
 #[test]
-fn functions_som_cannot_express_are_left_out() {
-    // `Buffer` has an array field, which som can't express, so `demo_sum` isn't imported.
+fn array_fields_are_arrays() {
     let dir = project();
     let main = write(
         dir.path(),
-        "extern \"demo\" from \"demo.h\"; fn main() -> i32 { demo::demo_sum(0) }",
+        "extern \"demo\" from \"demo.h\"
+fn main() -> i32 { demo::demo_sum(demo::Buffer { data: [1, 2, 3, 4] }) }",
+    );
+    assert_eq!(kinds(check(&main, &Options::default())), [""; 0]);
+}
+
+#[test]
+fn functions_som_cannot_express_are_left_out() {
+    // som has no `long double`, so `demo_long` isn't imported.
+    let dir = project();
+    let main = write(
+        dir.path(),
+        "extern \"demo\" from \"demo.h\"; fn main() { demo::demo_long(0) }",
     );
     assert_eq!(
         kinds(check(&main, &Options::default())),
@@ -254,14 +267,21 @@ fn functions_som_cannot_express_are_left_out() {
 }
 
 #[test]
-fn structs_with_unnamed_parts_or_bit_fields_are_left_out() {
-    // Their layout isn't one som can say: a function taking one by value isn't imported.
+fn a_union_is_its_member_laid_out_as_it_and_other_layouts_are_left_out() {
+    // A function taking a struct som can't lay out as C does, by value, isn't imported.
     let dir = project();
     let mut header = std::fs::read_to_string(dir.path().join("demo.h")).unwrap();
     header.push_str(
         "typedef struct Address { union { int word; char byte; } parts; } Address;
 typedef struct Choice { int kind; union { int a; float b; }; } Choice;
 typedef struct Flags { unsigned on : 1; unsigned rest : 31; } Flags;
+typedef struct Mixed { union { char text[5]; int word; } parts; } Mixed;
+#define word_ parts.word
+#pragma pack(4)
+typedef struct Packed { int a; long long b; } Packed;
+#pragma pack()
+int demo_mixed(Mixed mixed);
+int demo_packed(Packed packed);
 int demo_address(Address address);
 int demo_choice(Choice choice);
 int demo_flags(Flags flags);
@@ -273,6 +293,8 @@ int demo_flags(Flags flags);
         "int demo_address(Address address) { return address.parts.word; }
 int demo_choice(Choice choice) { return choice.a; }
 int demo_flags(Flags flags) { return flags.on; }
+int demo_mixed(Mixed mixed) { return mixed.parts.word; }
+int demo_packed(Packed packed) { return packed.a; }
 ",
     );
     std::fs::write(dir.path().join("demo.c"), source).unwrap();
@@ -288,8 +310,12 @@ int demo_flags(Flags flags) { return flags.on; }
         .unwrap();
     assert!(built.success());
     for (call, expected) in [
-        ("demo_address(0)", vec!["UnknownFunction"]),
-        ("demo_choice(0)", vec!["UnknownFunction"]),
+        // By the name the header has for the member, `#define word_ parts.word`.
+        ("demo_address(demo::Address { word_: 1 })", vec![]),
+        // Not `b`: C passes what can be an `int` or a `float` as an `int`.
+        ("demo_choice(demo::Choice { kind: 1, a: 2 })", vec![]),
+        ("demo_mixed(0)", vec!["UnknownFunction"]),
+        ("demo_packed(0)", vec!["UnknownFunction"]),
         ("demo_flags(0)", vec!["UnknownFunction"]),
         ("demo_add(1, 2)", vec![]),
     ] {

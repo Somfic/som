@@ -64,10 +64,34 @@
 // skipped truncl: it uses `long double`
 // skipped __isspace: it's `static`, defined in the header
 
+pub struct Flock {
+    pub l_type: i16
+    pub l_whence: i16
+    pub l_start: i64
+    pub l_len: i64
+    pub l_pid: i32
+}
+
+pub struct Iovec {
+    pub iov_base: *
+    pub iov_len: usize
+}
+
+pub struct Itimerspec {
+    pub it_interval: Timespec
+    pub it_value: Timespec
+}
+
 /// As specified in POSIX.
 pub struct Timespec {
     pub tv_sec: i64
     pub tv_nsec: i32
+}
+
+/// As specified in POSIX.
+pub struct Timeval {
+    pub tv_sec: i64
+    pub tv_usec: i64
 }
 
 pub struct Tm {

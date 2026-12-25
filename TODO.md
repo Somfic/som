@@ -1698,3 +1698,9 @@ False errors (safe, but rejected):
 
 - [ ] **Calling a field as a method hints at itself**: with a field `nerves: f32`, `genome.nerves()` is "`Genome` has no method `nerves`" with "did you mean `nerves`?". It should say that `nerves` is a field, to be read without `()`.
 - [ ] **A kernel that carries a big array by value takes NVIDIA's driver ages to compile**: copying a struct with a `[f32; 390]` a few times took the first dispatch from 3 s to over 50 s, with nothing said meanwhile. Worked round by keeping the array in a buffer of its own and working out each item where it goes. A warning when a pipeline takes more than a few seconds, naming the kernel, would have found it at once.
+
+### Found importing the sockets' headers (2026-12-26)
+
+- [ ] **A parameter that C lets be null is a reference**: `c::select(…, timeout: &mut Timeval)` can't be given none, which waits forever. The header doesn't say which can be null. `fd_set`, `addrinfo` and `sockaddr` are kept as `*` by name (`POINTED_TO` in `headers/ctype.rs`); a raw pointer given where C's parameter is a reference could be accepted instead.
+- [ ] **`htons` isn't in `c::` on macOS**, where it's a macro taking an argument, which isn't imported. Work around it by swapping the port's bytes.
+- [ ] **Structs with bit-fields, or packed ones, aren't imported**, as som can't say their layout: what takes one through a pointer takes a `*`.

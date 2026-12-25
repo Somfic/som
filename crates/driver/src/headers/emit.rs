@@ -2,7 +2,7 @@
 //!
 //! Only functions the library actually exports are written, which leaves out macros,
 //! `static inline` helpers, and whatever the header pulls in from other headers. A
-//! function using something som can't express yet (arrays, unions, `long double`) is
+//! function using something som can't express yet (bit-fields, `long double`) is
 //! skipped, with a comment in the generated source saying why.
 
 use crate::toolchain::{Os, Target};
@@ -50,6 +50,8 @@ pub(super) fn generate(
         origins: String::new(),
     };
     let mut c = Converter::of(decls, target);
+    c.paths = macros::member_paths(preprocessed);
+    c.packed = macros::packed(preprocessed);
     // The C library's enums are left out, as they're mostly the system's.
     let own = library != Some(LIBC);
     let mut known = Known::new();
@@ -59,10 +61,8 @@ pub(super) fn generate(
     };
     let functions = emitter.functions(&mut c, exported);
     // The header's own structs, used or not: one a library takes through a `void *`, like
-    // a chained descriptor, is still filled in by the program.
-    if own {
-        emitter.own_structs(&mut c);
-    }
+    // a chained descriptor, or a `struct sockaddr *`, is still filled in by the program.
+    emitter.own_structs(&mut c);
     let mut render = Renderer {
         structs: c.structs.clone(),
         distinct: distinct.iter().map(|t| t.name.clone()).collect(),
@@ -394,14 +394,24 @@ impl<'a> Emitter<'a> {
         (constants, written)
     }
 
-    /// Imports each struct the header itself defines that som can express.
+    /// Imports each struct the header itself defines that som can express: of the C library, any
+    /// not its internals'.
     fn own_structs(&mut self, c: &mut Converter) {
         for decl in self.decls {
             let defined = decl["kind"] == "RecordDecl"
                 && decl["tagUsed"] == "struct"
                 && decl["completeDefinition"] == true;
-            if let (true, true, Some(tag)) = (defined, self.in_header(decl), decl["name"].as_str())
-            {
+            let Some(tag) = decl["name"].as_str().filter(|_| defined) else {
+                continue;
+            };
+            let own = match self.library {
+                Some(LIBC) => {
+                    let file = decl["id"].as_str().and_then(|id| self.docs.files.get(id));
+                    !tag.starts_with('_') && !file.is_some_and(|f| self.left_out.contains(f))
+                }
+                _ => self.in_header(decl),
+            };
+            if own {
                 let _ = c.import_struct(tag);
             }
         }

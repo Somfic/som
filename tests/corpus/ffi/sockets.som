@@ -1,0 +1,60 @@
+// expect: exit 42
+
+/// A connection to itself, through the C library: addresses by their fields, and looked up by name.
+extern "c"
+use som::io
+use som::mem
+
+// 127.0.0.1 at any free port, as the network has them: the first byte first.
+fn loopback() -> c::SockaddrIn {
+    let ip = c::InAddr { s_addr: 0x0100007f }
+    @if MACOS {
+        return c::SockaddrIn { sin_len: 16, sin_family: 2, sin_port: 0, sin_addr: ip, sin_zero: [0; 8] }
+    } else {
+        return c::SockaddrIn { sin_family: 2, sin_port: 0, sin_addr: ip, sin_zero: [0; 8] }
+    }
+}
+
+fn main() -> i32 {
+    @if WINDOWS {
+        let mut data: c::WSAData = mem::zeroed()
+        if c::WSAStartup(514, &mut data) != 0 { return 1 }
+        let s = c::socket(c::AF_INET, c::SOCK_STREAM, c::IPPROTO_TCP)
+        let mut addr = loopback()
+        if c::bind(s, &mut addr as *, 16) != 0 { return 2 }
+        c::closesocket(s)
+        return 42
+    } else {
+        @if WEB {
+            return 0
+        } else {
+            let server = c::socket(c::AF_INET, c::SOCK_STREAM, c::IPPROTO_TCP)
+            let mut addr = loopback()
+            if c::bind(server, &mut addr as *, 16) != 0 { return 2 }
+            if c::listen(server, 1) != 0 { return 3 }
+            let mut len: u32 = 16
+            if c::getsockname(server, &mut addr as *, &mut len) != 0 { return 4 }
+            io::println("port set: {addr.sin_port != 0}")
+            // By name, through getaddrinfo.
+            let mut hints: c::Addrinfo = mem::zeroed()
+            hints.ai_family = c::AF_INET
+            hints.ai_socktype = c::SOCK_STREAM
+            let mut found: * = mem::null()
+            if c::getaddrinfo("localhost", "80", &hints as *, &mut found) != 0 { return 9 }
+            c::freeaddrinfo(found)
+            let client = c::socket(c::AF_INET, c::SOCK_STREAM, 0)
+            if c::connect(client, &mut addr as *, 16) != 0 { return 5 }
+            let peer = c::accept(server, mem::null(), &mut len)
+            if peer < 0 { return 6 }
+            let sent: [u8; 5] = [104, 101, 108, 108, 111]
+            if c::send(client, &sent as *, 5, 0) != 5 { return 7 }
+            let mut got: [u8; 5] = [0; 5]
+            if c::recv(peer, &mut got as *, 5, 0) != 5 { return 8 }
+            io::println("{got}")
+            c::close(peer)
+            c::close(client)
+            c::close(server)
+            return 42
+        }
+    }
+}

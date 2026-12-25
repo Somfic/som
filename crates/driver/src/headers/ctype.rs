@@ -9,6 +9,8 @@
 //! | `sqlite3 *`, a struct never defined | `Sqlite3`, an `extern struct` handle |
 //! | any other pointer                   | `*`            |
 //! | `struct Color` (by value)           | `Color`, with the same fields |
+//! | field `T x[4]`                      | `[T; 4]`       |
+//! | field `union { … } x`               | its member as big and as aligned as it |
 //! | `enum …`                            | `i32`          |
 
 use crate::toolchain::Target;
@@ -146,6 +148,12 @@ pub(super) struct Converter {
     pub target: Target,
     /// Struct tag → its field declarations, from the header.
     records: HashMap<String, Vec<Value>>,
+    /// Union tag → its field declarations.
+    unions: HashMap<String, Vec<Value>>,
+    /// A path to a union's member, and the name the header has for it: `S_un.S_addr` → `s_addr`.
+    pub paths: HashMap<String, String>,
+    /// The structs and unions a `#pragma pack(4)` holds for, by tag, each with its number.
+    pub packed: HashMap<String, u64>,
     typedefs: HashMap<String, String>,
     /// The structs used so far, converted: som name → fields.
     pub structs: BTreeMap<String, Vec<(String, String)>>,
@@ -160,6 +168,11 @@ pub(super) struct Converter {
     /// tag`) → som's. A field or parameter of one is of the distinct type.
     pub distinct: HashMap<String, String>,
 }
+
+/// The sockets' structs that a parameter pointing to one can't be a reference to: `sockaddr` stands
+/// for any kind of address (`sockaddr_in`), `select` takes no `fd_set` as null, and
+/// `freeaddrinfo` is given the `addrinfo` C made.
+const POINTED_TO: &[&str] = &["sockaddr", "fd_set", "addrinfo"];
 
 /// The names clang (21 and later) gives the types of library builtins, like `strlen`'s
 /// `__size_t`, each with the header's own name for it, which says what it is on the target.
@@ -185,6 +198,13 @@ impl Converter {
                         (decl["name"].as_str(), decl["inner"].as_array())
                     {
                         c.records.insert(name.to_string(), fields.clone());
+                    }
+                }
+                Some("RecordDecl") if decl["tagUsed"] == "union" => {
+                    if let (Some(name), Some(fields)) =
+                        (decl["name"].as_str(), decl["inner"].as_array())
+                    {
+                        c.unions.insert(name.to_string(), fields.clone());
                     }
                 }
                 Some("TypedefDecl") => {
@@ -338,7 +358,7 @@ impl Converter {
         if self.ty(text)? == CSTR {
             return Ok(CSTR.into());
         }
-        if self.is_internal(pointee) {
+        if self.is_internal(pointee) || self.is_pointed_to(pointee) {
             return Ok(POINTER.into());
         }
         // `Callback *`, where `typedef float Callback(void *)` is a function type, not a pointer to one:
@@ -374,11 +394,14 @@ impl Converter {
         if let Some(name) = self.distinct.get(text) {
             return Ok(name.clone());
         }
-        if text.contains('[') {
-            return Err("it uses an array".into());
-        }
         if is_unnamed(text) {
             return Err("it uses an unnamed struct or union".into());
+        }
+        if let Some((element, len)) = array(text) {
+            return Ok(format!("[{}; {len}]", self.ty(&element)?));
+        }
+        if text.contains('[') && !text.contains('(') {
+            return Err("it uses an array without a length".into());
         }
         // A function pointer, `void (*)(int, void *)`: the function type, `fn(i32, *)`, so
         // what's given is checked; `*` where som can't say what it takes.
@@ -507,6 +530,22 @@ impl Converter {
         !names.is_empty() && names.iter().all(|name| name.starts_with('_'))
     }
 
+    /// Whether a pointer to `ty` is only that, `*`, never a reference: see [`POINTED_TO`].
+    fn is_pointed_to(&self, ty: &str) -> bool {
+        let ty = ty.trim().trim_start_matches("const ").trim_end_matches(" const");
+        let ty = self.resolved(ty);
+        POINTED_TO.contains(&ty.strip_prefix("struct ").unwrap_or(ty))
+    }
+
+    /// `ty` with the typedefs it is resolved.
+    fn resolved<'t>(&'t self, ty: &'t str) -> &'t str {
+        let mut ty = ty.trim();
+        while let Some(underlying) = self.typedefs.get(ty).filter(|u| *u != ty) {
+            ty = underlying.trim();
+        }
+        ty
+    }
+
     fn pointer(&mut self, pointee: &str, constant: bool) -> String {
         let pointee = pointee.trim().trim_start_matches("const ").trim();
         if constant && pointee == "char" {
@@ -584,16 +623,17 @@ impl Converter {
                 "it uses `struct {tag}`, which the header doesn't define"
             ));
         };
+        let packed = self.packed.contains_key(tag) && self.tagged_layout(tag, &fields, false).is_none();
+        if packed || is_laid_out_by_hand(&fields) {
+            let reason = format!("it uses `{tag}`, which is packed or aligned in its own way");
+            self.unsupported.insert(tag.to_string(), reason.clone());
+            return Err(reason);
+        }
         let mut converted = Vec::new();
-        for field in fields.iter().filter(|f| f["kind"] == "FieldDecl") {
+        for (field, unnamed) in fields_of(&fields) {
             let name = field["name"].as_str().unwrap_or("(unnamed)").to_string();
-            // `unsigned flag : 1`: a few bits of what C packs together, not a field of its type.
-            let ty = match field["isBitfield"] == true {
-                true => Err("it's a bit-field".to_string()),
-                false => self.ty(self.type_text(&field["type"])),
-            };
-            match ty {
-                Ok(ty) => converted.push((name, ty)),
+            match self.field(field, unnamed) {
+                Ok(field) => converted.push(field),
                 Err(reason) => {
                     let reason = format!(
                         "it uses `{tag}`, whose field `{name}` can't be expressed ({reason})"
@@ -607,6 +647,222 @@ impl Converter {
         self.structs.insert(name.clone(), converted);
         Ok(name)
     }
+
+    /// A field's name and som type. `unnamed` is the struct or union written in its place, if one is.
+    fn field(&mut self, field: &Value, unnamed: Option<&Value>) -> Result<(String, String), String> {
+        // `unsigned flag : 1`: a few bits of what C packs together, not a field of its type.
+        if field["isBitfield"] == true {
+            return Err("it's a bit-field".into());
+        }
+        let name = field["name"].as_str();
+        let text = self.type_text(&field["type"]).to_string();
+        let members = match (is_unnamed(&text), unnamed) {
+            (true, Some(record)) if record["tagUsed"] == "union" && array(&text).is_none() => {
+                record["inner"].as_array().cloned()
+            }
+            (true, _) => return Err("it uses an unnamed struct".into()),
+            (false, _) => (self.resolved(&text).strip_prefix("union "))
+                .and_then(|tag| self.unions.get(tag))
+                .cloned(),
+        };
+        let Some(members) = members else {
+            let ty = self.ty(&text)?;
+            return Ok((name.unwrap_or_default().to_string(), ty));
+        };
+        let (member, ty) = self.union_member(&members)?;
+        let name = match name {
+            Some(name) => (self.paths.get(&format!("{name}.{member}"))).map_or(name, String::as_str),
+            // `union { int a; float b; };`: its members are used as the struct's own.
+            None => &member,
+        };
+        Ok((name.to_string(), ty))
+    }
+
+    /// The member a union is written as: one as big and as aligned as all of it, so what holds the
+    /// union is laid out as in C. Not one with a float in it unless they're all floats, as C passes
+    /// what can be either as it does whole numbers.
+    fn union_member(&mut self, members: &[Value]) -> Result<(String, String), String> {
+        let unsupported = || "it uses a union no member of which is laid out as it".to_string();
+        if is_laid_out_by_hand(members) {
+            return Err(unsupported());
+        }
+        let (size, align) = self.record_layout(members, true).ok_or_else(unsupported)?;
+        let mut candidates = Vec::new();
+        let mut all_floats = true;
+        for (member, unnamed) in fields_of(members) {
+            let converted = self.field(member, unnamed);
+            let floats = (converted.as_ref().ok()).map(|(_, ty)| self.floats(ty));
+            all_floats &= floats == Some(Floats::Only);
+            if let Ok(converted) = converted
+                && self.field_layout(member, unnamed) == Some((size, align))
+            {
+                candidates.push((converted, floats));
+            }
+        }
+        (candidates.into_iter())
+            .find(|(_, floats)| all_floats || *floats == Some(Floats::None))
+            .map(|(converted, _)| converted)
+            .ok_or_else(unsupported)
+    }
+
+    /// Whether som type `ty` has floats in it.
+    fn floats(&self, ty: &str) -> Floats {
+        if let Some(fields) = self.structs.get(ty) {
+            let each: Vec<Floats> = fields.iter().map(|(_, ty)| self.floats(ty)).collect();
+            return match each.first() {
+                Some(first) if each.iter().all(|f| f == first) => *first,
+                Some(_) => Floats::Some,
+                None => Floats::None,
+            };
+        }
+        if let Some((element, _)) = ty.strip_prefix('[').and_then(|t| t.rsplit_once(';')) {
+            return self.floats(element);
+        }
+        match Primitive::from_name(ty).and_then(Primitive::float) {
+            Some(_) => Floats::Only,
+            None => Floats::None,
+        }
+    }
+
+    /// The size and alignment, in bytes, of a struct with `fields`, or a union.
+    fn record_layout(&mut self, fields: &[Value], union: bool) -> Option<(u64, u64)> {
+        if is_laid_out_by_hand(fields) {
+            return None;
+        }
+        let (mut size, mut align) = (0u64, 1u64);
+        // The bit-fields right before: the size of their type, and how many bits are taken.
+        let mut bits: Option<(u64, u64)> = None;
+        for (field, unnamed) in fields_of(fields) {
+            let (field_size, field_align) = self.field_layout(field, unnamed)?;
+            align = align.max(field_align);
+            if field["isBitfield"] == true {
+                let width: u64 = field["inner"][0]["value"].as_str()?.parse().ok()?;
+                // Compilers differ on how those of different types, or of no width, share room.
+                if union || width == 0 || bits.is_some_and(|(of, _)| of != field_size) {
+                    return None;
+                }
+                bits = match bits {
+                    Some((of, taken)) if taken + width <= of * 8 => Some((of, taken + width)),
+                    _ => {
+                        // Where a bit-field starts after another kind of field differs too.
+                        if bits.is_none() && size % field_size != 0 {
+                            return None;
+                        }
+                        size += field_size;
+                        Some((field_size, width))
+                    }
+                };
+                continue;
+            }
+            // What's left of a bit-field's type can hold the next field, on some systems.
+            if bits.take().is_some_and(|(of, taken)| taken != of * 8) {
+                return None;
+            }
+            size = match union {
+                true => size.max(field_size),
+                false => size.next_multiple_of(field_align) + field_size,
+            };
+        }
+        Some((size.next_multiple_of(align), align))
+    }
+
+    /// The layout of the struct or union `tag`; `None` too if a `#pragma pack` changes it.
+    fn tagged_layout(&mut self, tag: &str, fields: &[Value], union: bool) -> Option<(u64, u64)> {
+        let most = self.packed.get(tag).copied();
+        self.record_layout(fields, union)
+            .filter(|(_, align)| most.is_none_or(|most| *align <= most))
+    }
+
+    /// The size and alignment of a field's type, whether or not som can say it.
+    fn field_layout(&mut self, field: &Value, unnamed: Option<&Value>) -> Option<(u64, u64)> {
+        let text = self.type_text(&field["type"]).to_string();
+        self.layout(&text, unnamed)
+    }
+
+    fn layout(&mut self, text: &str, unnamed: Option<&Value>) -> Option<(u64, u64)> {
+        if let Some((element, len)) = array(text) {
+            let (size, align) = self.layout(&element, unnamed)?;
+            return Some((size * len, align));
+        }
+        if is_unnamed(text) {
+            let record = unnamed?;
+            return self.record_layout(record["inner"].as_array()?, record["tagUsed"] == "union");
+        }
+        let resolved = self.resolved(text).to_string();
+        if resolved != text && array(&resolved).is_some() {
+            return self.layout(&resolved, None);
+        }
+        if let Some(tag) = resolved.strip_prefix("struct ")
+            && let Some(fields) = self.records.get(tag).cloned()
+        {
+            return self.tagged_layout(tag, &fields, false);
+        }
+        if let Some(tag) = resolved.strip_prefix("union ")
+            && let Some(fields) = self.unions.get(tag).cloned()
+        {
+            return self.tagged_layout(tag, &fields, true);
+        }
+        let pointer = self.target.pointer_bytes() as u64;
+        let ty = self.ty(text).ok()?;
+        let size = match Primitive::from_name(&ty) {
+            Some(Primitive::Bool) => 1,
+            Some(Primitive::USize | Primitive::ISize | Primitive::CStr) => pointer,
+            Some(primitive) => match (primitive.int(), primitive.float()) {
+                (Some(int), _) => u64::from(int.bits()) / 8,
+                (_, Some(float)) => if float == som_lang::FloatTy::F64 { 8 } else { 4 },
+                _ => return None,
+            },
+            None if ty == POINTER || ty.starts_with("fn(") || self.handles.contains_key(&ty) => pointer,
+            None => return None,
+        };
+        Some((size, size))
+    }
+}
+
+/// What of a type is floats.
+#[derive(Clone, Copy, PartialEq)]
+enum Floats {
+    None,
+    Some,
+    Only,
+}
+
+/// Each field in what a record's declaration holds, with the struct or union written in its place
+/// (`union { … } parts;`), which clang lists right before it.
+fn fields_of(inner: &[Value]) -> Vec<(&Value, Option<&Value>)> {
+    let mut unnamed = None;
+    let mut fields = Vec::new();
+    for decl in inner {
+        if decl["kind"] == "RecordDecl" && decl["name"].is_null() {
+            unnamed = Some(decl);
+        } else if decl["kind"] == "FieldDecl" {
+            fields.push((decl, unnamed));
+        }
+    }
+    fields
+}
+
+/// Whether a record, or a field of it, says how it's laid out: `__attribute__((packed))`.
+fn is_laid_out_by_hand(inner: &[Value]) -> bool {
+    let says = |v: &Value| v["kind"] == "PackedAttr" || v["kind"] == "AlignedAttr";
+    (inner.iter()).any(|v| says(v) || v["inner"].as_array().is_some_and(|i| i.iter().any(says)))
+}
+
+/// An array type's element type and length: `int[2][3]` is 2 of `int[3]`. `None` for any other
+/// type, and for an array of no length or none given.
+fn array(text: &str) -> Option<(String, u64)> {
+    let text = text.trim();
+    if !text.ends_with(']') {
+        return None;
+    }
+    // Past the file an unnamed type is written in, `union (unnamed at a[1].h:2:3)[4]`.
+    let from = text.rfind(')').map_or(0, |at| at + 1);
+    // An array of function pointers, `void (*[4])(int)`, ends in its parameters instead.
+    let open = from + text[from..].find('[')?;
+    let close = open + text[open..].find(']')?;
+    let len = text[open + 1..close].parse().ok().filter(|&len| len > 0)?;
+    let element = format!("{}{}", text[..open].trim_end(), &text[close + 1..]);
+    Some((element, len))
 }
 
 /// Whether `text` is a struct, union or enum without a name, itself rather than a pointer to it, as
@@ -693,7 +949,10 @@ mod tests {
         c.typedefs.insert("Handle".into(), "struct opaque *".into());
         assert_eq!(c.ty("const Handle *").unwrap(), "*");
         assert_eq!(c.ty("Handle").unwrap(), "Opaque");
-        assert!(c.ty("float [4]").is_err());
+        assert_eq!(c.ty("float[4]").unwrap(), "[f32; 4]");
+        assert_eq!(c.ty("int[2][3]").unwrap(), "[[i32; 3]; 2]");
+        assert_eq!(c.ty("char *[4]").unwrap(), "[*; 4]");
+        assert!(c.ty("char[]").is_err());
         let unnamed = "union in_addr::(unnamed at inaddr.h:15:3)";
         assert!(c.ty(unnamed).is_err());
         assert_eq!(c.ty(&format!("{unnamed} *")).unwrap(), "*");

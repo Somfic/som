@@ -735,7 +735,7 @@ impl Target {
             "sys/socket.h",
             "netinet/in.h",
             "arpa/inet.h",
-            "unistd.h",
+            "netdb.h",
         ];
         // WASI has no processes to start or wait for.
         const WASI: &[&str] = &[

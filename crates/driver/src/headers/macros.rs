@@ -222,6 +222,55 @@ pub(super) fn of_themselves(preprocessed: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The structs and unions written where a `#pragma pack(4)` holds, by tag, each with its number.
+/// clang's syntax tree says that one holds, not which.
+pub(super) fn packed(preprocessed: &str) -> HashMap<String, u64> {
+    let mut packed = HashMap::new();
+    let mut before = Vec::new();
+    let mut now = None;
+    for text in preprocessed.lines() {
+        if let Some(inside) = (text.trim().strip_prefix("#pragma pack"))
+            .and_then(|rest| rest.trim().strip_prefix('(')?.strip_suffix(')'))
+        {
+            let parts: Vec<&str> = inside.split(',').map(str::trim).collect();
+            let number = parts.iter().find_map(|part| part.parse::<u64>().ok());
+            match parts[0] {
+                "push" => {
+                    before.push(now);
+                    now = number.or(now);
+                }
+                "pop" => now = before.pop().flatten(),
+                _ => now = number,
+            }
+            continue;
+        }
+        let Some(number) = now else { continue };
+        let mut words = text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty());
+        // `struct tag {`, or its `{` on the next line; `struct tag *next;` only uses it.
+        if (text.contains('{') || !text.contains(';'))
+            && words.any(|word| word == "struct" || word == "union")
+            && let Some(tag) = words.next()
+        {
+            packed.insert(tag.to_string(), number);
+        }
+    }
+    packed
+}
+
+/// The definitions that stand for a union's member, by what they're short for: `#define s_addr
+/// S_un.S_addr`.
+pub(super) fn member_paths(preprocessed: &str) -> HashMap<String, String> {
+    let word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (defines(preprocessed).into_iter())
+        .filter(|d| {
+            (d.body.split_once('.')).is_some_and(|(field, member)| {
+                word(field) && word(member) && !field.starts_with(|c: char| c.is_ascii_digit())
+            })
+        })
+        .map(|d| (d.body, d.name))
+        .collect()
+}
+
 /// C's integer types a definition's value can have: `int`, `unsigned`, `long`, `unsigned
 /// long`, from narrowest to widest as C ranks them when they meet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -89,6 +89,108 @@
 // skipped scalbl: it uses `long double`
 // skipped sigqueue: it uses a union
 
+/// Structure to contain information about address of a service provider.
+pub struct Addrinfo {
+    /// Input flags.
+    pub ai_flags: i32
+    /// Protocol family for socket.
+    pub ai_family: i32
+    /// Socket type.
+    pub ai_socktype: i32
+    /// Protocol for socket.
+    pub ai_protocol: i32
+    /// Length of socket address.
+    pub ai_addrlen: u32
+    /// Socket address for socket.
+    pub ai_addr: *
+    /// Canonical name for service location.
+    pub ai_canonname: *
+    /// Pointer to next in list.
+    pub ai_next: *
+}
+
+pub struct Dirent {
+    pub d_ino: u64
+    pub d_off: i64
+    pub d_reclen: u16
+    pub d_type: u8
+    /// We must not include limits.h!
+    pub d_name: [i8; 256]
+}
+
+/// Data structure for communication with thread safe versions.  This
+/// type is to be regarded as opaque.  It's only exported because users
+/// have to allocate objects of this type.
+pub struct Drand48Data {
+    /// Current state.
+    pub __x: [u16; 3]
+    /// Old state.
+    pub __old_x: [u16; 3]
+    /// Additive const. in congruential formula.
+    pub __c: u16
+    /// Flag for initializing.
+    pub __init: u16
+    /// Factor in congruential
+    pub __a: u64
+}
+
+pub struct Flock {
+    /// Type of lock: F_RDLCK, F_WRLCK, or F_UNLCK.
+    pub l_type: i16
+    /// Where `l_start' is relative to (like `lseek').
+    pub l_whence: i16
+    /// Offset where the lock begins.
+    pub l_start: i64
+    /// Size of the locked area; zero means until EOF.
+    pub l_len: i64
+    /// Process holding the lock.
+    pub l_pid: i32
+}
+
+pub struct GroupFilter {
+    /// Interface index.
+    pub gf_interface: u32
+    /// Group address.
+    pub gf_group: SockaddrStorage
+    /// Filter mode.
+    pub gf_fmode: u32
+    /// Number of source addresses.
+    pub gf_numsrc: u32
+    /// Source addresses.
+    pub gf_slist: [SockaddrStorage; 1]
+}
+
+/// Multicast group request.
+pub struct GroupReq {
+    /// Interface index.
+    pub gr_interface: u32
+    /// Group address.
+    pub gr_group: SockaddrStorage
+}
+
+pub struct GroupSourceReq {
+    /// Interface index.
+    pub gsr_interface: u32
+    /// Group address.
+    pub gsr_group: SockaddrStorage
+    /// Source address.
+    pub gsr_source: SockaddrStorage
+}
+
+/// Description of data base entry for a single host.
+pub struct Hostent {
+    /// Official name of host.
+    pub h_name: *
+    /// Alias list.
+    pub h_aliases: *
+    /// Host address type.
+    pub h_addrtype: i32
+    /// Length of address.
+    pub h_length: i32
+    /// List of addresses from name server.
+    pub h_addr_list: *
+}
+
 /// The structure with the cookie function pointers.
 /// The tag name of this struct is _IO_cookie_io_functions_t to
 /// preserve historic C++ mangled names for functions taking
@@ -105,14 +207,104 @@ pub struct IOCookieIoFunctionsT {
     pub close: *
 }
 
+/// IPv6 address
+pub struct In6Addr {
+    pub s6_addr32: [u32; 4]
+}
+
 pub struct InAddr {
     pub s_addr: u32
+}
+
+/// Structure used for IP_PKTINFO.
+pub struct InPktinfo {
+    /// Interface index
+    pub ipi_ifindex: i32
+    /// Routing destination address
+    pub ipi_spec_dst: InAddr
+    /// Header destination address
+    pub ipi_addr: InAddr
+}
+
+/// Structure for scatter/gather I/O.
+pub struct Iovec {
+    /// Pointer to data.
+    pub iov_base: *
+    /// Length of data.
+    pub iov_len: usize
+}
+
+/// IPv4 multicast request.
+pub struct IpMreq {
+    /// IP multicast address of group.
+    pub imr_multiaddr: InAddr
+    /// Local IP address of interface.
+    pub imr_interface: InAddr
+}
+
+pub struct IpMreqSource {
+    /// IP multicast address of group.
+    pub imr_multiaddr: InAddr
+    /// IP address of interface.
+    pub imr_interface: InAddr
+    /// IP address of source.
+    pub imr_sourceaddr: InAddr
+}
+
+/// IPv4 multicast request with interface index.
+pub struct IpMreqn {
+    /// IP multicast address of group.
+    pub imr_multiaddr: InAddr
+    /// Local IP address of interface.
+    pub imr_address: InAddr
+    /// Interface index.
+    pub imr_ifindex: i32
+}
+
+/// Full-state filter operations.
+pub struct IpMsfilter {
+    /// IP multicast address of group.
+    pub imsf_multiaddr: InAddr
+    /// Local IP address of interface.
+    pub imsf_interface: InAddr
+    /// Filter mode.
+    pub imsf_fmode: u32
+    /// Number of source addresses.
+    pub imsf_numsrc: u32
+    /// Source addresses.
+    pub imsf_slist: [InAddr; 1]
+}
+
+/// Structure used to describe IP options for IP_OPTIONS and IP_RETOPTS.
+/// The `ip_dst' field is used for the first-hop gateway when using a
+/// source route (this gets put into the header proper).
+pub struct IpOpts {
+    /// First hop; zero without source route.
+    pub ip_dst: InAddr
+    /// Actually variable in size.
+    pub ip_opts: [i8; 40]
+}
+
+/// Likewise, for IPv6.
+pub struct Ipv6Mreq {
+    /// IPv6 multicast address of group
+    pub ipv6mr_multiaddr: In6Addr
+    /// local interface
+    pub ipv6mr_interface: u32
 }
 
 /// POSIX.1b structure for timer start values and intervals.
 pub struct Itimerspec {
     pub it_interval: Timespec
     pub it_value: Timespec
+}
+
+/// Structure used to manipulate the SO_LINGER option.
+pub struct Linger {
+    /// Nonzero to linger on close.
+    pub l_onoff: i32
+    /// Time to linger.
+    pub l_linger: i32
 }
 
 /// Structure describing messages sent by
@@ -132,6 +324,37 @@ pub struct Msghdr {
     pub msg_controllen: usize
     /// Flags on received message.
     pub msg_flags: i32
+}
+
+/// Description of data base entry for a single network.  NOTE: here a
+/// poor assumption is made.  The network number is expected to fit
+/// into an unsigned long int variable.
+pub struct Netent {
+    /// Official name of network.
+    pub n_name: *
+    /// Alias list.
+    pub n_aliases: *
+    /// Net address type.
+    pub n_addrtype: i32
+    /// Network number.
+    pub n_net: u32
+}
+
+/// This is the 4.3 BSD `struct sockaddr' format, which is used as wire
+/// format in the grotty old 4.3 `talk' protocol.
+pub struct Osockaddr {
+    pub sa_family: u16
+    pub sa_data: [u8; 14]
+}
+
+/// Description of data base entry for a single service.
+pub struct Protoent {
+    /// Official protocol name.
+    pub p_name: *
+    /// Alias list.
+    pub p_aliases: *
+    /// Protocol number.
+    pub p_proto: i32
 }
 
 /// Reentrant versions of the `random' family of functions.
@@ -154,12 +377,133 @@ pub struct RandomData {
     pub end_ptr: *
 }
 
+pub struct Rpcent {
+    /// Name of server for this rpc program.
+    pub r_name: *
+    /// Alias list.
+    pub r_aliases: *
+    /// RPC program number.
+    pub r_number: i32
+}
+
+/// Description of data base entry for a single service.
+pub struct Servent {
+    /// Official service name.
+    pub s_name: *
+    /// Alias list.
+    pub s_aliases: *
+    /// Port number.
+    pub s_port: i32
+    /// Protocol to use.
+    pub s_proto: *
+}
+
+pub struct Sigcontext {
+    pub r8: u64
+    pub r9: u64
+    pub r10: u64
+    pub r11: u64
+    pub r12: u64
+    pub r13: u64
+    pub r14: u64
+    pub r15: u64
+    pub rdi: u64
+    pub rsi: u64
+    pub rbp: u64
+    pub rbx: u64
+    pub rdx: u64
+    pub rax: u64
+    pub rcx: u64
+    pub rsp: u64
+    pub rip: u64
+    pub eflags: u64
+    pub cs: u16
+    pub gs: u16
+    pub fs: u16
+    pub __pad0: u16
+    pub err: u64
+    pub trapno: u64
+    pub oldmask: u64
+    pub cr2: u64
+    pub fpstate: *
+    pub __reserved1: [u64; 8]
+}
+
 /// Structure describing a signal stack (obsolete).
 pub struct Sigstack {
     /// Signal stack pointer.
     pub ss_sp: *
     /// Nonzero if executing on this stack.
     pub ss_onstack: i32
+}
+
+/// Structure describing a generic socket address.
+pub struct Sockaddr {
+    pub sa_family: u16
+    /// Address data.
+    pub sa_data: [i8; 14]
+}
+
+/// Structure describing an Internet socket address.
+pub struct SockaddrIn {
+    pub sin_family: u16
+    /// Port number.
+    pub sin_port: u16
+    /// Internet address.
+    pub sin_addr: InAddr
+    /// Pad to size of `struct sockaddr'.
+    pub sin_zero: [u8; 8]
+}
+
+/// Ditto, for IPv6.
+pub struct SockaddrIn6 {
+    pub sin6_family: u16
+    /// Transport layer port #
+    pub sin6_port: u16
+    /// IPv6 flow information
+    pub sin6_flowinfo: u32
+    /// IPv6 address
+    pub sin6_addr: In6Addr
+    /// IPv6 scope-id
+    pub sin6_scope_id: u32
+}
+
+pub struct SockaddrStorage {
+    pub ss_family: u16
+    pub __ss_padding: [i8; 118]
+    /// Force desired alignment.
+    pub __ss_align: u64
+}
+
+pub struct Stat {
+    /// Device.
+    pub st_dev: u64
+    /// File serial number.
+    pub st_ino: u64
+    /// Link count.
+    pub st_nlink: u64
+    /// File mode.
+    pub st_mode: u32
+    /// User ID of the file's owner.
+    pub st_uid: u32
+    /// Group ID of the file's group.
+    pub st_gid: u32
+    pub __pad0: i32
+    /// Device number, if device.
+    pub st_rdev: u64
+    /// Size of file, in bytes.
+    pub st_size: i64
+    /// Optimal block size for I/O.
+    pub st_blksize: i64
+    /// Number 512-byte blocks allocated.
+    pub st_blocks: i64
+    /// Time of last access.
+    pub st_atim: Timespec
+    /// Time of last modification.
+    pub st_mtim: Timespec
+    /// Time of last status change.
+    pub st_ctim: Timespec
+    pub __glibc_reserved: [i64; 3]
 }
 
 /// POSIX.1b structure for a time value.  This is like a `struct timeval' but
@@ -1331,6 +1675,67 @@ pub @const IN_CLASSC_HOST: u32 = 255
 pub @const IN_LOOPBACKNET: i32 = 127
 pub @const INET_ADDRSTRLEN: i32 = 16
 pub @const INET6_ADDRSTRLEN: i32 = 46
+/// Authoritative Answer Host not found.
+pub @const HOST_NOT_FOUND: i32 = 1
+/// Non-Authoritative Host not found,
+pub @const TRY_AGAIN: i32 = 2
+/// Non recoverable errors, FORMERR, REFUSED,
+pub @const NO_RECOVERY: i32 = 3
+/// Valid name, no data record of requested
+pub @const NO_DATA: i32 = 4
+/// See errno.
+pub @const NETDB_INTERNAL: i32 = -1
+/// No problem.
+pub @const NETDB_SUCCESS: i32 = 0
+/// No address, look for MX record.
+pub @const NO_ADDRESS: i32 = 4
+pub @const IPPORT_RESERVED: i32 = 1024
+/// Socket address is intended for `bind'.
+pub @const AI_PASSIVE: i32 = 1
+/// Request for canonical name.
+pub @const AI_CANONNAME: i32 = 2
+/// Don't use name resolution.
+pub @const AI_NUMERICHOST: i32 = 4
+/// IPv4 mapped addresses are acceptable.
+pub @const AI_V4MAPPED: i32 = 8
+/// Return IPv4 mapped and IPv6 addresses.
+pub @const AI_ALL: i32 = 16
+/// Use configuration of this host to choose
+pub @const AI_ADDRCONFIG: i32 = 32
+/// Don't use name resolution.
+pub @const AI_NUMERICSERV: i32 = 1024
+/// Invalid value for `ai_flags' field.
+pub @const EAI_BADFLAGS: i32 = -1
+/// NAME or SERVICE is unknown.
+pub @const EAI_NONAME: i32 = -2
+/// Temporary failure in name resolution.
+pub @const EAI_AGAIN: i32 = -3
+/// Non-recoverable failure in name res.
+pub @const EAI_FAIL: i32 = -4
+/// `ai_family' not supported.
+pub @const EAI_FAMILY: i32 = -6
+/// `ai_socktype' not supported.
+pub @const EAI_SOCKTYPE: i32 = -7
+/// SERVICE not supported for `ai_socktype'.
+pub @const EAI_SERVICE: i32 = -8
+/// Memory allocation failure.
+pub @const EAI_MEMORY: i32 = -10
+/// System error returned in `errno'.
+pub @const EAI_SYSTEM: i32 = -11
+/// Argument buffer overflow.
+pub @const EAI_OVERFLOW: i32 = -12
+pub @const NI_MAXHOST: i32 = 1025
+pub @const NI_MAXSERV: i32 = 32
+/// Don't try to look up hostname.
+pub @const NI_NUMERICHOST: i32 = 1
+/// Don't convert port number to name.
+pub @const NI_NUMERICSERV: i32 = 2
+/// Only return nodename portion.
+pub @const NI_NOFQDN: i32 = 4
+/// Don't return numeric addresses.
+pub @const NI_NAMEREQD: i32 = 8
+/// Look up UDP service rather than TCP.
+pub @const NI_DGRAM: i32 = 16
 
 pub @const SI_ASYNCNL: i32 = -60
 pub @const SI_DETHREAD: i32 = -7
@@ -1905,18 +2310,11 @@ extern "c" from "c.h" {
     @c_type("long (const char *)")
     pub fn a64l(__s: cstr) -> i64
     @c_type("int (int, struct fd_set *, struct fd_set *, struct fd_set *, struct timeval *)")
-    pub fn select(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &mut Timeval) -> i32
+    pub fn select(__nfds: i32, __readfds: *, __writefds: *, __exceptfds: *, __timeout: &mut Timeval) -> i32
     @c_type(
         "int (int, struct fd_set *, struct fd_set *, struct fd_set *, const struct timespec *, const struct __sigset_t *)"
     )
-    pub fn pselect(
-        __nfds: i32
-        __readfds: FdSet
-        __writefds: FdSet
-        __exceptfds: FdSet
-        __timeout: &Timespec
-        __sigmask: *
-    ) -> i32
+    pub fn pselect(__nfds: i32, __readfds: *, __writefds: *, __exceptfds: *, __timeout: &Timespec, __sigmask: *) -> i32
     /// Return a random long integer between 0 and 2^31-1 inclusive.
     @c_type("long (void)")
     pub fn random() -> i64
@@ -3350,7 +3748,7 @@ extern "c" from "c.h" {
     pub fn sigtimedwait(__set: *, __info: SiginfoT, __timeout: &Timespec) -> i32
     /// Restore the state saved in SCP.
     @c_type("int (struct sigcontext *)")
-    pub fn sigreturn(__scp: *) -> i32
+    pub fn sigreturn(__scp: &mut Sigcontext) -> i32
     /// If INTERRUPT is nonzero, make signal SIG interrupt system calls
     /// (causing them to fail with EINTR); if INTERRUPT is zero, make system
     /// calls be restarted after signal SIG.
@@ -3439,7 +3837,7 @@ extern "c" from "c.h" {
     @c_type("struct dirent * (struct __dirstream *)")
     pub fn readdir(__dirp: *) -> *
     @c_type("int (struct __dirstream *, struct dirent *, struct dirent **)")
-    pub fn readdir_r(__dirp: *, __entry: *, __result: &mut *) -> i32
+    pub fn readdir_r(__dirp: *, __entry: &mut Dirent, __result: &mut *) -> i32
     /// Rewind DIRP to the beginning of the directory.
     @c_type("void (struct __dirstream *)")
     pub fn rewinddir(__dirp: *)
@@ -3574,10 +3972,10 @@ extern "c" from "c.h" {
     pub fn htons(__hostshort: u16) -> u16
     /// Bind socket to a privileged IP port.
     @c_type("int (int, struct sockaddr_in *)")
-    pub fn bindresvport(__sockfd: i32, __sock_in: *) -> i32
+    pub fn bindresvport(__sockfd: i32, __sock_in: &mut SockaddrIn) -> i32
     /// The IPv6 version of this function.
     @c_type("int (int, struct sockaddr_in6 *)")
-    pub fn bindresvport6(__sockfd: i32, __sock_in: *) -> i32
+    pub fn bindresvport6(__sockfd: i32, __sock_in: &mut SockaddrIn6) -> i32
     /// Convert Internet host address from numbers-and-dots notation in CP
     /// into binary data in network byte order.
     @c_type("unsigned int (const char *)")
@@ -3633,4 +4031,504 @@ extern "c" from "c.h" {
     /// a presentation form and place result in BUF.
     @c_type("char * (int, const unsigned char *, char *)")
     pub fn inet_nsap_ntoa(__len: i32, __cp: &u8, __buf: &mut i8) -> *
+    @c_type("void (int)")
+    pub fn setrpcent(__stayopen: i32)
+    @c_type("void (void)")
+    pub fn endrpcent()
+    @c_type("struct rpcent * (const char *)")
+    pub fn getrpcbyname(__name: cstr) -> *
+    @c_type("struct rpcent * (int)")
+    pub fn getrpcbynumber(__number: i32) -> *
+    @c_type("struct rpcent * (void)")
+    pub fn getrpcent() -> *
+    @c_type("int (const char *, struct rpcent *, char *, unsigned long, struct rpcent **)")
+    pub fn getrpcbyname_r(
+        __name: cstr
+        __result_buf: &mut Rpcent
+        __buffer: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    @c_type("int (int, struct rpcent *, char *, unsigned long, struct rpcent **)")
+    pub fn getrpcbynumber_r(
+        __number: i32
+        __result_buf: &mut Rpcent
+        __buffer: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    @c_type("int (struct rpcent *, char *, unsigned long, struct rpcent **)")
+    pub fn getrpcent_r(__result_buf: &mut Rpcent, __buffer: &mut i8, __buflen: usize, __result: &mut *) -> i32
+    /// Print error indicated by `h_errno' variable on standard error.  STR
+    /// if non-null is printed before the error string.
+    @c_type("void (const char *)")
+    pub fn herror(__str: cstr)
+    /// Return string associated with error ERR_NUM.
+    @c_type("const char * (int)")
+    pub fn hstrerror(__err_num: i32) -> cstr
+    /// Open host data base files and mark them as staying open even after
+    /// a later search if STAY_OPEN is non-zero.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (int)")
+    pub fn sethostent(__stay_open: i32)
+    /// Close host data base files and clear `stay open' flag.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (void)")
+    pub fn endhostent()
+    /// Get next entry from host data base file.  Open data base if
+    /// necessary.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct hostent * (void)")
+    pub fn gethostent() -> *
+    /// Return entry from host data base which address match ADDR with
+    /// length LEN and type TYPE.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct hostent * (const void *, unsigned int, int)")
+    pub fn gethostbyaddr(__addr: *, __len: u32, __type: i32) -> *
+    /// Return entry from host data base for host with NAME.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct hostent * (const char *)")
+    pub fn gethostbyname(__name: cstr) -> *
+    /// Return entry from host data base for host with NAME.  AF must be
+    /// set to the address type which is `AF_INET' for IPv4 or `AF_INET6'
+    /// for IPv6.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("struct hostent * (const char *, int)")
+    pub fn gethostbyname2(__name: cstr, __af: i32) -> *
+    /// Reentrant versions of the functions above.  The additional
+    /// arguments specify a buffer of BUFLEN starting at BUF.  The last
+    /// argument is a pointer to a variable which gets the value which
+    /// would be stored in the global variable `herrno' by the
+    /// non-reentrant functions.
+    ///
+    /// These functions are not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation they are cancellation points and
+    /// therefore not marked with __THROW.
+    @c_type("int (struct hostent *, char *, unsigned long, struct hostent **, int *)")
+    pub fn gethostent_r(
+        __result_buf: &mut Hostent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    @c_type("int (const void *, unsigned int, int, struct hostent *, char *, unsigned long, struct hostent **, int *)")
+    pub fn gethostbyaddr_r(
+        __addr: *
+        __len: u32
+        __type: i32
+        __result_buf: &mut Hostent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    @c_type("int (const char *, struct hostent *, char *, unsigned long, struct hostent **, int *)")
+    pub fn gethostbyname_r(
+        __name: cstr
+        __result_buf: &mut Hostent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    @c_type("int (const char *, int, struct hostent *, char *, unsigned long, struct hostent **, int *)")
+    pub fn gethostbyname2_r(
+        __name: cstr
+        __af: i32
+        __result_buf: &mut Hostent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    /// Open network data base files and mark them as staying open even
+    /// after a later search if STAY_OPEN is non-zero.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (int)")
+    pub fn setnetent(__stay_open: i32)
+    /// Close network data base files and clear `stay open' flag.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (void)")
+    pub fn endnetent()
+    /// Get next entry from network data base file.  Open data base if
+    /// necessary.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct netent * (void)")
+    pub fn getnetent() -> *
+    /// Return entry from network data base which address match NET and
+    /// type TYPE.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct netent * (unsigned int, int)")
+    pub fn getnetbyaddr(__net: u32, __type: i32) -> *
+    /// Return entry from network data base for network with NAME.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct netent * (const char *)")
+    pub fn getnetbyname(__name: cstr) -> *
+    /// Reentrant versions of the functions above.  The additional
+    /// arguments specify a buffer of BUFLEN starting at BUF.  The last
+    /// argument is a pointer to a variable which gets the value which
+    /// would be stored in the global variable `herrno' by the
+    /// non-reentrant functions.
+    ///
+    /// These functions are not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation they are cancellation points and
+    /// therefore not marked with __THROW.
+    @c_type("int (struct netent *, char *, unsigned long, struct netent **, int *)")
+    pub fn getnetent_r(
+        __result_buf: &mut Netent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    @c_type("int (unsigned int, int, struct netent *, char *, unsigned long, struct netent **, int *)")
+    pub fn getnetbyaddr_r(
+        __net: u32
+        __type: i32
+        __result_buf: &mut Netent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    @c_type("int (const char *, struct netent *, char *, unsigned long, struct netent **, int *)")
+    pub fn getnetbyname_r(
+        __name: cstr
+        __result_buf: &mut Netent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+        __h_errnop: &mut i32
+    ) -> i32
+    /// Open service data base files and mark them as staying open even
+    /// after a later search if STAY_OPEN is non-zero.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (int)")
+    pub fn setservent(__stay_open: i32)
+    /// Close service data base files and clear `stay open' flag.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (void)")
+    pub fn endservent()
+    /// Get next entry from service data base file.  Open data base if
+    /// necessary.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct servent * (void)")
+    pub fn getservent() -> *
+    /// Return entry from network data base for network with NAME and
+    /// protocol PROTO.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct servent * (const char *, const char *)")
+    pub fn getservbyname(__name: cstr, __proto: cstr) -> *
+    /// Return entry from service data base which matches port PORT and
+    /// protocol PROTO.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct servent * (int, const char *)")
+    pub fn getservbyport(__port: i32, __proto: cstr) -> *
+    /// Reentrant versions of the functions above.  The additional
+    /// arguments specify a buffer of BUFLEN starting at BUF.
+    ///
+    /// These functions are not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation they are cancellation points and
+    /// therefore not marked with __THROW.
+    @c_type("int (struct servent *, char *, unsigned long, struct servent **)")
+    pub fn getservent_r(__result_buf: &mut Servent, __buf: &mut i8, __buflen: usize, __result: &mut *) -> i32
+    @c_type("int (const char *, const char *, struct servent *, char *, unsigned long, struct servent **)")
+    pub fn getservbyname_r(
+        __name: cstr
+        __proto: cstr
+        __result_buf: &mut Servent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    @c_type("int (int, const char *, struct servent *, char *, unsigned long, struct servent **)")
+    pub fn getservbyport_r(
+        __port: i32
+        __proto: cstr
+        __result_buf: &mut Servent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    /// Open protocol data base files and mark them as staying open even
+    /// after a later search if STAY_OPEN is non-zero.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (int)")
+    pub fn setprotoent(__stay_open: i32)
+    /// Close protocol data base files and clear `stay open' flag.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("void (void)")
+    pub fn endprotoent()
+    /// Get next entry from protocol data base file.  Open data base if
+    /// necessary.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct protoent * (void)")
+    pub fn getprotoent() -> *
+    /// Return entry from protocol data base for network with NAME.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct protoent * (const char *)")
+    pub fn getprotobyname(__name: cstr) -> *
+    /// Return entry from protocol data base which number is PROTO.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct protoent * (int)")
+    pub fn getprotobynumber(__proto: i32) -> *
+    /// Reentrant versions of the functions above.  The additional
+    /// arguments specify a buffer of BUFLEN starting at BUF.
+    ///
+    /// These functions are not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation they are cancellation points and
+    /// therefore not marked with __THROW.
+    @c_type("int (struct protoent *, char *, unsigned long, struct protoent **)")
+    pub fn getprotoent_r(__result_buf: &mut Protoent, __buf: &mut i8, __buflen: usize, __result: &mut *) -> i32
+    @c_type("int (const char *, struct protoent *, char *, unsigned long, struct protoent **)")
+    pub fn getprotobyname_r(
+        __name: cstr
+        __result_buf: &mut Protoent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    @c_type("int (int, struct protoent *, char *, unsigned long, struct protoent **)")
+    pub fn getprotobynumber_r(
+        __proto: i32
+        __result_buf: &mut Protoent
+        __buf: &mut i8
+        __buflen: usize
+        __result: &mut *
+    ) -> i32
+    /// Establish network group NETGROUP for enumeration.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (const char *)")
+    pub fn setnetgrent(__netgroup: cstr) -> i32
+    /// Free all space allocated by previous `setnetgrent' call.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("void (void)")
+    pub fn endnetgrent()
+    /// Get next member of netgroup established by last `setnetgrent' call
+    /// and return pointers to elements in HOSTP, USERP, and DOMAINP.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, char **, char **)")
+    pub fn getnetgrent(__hostp: &mut *, __userp: &mut *, __domainp: &mut *) -> i32
+    /// Test whether NETGROUP contains the triple (HOST,USER,DOMAIN).
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (const char *, const char *, const char *, const char *)")
+    pub fn innetgr(__netgroup: cstr, __host: cstr, __user: cstr, __domain: cstr) -> i32
+    /// Reentrant version of `getnetgrent' where result is placed in BUFFER.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, char **, char **, char *, unsigned long)")
+    pub fn getnetgrent_r(__hostp: &mut *, __userp: &mut *, __domainp: &mut *, __buffer: &mut i8, __buflen: usize) -> i32
+    /// Call `rshd' at port RPORT on remote machine *AHOST to execute CMD.
+    /// The local user is LOCUSER, on the remote machine the command is
+    /// executed as REMUSER.  In *FD2P the descriptor to the socket for the
+    /// connection is returned.  The caller must have the right to use a
+    /// reserved port.  When the function returns *AHOST contains the
+    /// official host name.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, unsigned short, const char *, const char *, const char *, int *)")
+    pub fn rcmd(__ahost: &mut *, __rport: u16, __locuser: cstr, __remuser: cstr, __cmd: cstr, __fd2p: &mut i32) -> i32
+    /// This is the equivalent function where the protocol can be selected
+    /// and which therefore can be used for IPv6.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, unsigned short, const char *, const char *, const char *, int *, unsigned short)")
+    pub fn rcmd_af(
+        __ahost: &mut *
+        __rport: u16
+        __locuser: cstr
+        __remuser: cstr
+        __cmd: cstr
+        __fd2p: &mut i32
+        __af: u16
+    ) -> i32
+    /// Call `rexecd' at port RPORT on remote machine *AHOST to execute
+    /// CMD.  The process runs at the remote machine using the ID of user
+    /// NAME whose cleartext password is PASSWD.  In *FD2P the descriptor
+    /// to the socket for the connection is returned.  When the function
+    /// returns *AHOST contains the official host name.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, int, const char *, const char *, const char *, int *)")
+    pub fn rexec(__ahost: &mut *, __rport: i32, __name: cstr, __pass: cstr, __cmd: cstr, __fd2p: &mut i32) -> i32
+    /// This is the equivalent function where the protocol can be selected
+    /// and which therefore can be used for IPv6.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (char **, int, const char *, const char *, const char *, int *, unsigned short)")
+    pub fn rexec_af(
+        __ahost: &mut *
+        __rport: i32
+        __name: cstr
+        __pass: cstr
+        __cmd: cstr
+        __fd2p: &mut i32
+        __af: u16
+    ) -> i32
+    /// Check whether user REMUSER on system RHOST is allowed to login as LOCUSER.
+    /// If SUSER is not zero the user tries to become superuser.  Return 0 if
+    /// it is possible.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (const char *, int, const char *, const char *)")
+    pub fn ruserok(__rhost: cstr, __suser: i32, __remuser: cstr, __locuser: cstr) -> i32
+    /// This is the equivalent function where the protocol can be selected
+    /// and which therefore can be used for IPv6.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (const char *, int, const char *, const char *, unsigned short)")
+    pub fn ruserok_af(__rhost: cstr, __suser: i32, __remuser: cstr, __locuser: cstr, __af: u16) -> i32
+    /// Check whether user REMUSER on system indicated by IPv4 address
+    /// RADDR is allowed to login as LOCUSER.  Non-IPv4 (e.g., IPv6) are
+    /// not supported.  If SUSER is not zero the user tries to become
+    /// superuser.  Return 0 if it is possible.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (unsigned int, int, const char *, const char *)")
+    pub fn iruserok(__raddr: u32, __suser: i32, __remuser: cstr, __locuser: cstr) -> i32
+    /// This is the equivalent function where the pfamiliy if the address
+    /// pointed to by RADDR is determined by the value of AF.  It therefore
+    /// can be used for IPv6
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (const void *, int, const char *, const char *, unsigned short)")
+    pub fn iruserok_af(__raddr: *, __suser: i32, __remuser: cstr, __locuser: cstr, __af: u16) -> i32
+    /// Try to allocate reserved port, returning a descriptor for a socket opened
+    /// at this port or -1 if unsuccessful.  The search for an available port
+    /// will start at ALPORT and continues with lower numbers.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (int *)")
+    pub fn rresvport(__alport: &mut i32) -> i32
+    /// This is the equivalent function where the protocol can be selected
+    /// and which therefore can be used for IPv6.
+    ///
+    /// This function is not part of POSIX and therefore no official
+    /// cancellation point.  But due to similarity with an POSIX interface
+    /// or due to the implementation it is a cancellation point and
+    /// therefore not marked with __THROW.
+    @c_type("int (int *, unsigned short)")
+    pub fn rresvport_af(__alport: &mut i32, __af: u16) -> i32
+    /// Translate name of a service location and/or a service name to set of
+    /// socket addresses.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("int (const char *, const char *, const struct addrinfo *, struct addrinfo **)")
+    pub fn getaddrinfo(__name: cstr, __service: cstr, __req: *, __pai: &mut *) -> i32
+    /// Free `addrinfo' structure AI including associated storage.
+    @c_type("void (struct addrinfo *)")
+    pub fn freeaddrinfo(__ai: *)
+    /// Convert error return from getaddrinfo() to a string.
+    @c_type("const char * (int)")
+    pub fn gai_strerror(__ecode: i32) -> cstr
+    /// Translate a socket address to a location and service name.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("int (const struct sockaddr *, unsigned int, char *, unsigned int, char *, unsigned int, int)")
+    pub fn getnameinfo(
+        __sa: *
+        __salen: u32
+        __host: &mut i8
+        __hostlen: u32
+        __serv: &mut i8
+        __servlen: u32
+        __flags: i32
+    ) -> i32
 }

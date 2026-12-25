@@ -181,7 +181,6 @@
 // skipped clock_gettime: it's `static`, defined in the header
 // skipped clock_settime: it's `static`, defined in the header
 // skipped _getdllprocaddr: its return type is too complex
-// skipped inet_ntoa: it uses `in_addr`, whose field `S_un` can't be expressed (it uses an unnamed struct or union)
 
 pub struct Addrinfo {
     pub ai_flags: i32
@@ -238,6 +237,17 @@ pub struct Complex {
     pub y: f64
 }
 
+pub struct Dirent {
+    /// Always zero.
+    pub d_ino: i32
+    /// Always zero.
+    pub d_reclen: u16
+    /// Length of name in d_name.
+    pub d_namlen: u16
+    /// [FILENAME_MAX] */ /* File name.
+    pub d_name: [i8; 260]
+}
+
 pub struct DivT {
     pub quot: i32
     pub rem: i32
@@ -251,6 +261,49 @@ pub struct Exception {
     pub retval: f64
 }
 
+/// fd_set may have been defined by the newlib <sys/types.h>
+/// if  __USE_W32_SOCKETS not defined.
+pub struct FdSet {
+    pub fd_count: u32
+    pub fd_array: [u64; 64]
+}
+
+pub struct Finddata32T {
+    pub attrib: u32
+    pub time_create: i32
+    pub time_access: i32
+    pub time_write: i32
+    pub size: u32
+    pub name: [i8; 260]
+}
+
+pub struct Finddata32i64T {
+    pub attrib: u32
+    pub time_create: i32
+    pub time_access: i32
+    pub time_write: i32
+    pub size: i64
+    pub name: [i8; 260]
+}
+
+pub struct Finddata64T {
+    pub attrib: u32
+    pub time_create: i64
+    pub time_access: i64
+    pub time_write: i64
+    pub size: i64
+    pub name: [i8; 260]
+}
+
+pub struct Finddata64i32T {
+    pub attrib: u32
+    pub time_create: i64
+    pub time_access: i64
+    pub time_write: i64
+    pub size: u32
+    pub name: [i8; 260]
+}
+
 pub struct Flowspec {
     pub token_rate: u32
     pub token_bucket_size: u32
@@ -262,8 +315,91 @@ pub struct Flowspec {
     pub minimum_policed_size: u32
 }
 
+pub struct GUID {
+    pub data1: u32
+    pub data2: u16
+    pub data3: u16
+    pub data4: [u8; 8]
+}
+
+pub struct GroupFilter {
+    pub gf_interface: u32
+    pub gf_group: SockaddrStorage
+    pub gf_fmode: i32
+    pub gf_numsrc: u32
+    pub gf_slist: [SockaddrStorage; 1]
+}
+
+pub struct GroupReq {
+    pub gr_interface: u32
+    pub gr_group: SockaddrStorage
+}
+
+pub struct GroupSourceReq {
+    pub gsr_interface: u32
+    pub gsr_group: SockaddrStorage
+    pub gsr_source: SockaddrStorage
+}
+
 pub struct HWND {
     pub unused: i32
+}
+
+pub struct Hostent {
+    pub h_name: *
+    pub h_aliases: *
+    pub h_addrtype: i16
+    pub h_length: i16
+    pub h_addr_list: *
+}
+
+pub struct In6Addr {
+    pub s6_words: [u16; 8]
+}
+
+pub struct In6Pktinfo {
+    pub ipi6_addr: In6Addr
+    pub ipi6_ifindex: u32
+}
+
+pub struct InAddr {
+    pub s_addr: u32
+}
+
+pub struct InPktinfo {
+    pub ipi_addr: InAddr
+    pub ipi_ifindex: u32
+}
+
+pub struct IpMreq {
+    pub imr_multiaddr: InAddr
+    pub imr_interface: InAddr
+}
+
+pub struct IpMreqSource {
+    pub imr_multiaddr: InAddr
+    pub imr_sourceaddr: InAddr
+    pub imr_interface: InAddr
+}
+
+pub struct IpMsfilter {
+    pub imsf_multiaddr: InAddr
+    pub imsf_interface: InAddr
+    pub imsf_fmode: i32
+    pub imsf_numsrc: u32
+    pub imsf_slist: [InAddr; 1]
+}
+
+pub struct Ipv6Mreq {
+    pub ipv6mr_multiaddr: In6Addr
+    pub ipv6mr_interface: u32
+}
+
+pub struct Itimerspec {
+    /// Timer period
+    pub it_interval: Timespec
+    /// Timer expiration
+    pub it_value: Timespec
 }
 
 pub struct LdivT {
@@ -271,9 +407,28 @@ pub struct LdivT {
     pub rem: i32
 }
 
+pub struct Linger {
+    pub l_onoff: u16
+    pub l_linger: u16
+}
+
 pub struct LocaleinfoStruct {
     pub locinfo: Threadlocaleinfostruct
     pub mbcinfo: Threadmbcinfostruct
+}
+
+pub struct Netent {
+    pub n_name: *
+    pub n_aliases: *
+    pub n_addrtype: i16
+    pub n_net: u32
+}
+
+pub struct OVERLAPPED {
+    pub internal: u64
+    pub internal_high: u64
+    pub pointer: *
+    pub h_event: *
 }
 
 pub struct Pollfd {
@@ -282,15 +437,30 @@ pub struct Pollfd {
     pub revents: i16
 }
 
+pub struct Protoent {
+    pub p_name: *
+    pub p_aliases: *
+    pub p_proto: i16
+}
+
 pub struct QualityOfService {
     pub sending_flowspec: Flowspec
     pub receiving_flowspec: Flowspec
     pub provider_specific: WSABUF
 }
 
+pub struct SCOPEID {
+    pub value: u32
+}
+
 pub struct SOCKETADDRESS {
     pub lp_sockaddr: *
     pub i_sockaddr_length: i32
+}
+
+pub struct SOCKETADDRESSLIST {
+    pub i_address_count: i32
+    pub address: [SOCKETADDRESS; 1]
 }
 
 pub struct SOCKETSECURITYQUERYINFO {
@@ -300,14 +470,91 @@ pub struct SOCKETSECURITYQUERYINFO {
     pub peer_machine_access_token_handle: u64
 }
 
+pub struct SOCKETSECURITYQUERYTEMPLATE {
+    pub security_protocol: i32
+    pub peer_address: SockaddrStorage
+    pub peer_token_access_mask: u32
+}
+
 pub struct SOCKETSECURITYSETTINGS {
     pub security_protocol: i32
     pub security_flags: u32
 }
 
+pub struct SOCKNOTIFYREGISTRATION {
+    pub socket: u64
+    pub completion_key: *
+    pub event_filter: u16
+    pub operation: u8
+    pub trigger_flags: u8
+    pub registration_result: u32
+}
+
+pub struct Servent {
+    pub s_name: *
+    pub s_aliases: *
+    pub s_proto: *
+    pub s_port: i16
+}
+
+pub struct Sockaddr {
+    pub sa_family: u16
+    pub sa_data: [i8; 14]
+}
+
+pub struct SockaddrIn {
+    pub sin_family: i16
+    pub sin_port: u16
+    pub sin_addr: InAddr
+    pub sin_zero: [i8; 8]
+}
+
+pub struct SockaddrIn6 {
+    pub sin6_family: i16
+    pub sin6_port: u16
+    pub sin6_flowinfo: u32
+    pub sin6_addr: In6Addr
+    pub sin6_scope_id: u32
+}
+
+pub struct SockaddrIn6Old {
+    pub sin6_family: i16
+    pub sin6_port: u16
+    pub sin6_flowinfo: u32
+    pub sin6_addr: In6Addr
+}
+
+pub struct SockaddrStorage {
+    pub ss_family: i16
+    pub __ss_pad1: [i8; 6]
+    pub __ss_align: i64
+    pub __ss_pad2: [i8; 112]
+}
+
+pub struct Sockproto {
+    pub sp_family: u16
+    pub sp_protocol: u16
+}
+
+pub struct TRANSPORTSETTINGID {
+    pub guid: GUID
+}
+
 pub struct TagBLOB {
     pub cb_size: u32
     pub p_blob_data: *
+}
+
+pub struct TagLCID {
+    pub w_language: u16
+    pub w_country: u16
+    pub w_code_page: u16
+}
+
+pub struct TcpKeepalive {
+    pub onoff: u32
+    pub keepalivetime: u32
+    pub keepaliveinterval: u32
 }
 
 pub struct Timeb {
@@ -375,6 +622,16 @@ pub struct WSABUF {
     pub buf: *
 }
 
+pub struct WSAData {
+    pub w_version: u16
+    pub w_high_version: u16
+    pub i_max_sockets: u16
+    pub i_max_udp_dg: u16
+    pub lp_vendor_info: *
+    pub sz_description: [i8; 257]
+    pub sz_system_status: [i8; 129]
+}
+
 /// FIXME: WSAMSG originally lived in mswsock.h,
 /// newer SDKs moved it into a new ws2def.h. for
 /// now we keep it here.
@@ -385,6 +642,96 @@ pub struct WSAMSG {
     pub dw_buffer_count: u32
     pub control: WSABUF
     pub dw_flags: u32
+}
+
+pub struct WSANAMESPACEINFOA {
+    pub ns_provider_id: GUID
+    pub dw_name_space: u32
+    pub f_active: i32
+    pub dw_version: u32
+    pub lpsz_identifier: *
+}
+
+pub struct WSANAMESPACEINFOEXA {
+    pub ns_provider_id: GUID
+    pub dw_name_space: u32
+    pub f_active: i32
+    pub dw_version: u32
+    pub lpsz_identifier: *
+    pub provider_specific: TagBLOB
+}
+
+pub struct WSANAMESPACEINFOEXW {
+    pub ns_provider_id: GUID
+    pub dw_name_space: u32
+    pub f_active: i32
+    pub dw_version: u32
+    pub lpsz_identifier: *
+    pub provider_specific: TagBLOB
+}
+
+pub struct WSANAMESPACEINFOW {
+    pub ns_provider_id: GUID
+    pub dw_name_space: u32
+    pub f_active: i32
+    pub dw_version: u32
+    pub lpsz_identifier: *
+}
+
+pub struct WSANETWORKEVENTS {
+    pub l_network_events: i32
+    pub i_error_code: [i32; 10]
+}
+
+pub struct WSAPROTOCOLCHAIN {
+    pub chain_len: i32
+    pub chain_entries: [u32; 7]
+}
+
+pub struct WSAPROTOCOLINFOA {
+    pub dw_service_flags1: u32
+    pub dw_service_flags2: u32
+    pub dw_service_flags3: u32
+    pub dw_service_flags4: u32
+    pub dw_provider_flags: u32
+    pub provider_id: GUID
+    pub dw_catalog_entry_id: u32
+    pub protocol_chain: WSAPROTOCOLCHAIN
+    pub i_version: i32
+    pub i_address_family: i32
+    pub i_max_sock_addr: i32
+    pub i_min_sock_addr: i32
+    pub i_socket_type: i32
+    pub i_protocol: i32
+    pub i_protocol_max_offset: i32
+    pub i_network_byte_order: i32
+    pub i_security_scheme: i32
+    pub dw_message_size: u32
+    pub dw_provider_reserved: u32
+    pub sz_protocol: [i8; 256]
+}
+
+pub struct WSAPROTOCOLINFOW {
+    pub dw_service_flags1: u32
+    pub dw_service_flags2: u32
+    pub dw_service_flags3: u32
+    pub dw_service_flags4: u32
+    pub dw_provider_flags: u32
+    pub provider_id: GUID
+    pub dw_catalog_entry_id: u32
+    pub protocol_chain: WSAPROTOCOLCHAIN
+    pub i_version: i32
+    pub i_address_family: i32
+    pub i_max_sock_addr: i32
+    pub i_min_sock_addr: i32
+    pub i_socket_type: i32
+    pub i_protocol: i32
+    pub i_protocol_max_offset: i32
+    pub i_network_byte_order: i32
+    pub i_security_scheme: i32
+    pub dw_message_size: u32
+    pub dw_provider_reserved: u32
+    pub sz_protocol: [u16; 256]
 }
 
 pub struct WSAQuerySetA {
@@ -435,6 +782,42 @@ pub struct WSAServiceClassInfoW {
     pub lpsz_service_class_name: *
     pub dw_count: u32
     pub lp_class_infos: *
+}
+
+pub struct Wfinddata32T {
+    pub attrib: u32
+    pub time_create: i32
+    pub time_access: i32
+    pub time_write: i32
+    pub size: u32
+    pub name: [u16; 260]
+}
+
+pub struct Wfinddata32i64T {
+    pub attrib: u32
+    pub time_create: i32
+    pub time_access: i32
+    pub time_write: i32
+    pub size: i64
+    pub name: [u16; 260]
+}
+
+pub struct Wfinddata64T {
+    pub attrib: u32
+    pub time_create: i64
+    pub time_access: i64
+    pub time_write: i64
+    pub size: i64
+    pub name: [u16; 260]
+}
+
+pub struct Wfinddata64i32T {
+    pub attrib: u32
+    pub time_create: i64
+    pub time_access: i64
+    pub time_write: i64
+    pub size: u32
+    pub name: [u16; 260]
 }
 
 pub @const USE___UUIDOF: i32 = 0
@@ -3210,9 +3593,9 @@ extern "c" from "c.h" {
     @c_type("long (int)")
     pub fn _filelength(_file_handle: i32) -> i32
     @c_type("long long (const char *, struct _finddata32_t *)")
-    pub fn _findfirst32(_filename: cstr, _find_data: *) -> isize
+    pub fn _findfirst32(_filename: cstr, _find_data: &mut Finddata32T) -> isize
     @c_type("int (long long, struct _finddata32_t *)")
-    pub fn _findnext32(_find_handle: isize, _find_data: *) -> i32
+    pub fn _findnext32(_find_handle: isize, _find_data: &mut Finddata32T) -> i32
     @c_type("int (long long)")
     pub fn _findclose(_find_handle: isize) -> i32
     @c_type("int (int)")
@@ -3244,17 +3627,17 @@ extern "c" from "c.h" {
     @c_type("long long (int)")
     pub fn _filelengthi64(_file_handle: i32) -> i64
     @c_type("long long (const char *, struct _finddata32i64_t *)")
-    pub fn _findfirst32i64(_filename: cstr, _find_data: *) -> isize
+    pub fn _findfirst32i64(_filename: cstr, _find_data: &mut Finddata32i64T) -> isize
     @c_type("long long (const char *, struct __finddata64_t *)")
-    pub fn _findfirst64(_filename: cstr, _find_data: *) -> isize
+    pub fn _findfirst64(_filename: cstr, _find_data: &mut Finddata64T) -> isize
     @c_type("long long (const char *, struct _finddata64i32_t *)")
-    pub fn _findfirst64i32(_filename: cstr, _find_data: *) -> isize
+    pub fn _findfirst64i32(_filename: cstr, _find_data: &mut Finddata64i32T) -> isize
     @c_type("int (long long, struct _finddata32i64_t *)")
-    pub fn _findnext32i64(_find_handle: isize, _find_data: *) -> i32
+    pub fn _findnext32i64(_find_handle: isize, _find_data: &mut Finddata32i64T) -> i32
     @c_type("int (long long, struct __finddata64_t *)")
-    pub fn _findnext64(_find_handle: isize, _find_data: *) -> i32
+    pub fn _findnext64(_find_handle: isize, _find_data: &mut Finddata64T) -> i32
     @c_type("int (long long, struct _finddata64i32_t *)")
-    pub fn _findnext64i32(_find_handle: isize, _find_data: *) -> i32
+    pub fn _findnext64i32(_find_handle: isize, _find_data: &mut Finddata64i32T) -> i32
     @c_type("long long (int, long long, int)")
     pub fn _lseeki64(_file_handle: i32, _offset: i64, _origin: i32) -> i64
     @c_type("long long (int)")
@@ -3292,9 +3675,9 @@ extern "c" from "c.h" {
     @c_type("int (const unsigned short *, int)")
     pub fn _wcreat(_filename: &u16, _permission_mode: i32) -> i32
     @c_type("long long (const unsigned short *, struct _wfinddata32_t *)")
-    pub fn _wfindfirst32(_filename: &u16, _find_data: *) -> isize
+    pub fn _wfindfirst32(_filename: &u16, _find_data: &mut Wfinddata32T) -> isize
     @c_type("int (long long, struct _wfinddata32_t *)")
-    pub fn _wfindnext32(_find_handle: isize, _find_data: *) -> i32
+    pub fn _wfindnext32(_find_handle: isize, _find_data: &mut Wfinddata32T) -> i32
     @c_type("int (const unsigned short *)")
     pub fn _wunlink(_filename: &u16) -> i32
     @c_type("int (const unsigned short *, const unsigned short *)")
@@ -3304,17 +3687,17 @@ extern "c" from "c.h" {
     @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wmktemp_s(_template_name: &mut u16, _size_in_words: usize) -> i32
     @c_type("long long (const unsigned short *, struct _wfinddata32i64_t *)")
-    pub fn _wfindfirst32i64(_filename: &u16, _find_data: *) -> isize
+    pub fn _wfindfirst32i64(_filename: &u16, _find_data: &mut Wfinddata32i64T) -> isize
     @c_type("long long (const unsigned short *, struct _wfinddata64i32_t *)")
-    pub fn _wfindfirst64i32(_filename: &u16, _find_data: *) -> isize
+    pub fn _wfindfirst64i32(_filename: &u16, _find_data: &mut Wfinddata64i32T) -> isize
     @c_type("long long (const unsigned short *, struct _wfinddata64_t *)")
-    pub fn _wfindfirst64(_filename: &u16, _find_data: *) -> isize
+    pub fn _wfindfirst64(_filename: &u16, _find_data: &mut Wfinddata64T) -> isize
     @c_type("int (long long, struct _wfinddata32i64_t *)")
-    pub fn _wfindnext32i64(_find_handle: isize, _find_data: *) -> i32
+    pub fn _wfindnext32i64(_find_handle: isize, _find_data: &mut Wfinddata32i64T) -> i32
     @c_type("int (long long, struct _wfinddata64i32_t *)")
-    pub fn _wfindnext64i32(_find_handle: isize, _find_data: *) -> i32
+    pub fn _wfindnext64i32(_find_handle: isize, _find_data: &mut Wfinddata64i32T) -> i32
     @c_type("int (long long, struct _wfinddata64_t *)")
-    pub fn _wfindnext64(_find_handle: isize, _find_data: *) -> i32
+    pub fn _wfindnext64(_find_handle: isize, _find_data: &mut Wfinddata64T) -> i32
     @c_type("int (int *, const unsigned short *, int, int, int)")
     pub fn _wsopen_s(
         _file_handle: &mut i32
@@ -3553,6 +3936,7 @@ extern "c" from "c.h" {
     pub fn htonll(value: u64) -> u64
     @c_type("unsigned long (const char *)")
     pub fn inet_addr(cp: cstr) -> u32
+    pub fn inet_ntoa(in_: InAddr) -> *
     @c_type("int (unsigned long long, int)")
     pub fn listen(s: u64, backlog: i32) -> i32
     @c_type("unsigned long (unsigned long)")
@@ -3594,7 +3978,7 @@ extern "c" from "c.h" {
     @c_type("struct protoent * (const char *)")
     pub fn getprotobyname(name: cstr) -> *
     @c_type("int (unsigned short, struct WSAData *)")
-    pub fn WSAStartup(w_version_requested: u16, lp_wsa_data: *) -> i32
+    pub fn WSAStartup(w_version_requested: u16, lp_wsa_data: &mut WSAData) -> i32
     @c_type("int (void)")
     pub fn WSACleanup() -> i32
     @c_type("void (int)")
@@ -3656,21 +4040,29 @@ extern "c" from "c.h" {
     @c_type("void * (void)")
     pub fn WSACreateEvent() -> *
     @c_type("int (unsigned long long, unsigned long, struct _WSAPROTOCOL_INFOA *)")
-    pub fn WSADuplicateSocketA(s: u64, dw_process_id: u32, lp_protocol_info: *) -> i32
+    pub fn WSADuplicateSocketA(s: u64, dw_process_id: u32, lp_protocol_info: &mut WSAPROTOCOLINFOA) -> i32
     @c_type("int (unsigned long long, unsigned long, struct _WSAPROTOCOL_INFOW *)")
-    pub fn WSADuplicateSocketW(s: u64, dw_process_id: u32, lp_protocol_info: *) -> i32
+    pub fn WSADuplicateSocketW(s: u64, dw_process_id: u32, lp_protocol_info: &mut WSAPROTOCOLINFOW) -> i32
     @c_type("int (unsigned long long, void *, struct _WSANETWORKEVENTS *)")
-    pub fn WSAEnumNetworkEvents(s: u64, h_event_object: *, lp_network_events: *) -> i32
+    pub fn WSAEnumNetworkEvents(s: u64, h_event_object: *, lp_network_events: &mut WSANETWORKEVENTS) -> i32
     @c_type("int (int *, struct _WSAPROTOCOL_INFOA *, unsigned long *)")
-    pub fn WSAEnumProtocolsA(lpi_protocols: &mut i32, lp_protocol_buffer: *, lpdw_buffer_length: &mut u32) -> i32
+    pub fn WSAEnumProtocolsA(
+        lpi_protocols: &mut i32
+        lp_protocol_buffer: &mut WSAPROTOCOLINFOA
+        lpdw_buffer_length: &mut u32
+    ) -> i32
     @c_type("int (int *, struct _WSAPROTOCOL_INFOW *, unsigned long *)")
-    pub fn WSAEnumProtocolsW(lpi_protocols: &mut i32, lp_protocol_buffer: *, lpdw_buffer_length: &mut u32) -> i32
+    pub fn WSAEnumProtocolsW(
+        lpi_protocols: &mut i32
+        lp_protocol_buffer: &mut WSAPROTOCOLINFOW
+        lpdw_buffer_length: &mut u32
+    ) -> i32
     @c_type("int (unsigned long long, void *, long)")
     pub fn WSAEventSelect(s: u64, h_event_object: *, l_network_events: i32) -> i32
     @c_type("int (unsigned long long, struct _OVERLAPPED *, unsigned long *, int, unsigned long *)")
     pub fn WSAGetOverlappedResult(
         s: u64
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lpcb_transfer: &mut u32
         f_wait: i32
         lpdw_flags: &mut u32
@@ -3689,7 +4081,7 @@ extern "c" from "c.h" {
         lpv_out_buffer: *
         cb_out_buffer: u32
         lpcb_bytes_returned: &mut u32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type(
@@ -3715,7 +4107,7 @@ extern "c" from "c.h" {
         dw_buffer_count: u32
         lp_number_of_bytes_recvd: &mut u32
         lp_flags: &mut u32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (unsigned long long, struct _WSABUF *)")
@@ -3728,7 +4120,7 @@ extern "c" from "c.h" {
         lp_flags: &mut u32
         lp_from: *
         lp_fromlen: &mut i32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (void *)")
@@ -3739,7 +4131,7 @@ extern "c" from "c.h" {
         dw_buffer_count: u32
         lp_number_of_bytes_sent: &mut u32
         dw_flags: u32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (unsigned long long, struct _WSABUF *)")
@@ -3752,15 +4144,29 @@ extern "c" from "c.h" {
         dw_flags: u32
         lp_to: *
         i_tolen: i32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (void *)")
     pub fn WSASetEvent(h_event: *) -> i32
     @c_type("unsigned long long (int, int, int, struct _WSAPROTOCOL_INFOA *, unsigned int, unsigned long)")
-    pub fn WSASocketA(af: i32, type_: i32, protocol: i32, lp_protocol_info: *, g: u32, dw_flags: u32) -> u64
+    pub fn WSASocketA(
+        af: i32
+        type_: i32
+        protocol: i32
+        lp_protocol_info: &mut WSAPROTOCOLINFOA
+        g: u32
+        dw_flags: u32
+    ) -> u64
     @c_type("unsigned long long (int, int, int, struct _WSAPROTOCOL_INFOW *, unsigned int, unsigned long)")
-    pub fn WSASocketW(af: i32, type_: i32, protocol: i32, lp_protocol_info: *, g: u32, dw_flags: u32) -> u64
+    pub fn WSASocketW(
+        af: i32
+        type_: i32
+        protocol: i32
+        lp_protocol_info: &mut WSAPROTOCOLINFOW
+        g: u32
+        dw_flags: u32
+    ) -> u64
     @c_type("unsigned long (unsigned long, const void * *, int, unsigned long, int)")
     pub fn WSAWaitForMultipleEvents(
         c_events: u32
@@ -3773,7 +4179,7 @@ extern "c" from "c.h" {
     pub fn WSAAddressToStringA(
         lpsa_address: *
         dw_address_length: u32
-        lp_protocol_info: *
+        lp_protocol_info: &mut WSAPROTOCOLINFOA
         lpsz_address_string: &mut i8
         lpdw_address_string_length: &mut u32
     ) -> i32
@@ -3781,7 +4187,7 @@ extern "c" from "c.h" {
     pub fn WSAAddressToStringW(
         lpsa_address: *
         dw_address_length: u32
-        lp_protocol_info: *
+        lp_protocol_info: &mut WSAPROTOCOLINFOW
         lpsz_address_string: &mut u16
         lpdw_address_string_length: &mut u32
     ) -> i32
@@ -3789,7 +4195,7 @@ extern "c" from "c.h" {
     pub fn WSAStringToAddressA(
         address_string: &mut i8
         address_family: i32
-        lp_protocol_info: *
+        lp_protocol_info: &mut WSAPROTOCOLINFOA
         lp_address: *
         lp_address_length: &mut i32
     ) -> i32
@@ -3797,7 +4203,7 @@ extern "c" from "c.h" {
     pub fn WSAStringToAddressW(
         address_string: &mut u16
         address_family: i32
-        lp_protocol_info: *
+        lp_protocol_info: &mut WSAPROTOCOLINFOW
         lp_address: *
         lp_address_length: &mut i32
     ) -> i32
@@ -3847,34 +4253,34 @@ extern "c" from "c.h" {
     @c_type("int (struct _WSAServiceClassInfoW *)")
     pub fn WSAInstallServiceClassW(lp_service_class_info: &mut WSAServiceClassInfoW) -> i32
     @c_type("int (struct _GUID *)")
-    pub fn WSARemoveServiceClass(lp_service_class_id: *) -> i32
+    pub fn WSARemoveServiceClass(lp_service_class_id: &mut GUID) -> i32
     @c_type("int (struct _GUID *, struct _GUID *, unsigned long *, struct _WSAServiceClassInfoA *)")
     pub fn WSAGetServiceClassInfoA(
-        lp_provider_id: *
-        lp_service_class_id: *
+        lp_provider_id: &mut GUID
+        lp_service_class_id: &mut GUID
         lpdw_buf_size: &mut u32
         lp_service_class_info: &mut WSAServiceClassInfoA
     ) -> i32
     @c_type("int (struct _GUID *, struct _GUID *, unsigned long *, struct _WSAServiceClassInfoW *)")
     pub fn WSAGetServiceClassInfoW(
-        lp_provider_id: *
-        lp_service_class_id: *
+        lp_provider_id: &mut GUID
+        lp_service_class_id: &mut GUID
         lpdw_buf_size: &mut u32
         lp_service_class_info: &mut WSAServiceClassInfoW
     ) -> i32
     @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOA *)")
-    pub fn WSAEnumNameSpaceProvidersA(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    pub fn WSAEnumNameSpaceProvidersA(lpdw_buffer_length: &mut u32, lpnsp_buffer: &mut WSANAMESPACEINFOA) -> i32
     @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOW *)")
-    pub fn WSAEnumNameSpaceProvidersW(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    pub fn WSAEnumNameSpaceProvidersW(lpdw_buffer_length: &mut u32, lpnsp_buffer: &mut WSANAMESPACEINFOW) -> i32
     @c_type("int (struct _GUID *, char *, unsigned long *)")
     pub fn WSAGetServiceClassNameByClassIdA(
-        lp_service_class_id: *
+        lp_service_class_id: &mut GUID
         lpsz_service_class_name: &mut i8
         lpdw_buffer_length: &mut u32
     ) -> i32
     @c_type("int (struct _GUID *, unsigned short *, unsigned long *)")
     pub fn WSAGetServiceClassNameByClassIdW(
-        lp_service_class_id: *
+        lp_service_class_id: &mut GUID
         lpsz_service_class_name: &mut u16
         lpdw_buffer_length: &mut u32
     ) -> i32
@@ -3882,7 +4288,7 @@ extern "c" from "c.h" {
     pub fn WSASetServiceW(lpqs_reg_info: &mut WSAQuerySetW, essoperation: i32, dw_control_flags: u32) -> i32
     pub fn WSAProviderConfigChange(
         lp_notification_handle: &mut *
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type(
@@ -3890,13 +4296,13 @@ extern "c" from "c.h" {
     )
     pub fn WSAConnectByList(
         s: u64
-        socket_address_list: *
+        socket_address_list: &mut SOCKETADDRESSLIST
         local_address_length: &mut u32
         local_address: *
         remote_address_length: &mut u32
         remote_address: *
         timeout: &Timeval
-        reserved: *
+        reserved: &mut OVERLAPPED
     ) -> i32
     @c_type(
         "int (unsigned long long, char *, char *, unsigned long *, struct sockaddr *, unsigned long *, struct sockaddr *, const struct timeval *, struct _OVERLAPPED *)"
@@ -3910,7 +4316,7 @@ extern "c" from "c.h" {
         remote_address_length: &mut u32
         remote_address: *
         timeout: &Timeval
-        reserved: *
+        reserved: &mut OVERLAPPED
     ) -> i32
     @c_type(
         "int (unsigned long long, unsigned short *, unsigned short *, unsigned long *, struct sockaddr *, unsigned long *, struct sockaddr *, const struct timeval *, struct _OVERLAPPED *)"
@@ -3924,12 +4330,12 @@ extern "c" from "c.h" {
         remote_address_length: &mut u32
         remote_address: *
         timeout: &Timeval
-        reserved: *
+        reserved: &mut OVERLAPPED
     ) -> i32
     @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOEXA *)")
-    pub fn WSAEnumNameSpaceProvidersExA(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    pub fn WSAEnumNameSpaceProvidersExA(lpdw_buffer_length: &mut u32, lpnsp_buffer: &mut WSANAMESPACEINFOEXA) -> i32
     @c_type("int (unsigned long *, struct _WSANAMESPACE_INFOEXW *)")
-    pub fn WSAEnumNameSpaceProvidersExW(lpdw_buffer_length: &mut u32, lpnsp_buffer: *) -> i32
+    pub fn WSAEnumNameSpaceProvidersExW(lpdw_buffer_length: &mut u32, lpnsp_buffer: &mut WSANAMESPACEINFOEXW) -> i32
     @c_type("int (struct pollfd *, unsigned long, int)")
     pub fn WSAPoll(fdarray: &mut Pollfd, nfds: u32, timeout: i32) -> i32
     pub fn WSASendMsg(
@@ -3937,56 +4343,56 @@ extern "c" from "c.h" {
         lp_msg: &mut WSAMSG
         dw_flags: u32
         lp_number_of_bytes_sent: &mut u32
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (const struct in6_addr *, const struct in6_addr *)")
-    pub fn IN6_ADDR_EQUAL(arg0: *, arg1: *) -> i32
+    pub fn IN6_ADDR_EQUAL(arg0: &In6Addr, arg1: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_UNSPECIFIED(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_UNSPECIFIED(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_LOOPBACK(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_LOOPBACK(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MULTICAST(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MULTICAST(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_LINKLOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_LINKLOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_SITELOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_SITELOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_V4MAPPED(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_V4MAPPED(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_V4COMPAT(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_V4COMPAT(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MC_NODELOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MC_NODELOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MC_LINKLOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MC_LINKLOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MC_SITELOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MC_SITELOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MC_ORGLOCAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MC_ORGLOCAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct in6_addr *)")
-    pub fn IN6_IS_ADDR_MC_GLOBAL(arg0: *) -> i32
+    pub fn IN6_IS_ADDR_MC_GLOBAL(arg0: &In6Addr) -> i32
     @c_type("int (const struct sockaddr_in6 *)")
-    pub fn IN6ADDR_ISANY(arg0: *) -> i32
+    pub fn IN6ADDR_ISANY(arg0: &SockaddrIn6) -> i32
     @c_type("int (const struct sockaddr_in6 *)")
-    pub fn IN6ADDR_ISLOOPBACK(arg0: *) -> i32
+    pub fn IN6ADDR_ISLOOPBACK(arg0: &SockaddrIn6) -> i32
     @c_type("void (struct in6_addr *)")
-    pub fn IN6_SET_ADDR_UNSPECIFIED(arg0: *)
+    pub fn IN6_SET_ADDR_UNSPECIFIED(arg0: &mut In6Addr)
     @c_type("void (struct in6_addr *)")
-    pub fn IN6_SET_ADDR_LOOPBACK(arg0: *)
+    pub fn IN6_SET_ADDR_LOOPBACK(arg0: &mut In6Addr)
     @c_type("void (struct sockaddr_in6 *)")
-    pub fn IN6ADDR_SETANY(arg0: *)
+    pub fn IN6ADDR_SETANY(arg0: &mut SockaddrIn6)
     @c_type("void (struct sockaddr_in6 *)")
-    pub fn IN6ADDR_SETLOOPBACK(arg0: *)
+    pub fn IN6ADDR_SETLOOPBACK(arg0: &mut SockaddrIn6)
     @c_type("int (unsigned long long, unsigned long *)")
     pub fn idealsendbacklogquery(s: u64, isb: &mut u32) -> i32
-    pub fn idealsendbacklognotify(s: u64, overlapped: *, routine: fn(u32, u32, *, *)) -> i32
+    pub fn idealsendbacklognotify(s: u64, overlapped: &mut OVERLAPPED, routine: fn(u32, u32, *, *)) -> i32
     @c_type("int (const char *, const char *, const struct addrinfo *, struct addrinfo **)")
-    pub fn getaddrinfo(nodename: cstr, servname: cstr, hints: &Addrinfo, res: &mut *) -> i32
+    pub fn getaddrinfo(nodename: cstr, servname: cstr, hints: *, res: &mut *) -> i32
     @c_type("int (const unsigned short *, const unsigned short *, const struct addrinfoW *, struct addrinfoW * *)")
     pub fn GetAddrInfoW(p_node_name: &u16, p_service_name: &u16, p_hints: &AddrinfoW, pp_result: &mut *) -> i32
     @c_type("void (struct addrinfo *)")
-    pub fn freeaddrinfo(p_addr_info: &mut Addrinfo)
+    pub fn freeaddrinfo(p_addr_info: *)
     @c_type("void (struct addrinfoW *)")
     pub fn FreeAddrInfoW(p_addr_info: &mut AddrinfoW)
     @c_type("int (const struct sockaddr *, int, char *, unsigned long, char *, unsigned long, int)")
@@ -4006,12 +4412,12 @@ extern "c" from "c.h" {
     @c_type("unsigned short * (int)")
     pub fn gai_strerrorW(arg0: i32) -> *
     @c_type("char * (const struct in6_addr *, char *)")
-    pub fn RtlIpv6AddressToStringA(addr: *, s: &mut i8) -> *
+    pub fn RtlIpv6AddressToStringA(addr: &In6Addr, s: &mut i8) -> *
     @c_type("unsigned short * (const struct in6_addr *, unsigned short *)")
-    pub fn RtlIpv6AddressToStringW(addr: *, s: &mut u16) -> *
+    pub fn RtlIpv6AddressToStringW(addr: &In6Addr, s: &mut u16) -> *
     @c_type("long (const struct in6_addr *, unsigned long, unsigned short, char *, unsigned long *)")
     pub fn RtlIpv6AddressToStringExA(
-        address: *
+        address: &In6Addr
         scope_id: u32
         port: u16
         address_string: &mut i8
@@ -4019,51 +4425,61 @@ extern "c" from "c.h" {
     ) -> i32
     @c_type("long (const struct in6_addr *, unsigned long, unsigned short, unsigned short *, unsigned long *)")
     pub fn RtlIpv6AddressToStringExW(
-        address: *
+        address: &In6Addr
         scope_id: u32
         port: u16
         address_string: &mut u16
         address_string_length: &mut u32
     ) -> i32
     @c_type("char * (const struct in_addr *, char *)")
-    pub fn RtlIpv4AddressToStringA(addr: *, s: &mut i8) -> *
+    pub fn RtlIpv4AddressToStringA(addr: &InAddr, s: &mut i8) -> *
     @c_type("unsigned short * (const struct in_addr *, unsigned short *)")
-    pub fn RtlIpv4AddressToStringW(addr: *, s: &mut u16) -> *
+    pub fn RtlIpv4AddressToStringW(addr: &InAddr, s: &mut u16) -> *
     @c_type("long (const struct in_addr *, unsigned short, char *, unsigned long *)")
     pub fn RtlIpv4AddressToStringExA(
-        address: *
+        address: &InAddr
         port: u16
         address_string: &mut i8
         address_string_length: &mut u32
     ) -> i32
     @c_type("long (const struct in_addr *, unsigned short, unsigned short *, unsigned long *)")
     pub fn RtlIpv4AddressToStringExW(
-        address: *
+        address: &InAddr
         port: u16
         address_string: &mut u16
         address_string_length: &mut u32
     ) -> i32
     @c_type("long (const char *, unsigned char, char * *, struct in_addr *)")
-    pub fn RtlIpv4StringToAddressA(s: &i8, strict: u8, terminator: &mut *, addr: *) -> i32
+    pub fn RtlIpv4StringToAddressA(s: &i8, strict: u8, terminator: &mut *, addr: &mut InAddr) -> i32
     @c_type("long (const unsigned short *, unsigned char, unsigned short * *, struct in_addr *)")
-    pub fn RtlIpv4StringToAddressW(s: &u16, strict: u8, terminator: &mut *, addr: *) -> i32
+    pub fn RtlIpv4StringToAddressW(s: &u16, strict: u8, terminator: &mut *, addr: &mut InAddr) -> i32
     @c_type("long (const char *, unsigned char, struct in_addr *, unsigned short *)")
-    pub fn RtlIpv4StringToAddressExA(address_string: &i8, strict: u8, address: *, port: &mut u16) -> i32
+    pub fn RtlIpv4StringToAddressExA(address_string: &i8, strict: u8, address: &mut InAddr, port: &mut u16) -> i32
     @c_type("long (const unsigned short *, unsigned char, struct in_addr *, unsigned short *)")
-    pub fn RtlIpv4StringToAddressExW(address_string: &u16, strict: u8, address: *, port: &mut u16) -> i32
+    pub fn RtlIpv4StringToAddressExW(address_string: &u16, strict: u8, address: &mut InAddr, port: &mut u16) -> i32
     @c_type("long (const char *, struct in6_addr *, unsigned long *, unsigned short *)")
-    pub fn RtlIpv6StringToAddressExA(address_string: &i8, address: *, scope_id: &mut u32, port: &mut u16) -> i32
+    pub fn RtlIpv6StringToAddressExA(
+        address_string: &i8
+        address: &mut In6Addr
+        scope_id: &mut u32
+        port: &mut u16
+    ) -> i32
     @c_type("long (const unsigned short *, struct in6_addr *, unsigned long *, unsigned short *)")
-    pub fn RtlIpv6StringToAddressExW(address_string: &u16, address: *, scope_id: &mut u32, port: &mut u16) -> i32
+    pub fn RtlIpv6StringToAddressExW(
+        address_string: &u16
+        address: &mut In6Addr
+        scope_id: &mut u32
+        port: &mut u16
+    ) -> i32
     pub fn GetAddrInfoExA(
         p_name: &i8
         p_service_name: &i8
         dw_name_space: u32
-        lp_nsp_id: *
+        lp_nsp_id: &mut GUID
         p_hints: &AddrinfoexA
         pp_result: &mut *
         timeout: &mut Timeval
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *)
         lp_name_handle: &mut *
     ) -> i32
@@ -4071,11 +4487,11 @@ extern "c" from "c.h" {
         p_name: &u16
         p_service_name: &u16
         dw_name_space: u32
-        lp_nsp_id: *
+        lp_nsp_id: &mut GUID
         p_hints: &AddrinfoexW
         pp_result: &mut *
         timeout: &mut Timeval
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *)
         lp_name_handle: &mut *
     ) -> i32
@@ -4087,9 +4503,9 @@ extern "c" from "c.h" {
         lp_blob: &mut TagBLOB
         dw_flags: u32
         dw_name_space: u32
-        lp_nsp_id: *
+        lp_nsp_id: &mut GUID
         timeout: &mut Timeval
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *)
         lp_name_handle: &mut *
     ) -> i32
@@ -4101,9 +4517,9 @@ extern "c" from "c.h" {
         lp_blob: &mut TagBLOB
         dw_flags: u32
         dw_name_space: u32
-        lp_nsp_id: *
+        lp_nsp_id: &mut GUID
         timeout: &mut Timeval
-        lp_overlapped: *
+        lp_overlapped: &mut OVERLAPPED
         lp_completion_routine: fn(u32, u32, *)
         lp_name_handle: &mut *
     ) -> i32
@@ -4115,11 +4531,11 @@ extern "c" from "c.h" {
     pub fn WSAImpersonateSocketPeer(socket: u64, peer_address: *, peer_address_len: u32) -> i32
     pub fn WSAQuerySocketSecurity(
         socket: u64
-        security_query_template: *
+        security_query_template: &SOCKETSECURITYQUERYTEMPLATE
         security_query_template_len: u32
         security_query_info: &mut SOCKETSECURITYQUERYINFO
         security_query_info_len: &mut u32
-        overlapped: *
+        overlapped: &mut OVERLAPPED
         completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("int (void)")
@@ -4128,14 +4544,14 @@ extern "c" from "c.h" {
         socket: u64
         peer_target_name: *
         peer_target_name_len: u32
-        overlapped: *
+        overlapped: &mut OVERLAPPED
         completion_routine: fn(u32, u32, *, *)
     ) -> i32
     pub fn WSASetSocketSecurity(
         socket: u64
         security_settings: &SOCKETSECURITYSETTINGS
         security_settings_len: u32
-        overlapped: *
+        overlapped: &mut OVERLAPPED
         completion_routine: fn(u32, u32, *, *)
     ) -> i32
     @c_type("const unsigned short * (int, const void *, unsigned short *, unsigned long long)")

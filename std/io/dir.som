@@ -1,7 +1,7 @@
 use som::c
 
-// A folder's contents, through the C library's `opendir`, `readdir` and `closedir`. What `readdir` gives is a `struct dirent`, whose fields the bindings don't have (the header only
-// lets a program hold a pointer to one), so the name is read from where each system's header puts it; the offsets were checked against them.
+// A folder's contents, through the C library's `opendir`, `readdir` and `closedir`. What `readdir` gives is a pointer to a `struct dirent` as long as its name, which can be shorter than the
+// whole struct, so it isn't copied out: the name is read from where each system's header puts it; the offsets were checked against them.
 
 /// Where the name starts in a `struct dirent`: after its inode, its position in the folder, its lengths and its type, as each system lays them out: 19 bytes on Linux, 21 on macOS, 8 on Windows and 9 on WASI.
 fn name_at() -> usize {
