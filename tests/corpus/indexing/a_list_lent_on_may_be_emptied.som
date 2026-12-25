@@ -1,0 +1,16 @@
+// expect: error
+
+/// `xs` is a `&mut` already, and given on as it is: `emptied` may change it all the same, so what was
+/// known of its length isn't after.
+fn emptied(xs: &mut List<i32>) { xs.clear() }
+
+fn first(xs: &mut List<i32>) -> i32 {
+    if xs.len == 0 { return 0 }
+    emptied(xs)
+    xs[0]
+}
+
+fn main() -> i32 {
+    let mut xs: List<i32> = [1, 2]
+    first(&mut xs)
+}

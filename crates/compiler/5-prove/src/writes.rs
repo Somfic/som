@@ -61,6 +61,9 @@ impl Prover<'_> {
             }
             Root::Other => Some(()),
         };
+        for lent in self.lent_on(expr) {
+            add(self.root(lent, this), fields)?;
+        }
         let mut whole_ok_for: Option<Id<Expr>> = None;
         match &self.ast.exprs[expr] {
             Expr::Var(_) if self.names.expr(expr) == Some(this) && !whole_ok => return None,

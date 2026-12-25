@@ -1,0 +1,16 @@
+// expect: exit 3
+
+/// Given on as a `&`, what a `&mut` refers to stays as it is known to be.
+fn total(xs: &List<i32>) -> i32 = xs.len as i32
+
+fn first(xs: &mut List<i32>) -> i32 {
+    if xs.len == 0 { return 0 }
+    let least = (of: &List<i32>) => of.len as i32
+    let n = total(xs).min(least(xs))
+    n + xs[0]
+}
+
+fn main() -> i32 {
+    let mut xs: List<i32> = [1, 2]
+    first(&mut xs)
+}

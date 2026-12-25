@@ -139,6 +139,10 @@ impl Prover<'_> {
     /// The elements places a change of `expr`, as a loop's body makes it, may change:
     /// `xs.[]` for `xs[i] = v`, `xs.push(v)` and `xs[i].push(v)`.
     pub(crate) fn elements_changed(&self, expr: Id<Expr>, changed: &mut Vec<Place>) {
+        for lent in self.lent_on(expr) {
+            changed.extend(self.place_of(lent).and_then(|p| p.elements()));
+            changed.extend(self.elements_of(lent).map(|(elements, _)| elements));
+        }
         let target = match &self.ast.exprs[expr] {
             Expr::Assign { target, .. } => *target,
             Expr::Borrow {

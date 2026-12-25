@@ -2,7 +2,7 @@
 
 use som_ast::{BinOp, Child, Expr, Flow, Id, Stmt};
 use som_resolve::DefId;
-use som_typeck::Typed;
+use som_typeck::{Ty, Typed};
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, Prover};
@@ -493,6 +493,25 @@ impl Prover<'_> {
         }
     }
 
+    /// The `&mut`s a call `expr` is given as they are, `made(w)` where `w` is a `&mut Writer`: it may
+    /// change what they refer to, as with `&mut x`. Not those it takes as a `&`.
+    pub(crate) fn lent_on(&self, expr: Id<Expr>) -> Vec<Id<Expr>> {
+        let (Expr::Call { args, .. } | Expr::CallValue { args, .. } | Expr::MethodCall { args, .. }) =
+            &self.ast.exprs[expr]
+        else {
+            return Vec::new();
+        };
+        (args.iter().copied())
+            .filter(|&arg| {
+                matches!(
+                    self.ast.exprs[arg],
+                    Expr::Var(_) | Expr::Field { .. } | Expr::Index { .. } | Expr::Deref(_)
+                ) && matches!(self.typed.ty(self.typed.expr(arg)), Ty::Ref { mutable: true, .. })
+                    && !self.typed.is_downgraded(arg)
+            })
+            .collect()
+    }
+
     /// The places `expr` itself may change, not counting what's inside it: assigned, lent as
     /// `&mut`, or given to `&mut self`.
     fn changes_here(&self, expr: Id<Expr>, changed: &mut Vec<Place>) {
@@ -510,9 +529,8 @@ impl Prover<'_> {
             }
             _ => None,
         };
-        if let Some(place) = target.and_then(|t| self.changed_place(t)) {
-            changed.push(place);
-        }
+        let lent = self.lent_on(expr);
+        changed.extend((target.into_iter().chain(lent)).filter_map(|t| self.changed_place(t)));
     }
 
     /// The places `expr`, or anything inside it, may change.

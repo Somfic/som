@@ -1054,6 +1054,14 @@ impl Prover<'_> {
 
     pub(crate) fn expr(&mut self, id: Id<Expr>) {
         self.expr_unconverted(id);
+        for lent in self.lent_on(id) {
+            self.changed(lent);
+            self.element_written(lent, None);
+            // What's always so of it, the call left so.
+            if let Some((base, _)) = self.value_of(lent, &as_is) {
+                self.reassume_invariants(self.typed.expr(lent), base);
+            }
+        }
         self.check_int_conversion(id);
         self.note_needless_cast(id);
         self.note_known(id);

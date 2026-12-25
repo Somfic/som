@@ -1,0 +1,28 @@
+// expect: error
+
+/// A `&mut` given on by a method, to a method and in a loop: each may have changed what it refers to.
+struct Held { xs: List<i32>, taken: i32 }
+
+fn emptied(xs: &mut List<i32>) { xs.clear() }
+
+impl Held {
+    fn swap(&mut self, other: &mut Held) { other.xs.clear() }
+
+    fn give(&mut self, other: &mut Held) -> i32 {
+        if other.xs.len == 0 { return 0 }
+        .swap(other)
+        other.xs[0]
+    }
+}
+
+fn each(xs: &mut List<i32>) -> i32 {
+    let mut sum = 0
+    if xs.len == 0 { return 0 }
+    for i in 0..3 {
+        sum += xs[0]
+        emptied(xs)
+    }
+    sum
+}
+
+fn main() -> i32 { 0 }
