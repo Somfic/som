@@ -18,3 +18,8 @@ pub(crate) fn analyzed(source: &str) -> (tempfile::TempDir, String, Analysis) {
     );
     (dir, main.to_string_lossy().into_owned(), a)
 }
+
+/// The byte offset of `position` in `source`.
+pub(crate) fn offset_of(source: &str, position: tower_lsp::lsp_types::Position) -> usize {
+    crate::convert::position_to_offset(source, &position).unwrap()
+}

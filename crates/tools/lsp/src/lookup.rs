@@ -22,7 +22,7 @@ fn end(span: &Span) -> usize {
 }
 
 /// Whether `inner` is within `outer`, both in the same file.
-fn within(inner: &Span, outer: &Span) -> bool {
+pub(crate) fn within(inner: &Span, outer: &Span) -> bool {
     outer.source.identifier() == inner.source.identifier()
         && outer.start_offset <= inner.start_offset
         && end(inner) <= end(outer)

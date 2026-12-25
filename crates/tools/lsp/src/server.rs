@@ -7,7 +7,10 @@ use som_base::Source;
 use som_driver::Analysis;
 use tokio::sync::RwLock;
 use tower_lsp::jsonrpc::{Error, Result};
-use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
+use tower_lsp::lsp_types::request::{
+    GotoDeclarationParams, GotoDeclarationResponse, GotoImplementationParams,
+    GotoImplementationResponse, GotoTypeDefinitionParams, GotoTypeDefinitionResponse,
+};
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
@@ -15,7 +18,10 @@ use crate::convert;
 use crate::handlers::completion::{self, Request};
 use crate::handlers::semantic_tokens::{TOKEN_MODIFIERS, TOKEN_TYPES, semantic_tokens};
 use crate::handlers::tests::{self, TestStatus};
-use crate::handlers::{Cursor, definition, hover, inlay, lens, rename, signature_help, symbols};
+use crate::handlers::{
+    Cursor, calls, definition, hover, implementation, inlay, lens, rename, signature_help, symbols,
+    type_definition,
+};
 use crate::lookup::receiver_before;
 use crate::man;
 use crate::text_scan::dot_before_word;
@@ -105,6 +111,14 @@ fn project_of<'a>(projects: &'a HashMap<PathBuf, Project>, file: &str) -> Option
             .values()
             .find(|p| p.analysis.ast.modules.iter().any(|m| m.path == dir))
     })
+}
+
+/// Where the function a call hierarchy shows is named, which it's found again by.
+fn name_of(item: CallHierarchyItem) -> TextDocumentPositionParams {
+    TextDocumentPositionParams {
+        text_document: TextDocumentIdentifier { uri: item.uri },
+        position: item.selection_range.start,
+    }
 }
 
 impl SomLanguageServer {
@@ -453,6 +467,9 @@ fn capabilities(lenses: bool) -> ServerCapabilities {
         hover_provider: Some(HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
         declaration_provider: Some(DeclarationCapability::Simple(true)),
+        type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
+        implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
+        call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
         document_link_provider: Some(DocumentLinkOptions {
             resolve_provider: Some(false),
@@ -600,6 +617,45 @@ impl LanguageServer for SomLanguageServer {
     ) -> Result<Option<GotoDeclarationResponse>> {
         let at = &params.text_document_position_params;
         Ok(self.at_cursor(at, definition::declaration).await)
+    }
+
+    async fn goto_type_definition(
+        &self,
+        params: GotoTypeDefinitionParams,
+    ) -> Result<Option<GotoTypeDefinitionResponse>> {
+        let at = &params.text_document_position_params;
+        Ok(self.at_cursor(at, type_definition::type_definition).await)
+    }
+
+    async fn goto_implementation(
+        &self,
+        params: GotoImplementationParams,
+    ) -> Result<Option<GotoImplementationResponse>> {
+        let at = &params.text_document_position_params;
+        let found = self.at_cursor(at, implementation::implementations).await;
+        Ok(found.map(GotoImplementationResponse::Array))
+    }
+
+    async fn prepare_call_hierarchy(
+        &self,
+        params: CallHierarchyPrepareParams,
+    ) -> Result<Option<Vec<CallHierarchyItem>>> {
+        let at = &params.text_document_position_params;
+        Ok(self.at_cursor(at, calls::prepare).await)
+    }
+
+    async fn incoming_calls(
+        &self,
+        params: CallHierarchyIncomingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyIncomingCall>>> {
+        Ok(self.at_cursor(&name_of(params.item), calls::incoming).await)
+    }
+
+    async fn outgoing_calls(
+        &self,
+        params: CallHierarchyOutgoingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyOutgoingCall>>> {
+        Ok(self.at_cursor(&name_of(params.item), calls::outgoing).await)
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {

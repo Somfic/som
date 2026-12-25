@@ -238,6 +238,15 @@ mod tests {
     }
 
     #[test]
+    fn a_function_is_renamed_where_its_called_while_compiling() {
+        let source = "fn one() -> i32 = 1\n@const LIMIT: i32 = @one()\nfn main() -> i32 = LIMIT + one()\n";
+        let (_dir, file, a) = analyzed(source);
+        let uses = uses_at(&a, &file, source.find("one").unwrap()).unwrap();
+        let renamed = applied(source, &rename_edit(&uses, "two"));
+        assert_eq!(renamed, source.replace("one", "two"));
+    }
+
+    #[test]
     fn a_trait_method_is_renamed_with_its_implementations() {
         let source = "trait Shape { fn area(self: &Self) -> i32; }\n\
                       struct Square { side: i32 }\n\

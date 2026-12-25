@@ -84,7 +84,8 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
             Expr::Call { callee, args, .. } => {
                 let def = typed.callee(id, names).or_else(|| names.expr(id));
                 if let (Some(def), Some(last)) = (def, callee.segments.last()) {
-                    add(Symbol::Def(def), &last.span, false, false);
+                    // `@one()`, called while compiling.
+                    add(Symbol::Def(def), &after_at(&last.span), false, false);
                 }
                 // `Set(1, 2)`: each argument is the variant's field in its place.
                 if let Some(def) = def
@@ -232,7 +233,7 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
     found
 }
 
-/// `Copy` in `@Copy`: what's named, without the `@` in front.
+/// `Copy` in `@Copy`, `one` in `@one()`: what's named, without the `@` in front.
 fn after_at(span: &Span) -> Span {
     match span.get_text().starts_with('@') {
         true => Span::from_range(span.start_offset + 1..span.start_offset + span.length, span.source.clone()),
