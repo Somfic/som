@@ -1,0 +1,17 @@
+// expect: exit 12
+
+/// `Named { … }` where an enum is matched is its variant, though a struct has that name too, and is one where that's matched.
+struct Named { x: i32 }
+enum Figure { Dot, Named { w: i32 } }
+
+fn wide(f: Figure?) -> i32 = match f {
+    Named { w } => w
+    Dot => 1
+    none => 0
+}
+
+fn main() -> i32 {
+    let named = Named { x: 5 }
+    let x = match named { Named { x } => x }
+    wide(Figure::Named { w: 6 }) + wide(Dot) + wide(none) + x
+}

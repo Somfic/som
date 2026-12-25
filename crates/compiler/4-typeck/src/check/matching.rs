@@ -688,11 +688,14 @@ impl Checker<'_> {
                 }
                 Pat::Ctor(Ctor::None, Vec::new())
             }
-            // `NotFound { path }`: a struct's fields, as after `fail`.
-            Pattern::Variant { fields, .. }
+            // `NotFound { path }`: a struct's fields, as after `fail`. Not where the enum matched has
+            // a variant of that name.
+            Pattern::Variant { path, fields }
                 if let Some(def) = self.names.pattern(id)
                     && let DefKind::Struct(s) = self.names.def(def).kind
-                    && !self.ast.structs[s].is_enum() =>
+                    && !self.ast.structs[s].is_enum()
+                    && (path.segments.len() > 1
+                        || self.variant_index(optional.unwrap_or(ty), &path.name().name).is_none()) =>
             {
                 self.unwrapped(ty, optional, &mut info, |c, ty, info| {
                     c.struct_pattern(id, ty, s, fields, by_ref, info)
