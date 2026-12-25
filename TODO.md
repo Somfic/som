@@ -1708,4 +1708,4 @@ False errors (safe, but rejected):
 ### Found giving enums values of any type (2026-12-26)
 
 - [ ] **`as` doesn't look through a reference**: with `header: &Header`, `header as string` is "cannot convert `&Header` to `string`", and `&Key` to `i32` too, so it's `*header as string`. What's copied, or an enum's value, could be read through it.
-- [ ] **An integer variant's value has to be a number written out**: `enum Flag: u32 { A = 1 << 3 }` is "expected a number", while an `enum Speed: f64` takes any expression.
+- [ ] **An integer variant's value has to be a number written out**: `enum Flag: u32 { A = 1 << 3 }` is "missing `}`" at the `<<`, while an `enum Speed: f64` takes any expression.
