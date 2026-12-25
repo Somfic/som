@@ -158,7 +158,7 @@ fn shortest<F: fn(f64) -> bool>(value: f64, most: i32, same: F) -> string {
     for digits in 1..=most {
         c::snprintf(&mut room[0], 40, "%.*g", digits, value)
         let mut end: * = null()
-        if same(c::strtod(&room[0] as *i8 as cstr, &mut end)) { break }
+        break if same(c::strtod(&room[0] as *i8 as cstr, &mut end))
     }
     string::from_c(&room[0] as *i8 as cstr)
 }
