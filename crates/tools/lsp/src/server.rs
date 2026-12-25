@@ -17,6 +17,7 @@ use crate::handlers::semantic_tokens::{TOKEN_MODIFIERS, TOKEN_TYPES, semantic_to
 use crate::handlers::tests::{self, TestStatus};
 use crate::handlers::{Cursor, definition, hover, inlay, lens, rename, signature_help, symbols};
 use crate::lookup::receiver_before;
+use crate::man;
 use crate::text_scan::dot_before_word;
 
 /// How long typing has to pause before the program is analyzed again.
@@ -565,7 +566,24 @@ impl LanguageServer for SomLanguageServer {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let at = &params.text_document_position_params;
-        Ok(self.at_cursor(at, hover::hover).await)
+        let found = self
+            .at_cursor(at, |a, cursor| {
+                let function = hover::libc_function(a, &cursor.file, cursor.offset);
+                Some((hover::hover(a, cursor)?, function))
+            })
+            .await;
+        let Some((hover, function)) = found else {
+            return Ok(None);
+        };
+        // Read once the program is let go of, as it takes starting other programs.
+        let page = match function {
+            Some(name) => tokio::task::spawn_blocking(move || man::page(&name)).await.ok().flatten(),
+            None => None,
+        };
+        Ok(Some(match page {
+            Some(page) => hover::with_page(hover, &page),
+            None => hover,
+        }))
     }
 
     async fn goto_definition(

@@ -30,6 +30,29 @@ pub(crate) fn hover(a: &Analysis, cursor: &Cursor) -> Option<Hover> {
     })
 }
 
+/// The C library's function under the cursor, by its C name: what [`crate::man`] can have a page of.
+pub(crate) fn libc_function(a: &Analysis, file: &str, offset: usize) -> Option<String> {
+    let func = match AstIndex::build(&a.ast).find_at(file, offset)? {
+        NodeRef::Func(id) => id,
+        NodeRef::Expr(id) => match a.names.def(a.typed.callee(id, &a.names)?).kind {
+            DefKind::Func(id) => id,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let func = &a.ast.funcs[func];
+    let name = func.link_name.as_deref().unwrap_or(&func.name.name);
+    som_driver::targets::in_libc(&func.name.span).then(|| name.to_string())
+}
+
+/// `hover` with `page` below what it says.
+pub(crate) fn with_page(mut hover: Hover, page: &str) -> Hover {
+    if let HoverContents::Markup(shown) = &mut hover.contents {
+        shown.value.push_str(&format!("\n\n---\n\n{page}"));
+    }
+    hover
+}
+
 /// `break x` and a range are each one thing: the hover covers all of it, not just the word.
 fn hover_range(a: &Analysis, cursor: &Cursor) -> Option<Range> {
     let found = AstIndex::build(&a.ast).find_at(&cursor.file, cursor.offset);
@@ -319,6 +342,16 @@ mod tests {
             hover_markdown(&a, file, source.find("out remainder)").unwrap() + 5).as_deref(),
             Some("```som\nremainder: i32\n```")
         );
+    }
+
+    #[test]
+    fn a_c_library_function_is_known_by_its_c_name() {
+        let source = "extern \"c\"\nfn own() -> i32 = 1\n\
+                      fn main() -> i32 { let n = c::abs(-1); own() + n }\n";
+        let (_dir, file, a) = crate::test_support::analyzed(source);
+        let at = |needle: &str| libc_function(&a, &file, source.find(needle).unwrap() + 1);
+        assert_eq!(at("abs(").as_deref(), Some("abs"));
+        assert_eq!(at("own() +"), None);
     }
 
     #[test]

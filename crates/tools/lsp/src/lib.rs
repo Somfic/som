@@ -6,6 +6,7 @@ mod docs;
 mod handlers;
 mod index;
 mod lookup;
+mod man;
 mod origin;
 mod references;
 mod server;
