@@ -1,0 +1,9 @@
+// expect: exit 0
+use som::io
+
+/// `both` is a `bool` already, whatever the call that made it was chosen from.
+fn main() -> i32 {
+    let name = "x"
+    let both = name == "x" && io::get_env("SURELY_NOT_SET")
+    if both { 1 } else { 0 }
+}

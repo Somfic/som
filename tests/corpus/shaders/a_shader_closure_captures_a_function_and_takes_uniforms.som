@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// A shader's closure that calls a function it captured, `shade`, and takes uniforms besides: a function holds
+/// nothing, so what the closure takes is the only set of uniforms there is.
+use som::gpu
+
+@Copy
+struct Light { gain: f32 }
+@Copy
+struct Draw { light: Light, extra: f32 }
+
+fn shade(frag: gpu::Fragment, light: &Light) -> Color<Translucent> = rgba(frag.uv.x * light.gain, 0.0, 0.0, 1.0)
+
+fn made<F: fn(gpu::Fragment, &Light) -> Color<Translucent>>(shade: F) -> i32 {
+    let shader = gpu::fragment((frag: gpu::Fragment, draw: &Draw) => shade(frag, &draw.light))
+    shader.len as i32
+}
+
+fn main() -> i32 = if made(shade) > 0 { 0 } else { 1 }

@@ -1,8 +1,7 @@
-// expect: error Mismatch
+// expect: exit 0
 
-/// Only the outer literal becomes a `List`; one inside it stays an array, for now.
-
+/// A literal inside one that becomes a `List` becomes one too, what it holds left to it.
 fn main() -> i32 {
-    let nested: List<List> = [[true]];
-    0
+    let nested: List<List> = [[true]]
+    if (nested.get(0) else return 1).len == 1 { 0 } else { 2 }
 }

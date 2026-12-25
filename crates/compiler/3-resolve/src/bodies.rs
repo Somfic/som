@@ -918,6 +918,7 @@ impl<'a> Resolver<'a> {
                 self.names.set_pattern(id, def);
                 self.bind(name, def);
             }
+            Pattern::Either(each) => each.iter().for_each(|&p| self.resolve_pattern(p)),
             // `fail NotFound { path }`: a struct's name, as nothing matched says whose it is.
             Pattern::Failed(inner) => {
                 if let Pattern::Variant { path, .. } = &self.ast.patterns[*inner]

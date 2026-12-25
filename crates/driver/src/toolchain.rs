@@ -137,6 +137,9 @@ pub struct Toolchain {
     /// `--check-proofs`: what the prover showed is checked again as the program runs, and it
     /// stops where the prover was wrong. Only lowering looks at it.
     pub check_proofs: bool,
+    /// Load each module in the program's folder, whether anything uses it or not, as `som test`
+    /// does: its tests are the program's too. Only loading the program looks at it.
+    pub every_module: bool,
 }
 
 impl Default for Toolchain {
@@ -148,6 +151,7 @@ impl Default for Toolchain {
             profiling: false,
             profile_only: None,
             check_proofs: false,
+            every_module: false,
         }
     }
 }

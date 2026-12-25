@@ -75,6 +75,20 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Label::primary(span.clone(), msg![ty.clone(), " is matched here"]),
             )
         }
+        TypeError::EitherBinds { name, span } => Diagnostic::error(msg![
+            "a pattern with ",
+            code("|"),
+            " can't name what it matches"
+        ])
+        .with_label(Label::primary(
+            span.clone(),
+            msg![code(name), " would have no value where another of them matches"],
+        ))
+        .with_hint(msg![
+            "write ",
+            code("_"),
+            " to match any value, or give each pattern an arm of its own"
+        ]),
         TypeError::PatternFieldCount {
             variant,
             expected,

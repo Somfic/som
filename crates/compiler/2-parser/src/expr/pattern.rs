@@ -122,9 +122,31 @@ impl Parser<'_> {
         self.eat_comma(TokenKind::CloseBrace) || ends_in_block || self.on_new_line()
     }
 
+    /// A pattern, or several with `|` between them, `"yes" | "y"`: what any of them matches.
+    pub(crate) fn parse_pattern(&mut self) -> Option<Id<Pattern>> {
+        let start = self.current_span();
+        let first = self.parse_one_pattern()?;
+        if !self.at(TokenKind::Pipe) {
+            return Some(first);
+        }
+        let mut each = vec![first];
+        while self.eat(TokenKind::Pipe) {
+            each.push(self.parse_one_pattern()?);
+        }
+        // `(a | b) | c` is `a | b | c`.
+        let each = (each.into_iter())
+            .flat_map(|p| match &self.ast.patterns[p] {
+                Pattern::Either(inner) => inner.clone(),
+                _ => vec![p],
+            })
+            .collect();
+        let span = self.span_from(&start);
+        Some(self.ast.patterns.alloc(Pattern::Either(each), span))
+    }
+
     /// `_`, `name`, `3`, `true`, `"yes"`, `none`, `Circle(r)`, `Rect { w, h }`,
     /// `Shape::Empty` or `fail e`.
-    pub(crate) fn parse_pattern(&mut self) -> Option<Id<Pattern>> {
+    fn parse_one_pattern(&mut self) -> Option<Id<Pattern>> {
         let start = self.current_span();
         let pattern = match self.peek() {
             TokenKind::Int | TokenKind::Minus => self.parse_int_pattern()?,
@@ -141,7 +163,7 @@ impl Parser<'_> {
             // `fail e`, `fail ParseError::Empty`: what a `T!` failed with.
             TokenKind::Fail => {
                 self.advance();
-                Pattern::Failed(self.parse_pattern()?)
+                Pattern::Failed(self.parse_one_pattern()?)
             }
             TokenKind::Mut => {
                 self.advance();

@@ -31,6 +31,7 @@
 mod arith;
 mod body;
 mod c_types;
+mod clock;
 mod expr;
 mod fold;
 mod hot;
@@ -82,6 +83,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     c.prelude();
     c.line(threads::runtime(mir));
     c.line(hot::runtime(mir));
+    c.line(clock::runtime(mir, profiling));
     if profiling {
         c.profile_runtime();
     }

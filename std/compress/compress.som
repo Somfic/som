@@ -115,10 +115,10 @@
 @const CODE_LENGTH_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
 /// The bytes `packed` was made from by DEFLATE.
-pub fn inflate(packed: &[u8]) -> List<u8> ! = inflate_between(packed, 0, packed.len)
+pub fn inflate(packed: &[u8]) -> List<u8>! = inflate_between(packed, 0, packed.len)
 
 /// `inflate` of the bytes of `packed` from `from` up to `to`.
-fn inflate_between(packed: &[u8], from: usize, to: usize) -> List<u8> !{
+fn inflate_between(packed: &[u8], from: usize, to: usize) -> List<u8>! {
     let mut out: List<u8> = List::empty()
     let mut bits = Bits { at: from, end: to, buffer: 0, held: 0 }
     loop {
@@ -142,7 +142,7 @@ fn inflate_between(packed: &[u8], from: usize, to: usize) -> List<u8> !{
 
 /// The bytes `packed` was made from by zlib: its two header bytes (the method, which has to be DEFLATE, and a check on them) and, at the end, the Adler-32 of what came out,
 /// which has to be right.
-pub fn unzlib(packed: &[u8]) -> List<u8> !{
+pub fn unzlib(packed: &[u8]) -> List<u8>! {
     if packed.len < 6 { fail "{packed.len} bytes are too few for zlib data" }
     let method = packed[0] as u32
     let flags = packed[1] as u32
@@ -180,7 +180,7 @@ struct Bits {
 
 impl Bits {
     /// The next `need` bits, up to 16, as a number with the first of them lowest.
-    fn take(&mut self, bytes: &[u8], need: u32) -> u32!{
+    fn take(&mut self, bytes: &[u8], need: u32) -> u32! {
         let mut value = .buffer
         while .held < need {
             if .at >= .end { fail "the data is cut short at byte {.at}" }
@@ -195,7 +195,7 @@ impl Bits {
     }
 
     /// The next symbol of `code`, read a bit at a time.
-    fn symbol(&mut self, bytes: &[u8], code: &Huffman) -> u32!{
+    fn symbol(&mut self, bytes: &[u8], code: &Huffman) -> u32! {
         let mut so_far: i32 = 0
         let mut first: i32 = 0
         let mut index: i32 = 0
@@ -226,7 +226,7 @@ struct Huffman {
 
 impl Huffman {
     /// The code in which symbol `i` has `lengths[i]` bits, or none if that's 0. More codes of a length than there are of that length fails.
-    fn new(lengths: &[u32], from: usize, n: usize) -> Huffman!{
+    fn new(lengths: &[u32], from: usize, n: usize) -> Huffman! {
         let mut count = [0 as u32; 16]
         for i in 0..n {
             let length = lengths.get(from + i) else fail "a code is given fewer lengths than it has symbols"
@@ -262,7 +262,7 @@ impl Huffman {
 
 /// The codes a block of type 1 has, which are always the same: for the literals and lengths, 8 bits for symbols 0 to 143, 9 for up to 255, 7 for up to 279 and 8 to 287; for the
 /// distances, 5 bits for each of 30.
-fn fixed_codes() -> (Huffman, Huffman)!{
+fn fixed_codes() -> (Huffman, Huffman)! {
     let mut lengths: List<u32> = List::with_capacity(288)
     for i in 0..288 {
         lengths.push(if i < 144 { 8 } else if i < 256 { 9 } else if i < 280 { 7 } else { 8 })
@@ -273,7 +273,7 @@ fn fixed_codes() -> (Huffman, Huffman)!{
 }
 
 /// The codes a block of type 2 starts with: first the lengths of the codes of what the lengths are, then those, for the literals and lengths and for the distances.
-fn dynamic_codes(bytes: &[u8], bits: &mut Bits) -> (Huffman, Huffman)!{
+fn dynamic_codes(bytes: &[u8], bits: &mut Bits) -> (Huffman, Huffman)! {
     let literal_count = bits.take(bytes, 5)? as usize + 257
     let distance_count = bits.take(bytes, 5)? as usize + 1
     let length_count = bits.take(bytes, 4)? as usize + 4
@@ -321,13 +321,13 @@ fn dynamic_codes(bytes: &[u8], bits: &mut Bits) -> (Huffman, Huffman)!{
 }
 
 /// The byte at `at`, if the data has one there.
-fn byte_at(bytes: &[u8], at: usize) -> u8!{
+fn byte_at(bytes: &[u8], at: usize) -> u8! {
     let b = bytes.get(at) else fail "the data is cut short at byte {at}"
     b
 }
 
 /// A block of type 0: its bytes as they are, after the length and its complement, on a byte of their own.
-fn stored(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>) -> !{
+fn stored(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>) -> ! {
     bits.buffer = 0
     bits.held = 0
     let at = bits.at
@@ -343,7 +343,7 @@ fn stored(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>) -> !{
 }
 
 /// The symbols of a block: a literal is a byte, a length and its distance are that many bytes from that far back, until the end symbol.
-fn codes(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>, literals: &Huffman, distances: &Huffman) -> !{
+fn codes(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>, literals: &Huffman, distances: &Huffman) -> ! {
     loop {
         let symbol = bits.symbol(bytes, literals)?
         if symbol < 256 {

@@ -4,7 +4,7 @@
 //! of its fields, so each has to be visible, as in Rust. A trait's methods, and those of its implementations, are
 //! as visible as the trait. What isn't an item (a variable, a type parameter) is always seen.
 
-use som_ast::{Ast, Id, Item, ModuleId, Struct, Visibility};
+use som_ast::{Ast, Func, Id, Item, ModuleId, Struct, Visibility};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 
@@ -25,6 +25,28 @@ pub struct Access {
     pub visibility: Visibility,
     /// The type it's a method or property of.
     pub owner: Option<DefId>,
+}
+
+/// The functions named as function `def` is in its module that `viewer` can see, `def` first if it's
+/// one: a file's own `helper` isn't another file's. All of them if it can see none, for saying so.
+pub fn seen_overloads(ast: &Ast, names: &Names, def: DefId, viewer: Viewer) -> Vec<DefId> {
+    let all = names.overloads(def);
+    if all.len() < 2 {
+        return all;
+    }
+    let seen: Vec<DefId> = (all.iter().copied())
+        .filter(|&d| hidden(ast, names, d, viewer).is_none())
+        .collect();
+    if seen.is_empty() { all } else { seen }
+}
+
+/// Whether no code sees both functions `f` and `g` of one module: each private to a file of its own.
+pub fn never_seen_together(ast: &Ast, names: &Names, f: Id<Func>, g: Id<Func>) -> bool {
+    let private = |f: Id<Func>| {
+        ast.funcs[f].visibility == Visibility::Private && names.impl_of(f).is_none() && !ast.funcs[f].in_trait
+    };
+    let file = |f: Id<Func>| ast.funcs[f].name.span.source.identifier();
+    private(f) && private(g) && file(f) != file(g)
 }
 
 /// What limits who sees `def`; `None` if anyone can.

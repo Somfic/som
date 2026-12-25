@@ -1,7 +1,9 @@
 // expect: error
 
+struct Item { n: i32 }
+
 struct Holder {
-    items: List<i32>,
+    items: List<Item>,
 }
 
 fn fields_eq<T>(a: &T, b: &T) -> bool {
@@ -9,7 +11,7 @@ fn fields_eq<T>(a: &T, b: &T) -> bool {
     true
 }
 
-/// A `List` can't be compared with `!=`: said as `fields_eq<Holder>`'s error, where it's used.
+/// A `List` of what can't be compared can't be either: said as `fields_eq<Holder>`'s error, where it's used.
 fn main() -> i32 {
     let a = Holder { items: List::empty() };
     let b = Holder { items: List::empty() };

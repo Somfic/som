@@ -169,6 +169,8 @@ pub enum Pattern {
     /// name takes the `Error`; anything else matches the value of its type `fail` was given.
     /// Any other pattern matched against a `T!` matches the `T` it holds.
     Failed(Id<Pattern>),
+    /// `"a" | "b"`: whatever any of them matches, two at least. None of them binds a name.
+    Either(Vec<Id<Pattern>>),
     Variant {
         path: Path,
         fields: PatternFields,

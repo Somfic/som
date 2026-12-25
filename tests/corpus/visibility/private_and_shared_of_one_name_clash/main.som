@@ -1,0 +1,4 @@
+// expect: error DuplicateOverload
+fn helper(n: i32) -> i32 = n + 1
+
+fn main() -> i32 = helper(1)

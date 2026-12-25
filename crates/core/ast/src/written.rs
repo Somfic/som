@@ -153,7 +153,14 @@ impl Ast {
             Pattern::Bool(b) => b.to_string(),
             Pattern::Str(s) => format!("{s:?}"),
             Pattern::None => "none".into(),
-            Pattern::Failed(inner) => format!("fail {}", self.pattern_text(*inner)),
+            Pattern::Failed(inner) => match self.patterns[*inner] {
+                Pattern::Either(_) => format!("fail ({})", self.pattern_text(*inner)),
+                _ => format!("fail {}", self.pattern_text(*inner)),
+            },
+            Pattern::Either(each) => {
+                let each: Vec<String> = each.iter().map(|&p| self.pattern_text(p)).collect();
+                each.join(" | ")
+            }
             Pattern::Variant { path, fields } => match fields {
                 PatternFields::Unit => path.to_string(),
                 PatternFields::Tuple(fields) => {

@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// A closure that captures a function, inside one that captures a number too: the inner one holds nothing,
+/// so it's no uniform, and lending it to what the shader calls lends nothing.
+use som::gpu
+
+fn lit(x: f32) -> f32 = x * 2.0
+
+fn drawn<L: fn(f32) -> f32>(light: L, gain: f32) -> i32 {
+    let inner = (x: f32) => light(x) + 1.0
+    let draw = (frag: gpu::Fragment) => rgba(inner(frag.uv.x) * gain, 0.0, 0.0, 1.0)
+    let shader = gpu::fragment(&draw)
+    gpu::each_uniform(&draw, (i, name, value) => {
+        assert(i == 0)
+        assert(string::from_c(name) == "gain")
+    })
+    shader.len as i32
+}
+
+fn main() -> i32 = if drawn(lit, 0.5) > 0 { 0 } else { 1 }

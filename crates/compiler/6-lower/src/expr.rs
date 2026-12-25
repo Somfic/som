@@ -74,19 +74,30 @@ impl FnBuilder<'_, '_> {
 
     /// `expr` passed to `From::from`, `method`.
     fn convert(&mut self, expr: Id<Expr>, method: DefId, type_args: Vec<TypeId>) -> Operand {
-        let DefKind::Func(func) = self.l.names.def(method).kind else {
-            unreachable!("methods are functions")
-        };
         let span = self.span(expr);
         let array = self.operand_unwrapped(expr);
-        let type_args = type_args.into_iter().map(|t| self.ty(t)).collect();
-        let id = self.l.instance(func, type_args);
+        let id = self.converting(method, type_args);
         let ty = self.l.mir.funcs[id].ret;
         let call = Rvalue::Call {
             func: id,
             args: vec![array],
         };
-        self.temp_read(ty, call, span)
+        let converted = self.temp_read(ty, call, span.clone());
+        if !self.typed.is_wrapped(expr) {
+            return converted;
+        }
+        // Where a `List<i32>?` is expected: the list, then the optional holding it.
+        let optional = self.l.mir.types.intern(Ty::Optional(ty));
+        self.temp_read(optional, Rvalue::Some(converted), span)
+    }
+
+    /// The function `method` of these type arguments, which converts a value.
+    fn converting(&mut self, method: DefId, type_args: Vec<TypeId>) -> FuncId {
+        let DefKind::Func(func) = self.l.names.def(method).kind else {
+            unreachable!("methods are functions")
+        };
+        let type_args = type_args.into_iter().map(|t| self.ty(t)).collect();
+        self.l.instance(func, type_args)
     }
 
     /// Like `operand`, but an enum whose variants hold nothing is the number its tag is:
@@ -266,9 +277,14 @@ impl FnBuilder<'_, '_> {
         if let Some(int) = self.typed.int_conversion(expr) {
             return self.ty(int);
         }
-        let ty = match self.typed.sliced_to(expr) {
-            Some(slice) => self.ty(slice),
-            None => self.expr_ty(expr),
+        let typed = self.typed.clone();
+        let ty = match (typed.sliced_to(expr), typed.conversion(expr)) {
+            (Some(slice), _) => self.ty(slice),
+            (None, Some((method, type_args))) => {
+                let id = self.converting(method, type_args.to_vec());
+                self.l.mir.funcs[id].ret
+            }
+            (None, None) => self.expr_ty(expr),
         };
         // `&mut T` used as a `&T`.
         let ty = match *self.l.mir.types.get(ty) {

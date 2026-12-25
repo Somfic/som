@@ -583,6 +583,8 @@ impl Checker<'_> {
             (false, true) => return then_ty,
             (false, false) => {}
         }
+        let then_ty = self.one_way(then, wanted, then_ty);
+        let otherwise_ty = self.one_way(otherwise, wanted, otherwise_ty);
         // `x if c else none`: either branch can be the optional the other is wrapped in.
         if self.coerce(otherwise, then_ty, otherwise_ty) {
             then_ty

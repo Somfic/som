@@ -36,6 +36,15 @@ impl Checker<'_> {
         {
             let _ = self.u.unify(element, optional);
         }
+        // `[[1, 2, 3], [4]]` where a `List<List<i32>>` is expected: each is made a list, however many
+        // it has.
+        if let Some(wanted) = expected
+            && matches!(self.u.shallow_ty(wanted), Ty::Struct(..))
+            && (found.iter())
+                .any(|&ty| matches!(self.u.var_kind(ty), Some(VarKind::Collection { .. })))
+        {
+            let _ = self.u.unify(element, wanted);
+        }
         // `[double, negate]`: different functions, so all are their addresses, of the type
         // they share.
         let items_of = |c: &Self, ty: TypeId| match c.u.shallow_ty(ty) {
@@ -62,6 +71,29 @@ impl Checker<'_> {
         }
         let len = self.u.intern(Ty::Value(Value::Int(items.len() as u128)));
         self.u.fresh(VarKind::Collection { element, len })
+    }
+
+    /// The type of `expr`, inferred as `ty`, one of the ways through an `if` or a `match` that's to
+    /// give a `wanted`: `[1, 2]` is made the `List` wanted there, as another way may give one that's
+    /// longer. Anything else is as it was inferred.
+    pub(super) fn one_way(&mut self, expr: Id<Expr>, wanted: Option<TypeId>, ty: TypeId) -> TypeId {
+        if !matches!(self.u.var_kind(ty), Some(VarKind::Collection { .. })) {
+            return ty;
+        }
+        let Some(mut wanted) = wanted else {
+            return ty;
+        };
+        // Of a `List<i32>!` or a `List<i32>?`, the list.
+        if let Some(ok) = self.outcome_inner(wanted) {
+            wanted = ok;
+        }
+        if let Ty::Optional(inner) = *self.u.shallow_ty(wanted) {
+            wanted = inner;
+        }
+        match matches!(self.u.shallow_ty(wanted), Ty::Struct(..)) && self.coerce(expr, wanted, ty) {
+            true => wanted,
+            false => ty,
+        }
     }
 
     /// What `expected`, a `List`, array or slice (or a reference to one), holds.

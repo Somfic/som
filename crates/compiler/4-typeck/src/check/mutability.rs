@@ -49,6 +49,12 @@ impl Checker<'_> {
             }
         }
         let error = match self.immutable(expr) {
+            // What a call gives, held by the parser for a `+=`: a value of its own, in no place.
+            Some(Immutable::Variable(def)) if self.names.def(def).name.starts_with(' ') => {
+                TypeError::InvalidAssignTarget {
+                    span: self.span(expr),
+                }
+            }
             Some(Immutable::Variable(def)) => {
                 let def = self.names.def(def);
                 TypeError::NotMutable {

@@ -349,7 +349,7 @@ struct CheckArgs {
     /// `--profile=<pattern>` times only the functions whose name holds it, whatever its case
     /// (`occlusion`, `Gpu::fill`), and only the shaders written in those count their loops, which
     /// is far faster to run: the frames and every GPU pass are timed either way
-    #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "PATTERN")]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "PATTERN")]
     profile: Option<String>,
 
     /// Check what the prover relied on as the program runs: each index it showed is inside, each
@@ -1266,6 +1266,7 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         profiling: args.profile.is_some(),
         profile_only: args.profile.clone().filter(|p| !p.is_empty()),
         check_proofs: args.check_proofs,
+        every_module: test,
     };
     Options {
         toolchain,
@@ -2073,6 +2074,7 @@ fn generate_libc(cc: String) -> ExitCode {
             profiling: false,
             profile_only: None,
             check_proofs: false,
+            every_module: false,
         };
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
         let written = som_driver::libc_bindings(&scratch, &toolchain)

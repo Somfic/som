@@ -29,36 +29,8 @@ extern int som_profile_fclose(void*) __asm__(SOM_PROFILE_SYMBOL("fclose"));
 extern int som_profile_fflush(void*) __asm__(SOM_PROFILE_SYMBOL("fflush"));
 #ifdef _WIN32
 extern int som_profile_write(int, const void*, unsigned int) __asm__(SOM_PROFILE_SYMBOL("_write"));
-extern int som_profile_qpc(long long*) __asm__(SOM_PROFILE_SYMBOL("QueryPerformanceCounter"));
-extern int som_profile_qpf(long long*) __asm__(SOM_PROFILE_SYMBOL("QueryPerformanceFrequency"));
-uint64_t som_profile_now(void) {
-    static long long frequency;
-    long long count;
-    if (!frequency) som_profile_qpf(&frequency);
-    som_profile_qpc(&count);
-    return (uint64_t)((__int128)count * 1000000000 / frequency);
-}
 #else
 extern long som_profile_write(int, const void*, unsigned long) __asm__(SOM_PROFILE_SYMBOL("write"));
-struct som_profile_timespec { long long seconds; long nanoseconds; };
-#ifdef __wasi__
-extern const char som_profile_monotonic __asm__("_CLOCK_MONOTONIC");
-extern int som_profile_clock_gettime(const void*, struct som_profile_timespec*) __asm__("clock_gettime");
-#define SOM_PROFILE_MONOTONIC ((const void*)&som_profile_monotonic)
-#else
-extern int som_profile_clock_gettime(long, struct som_profile_timespec*) __asm__(SOM_PROFILE_SYMBOL("clock_gettime"));
-#ifdef __APPLE__
-// `CLOCK_UPTIME_RAW`: to the nanosecond, where `CLOCK_MONOTONIC` is to the microsecond.
-#define SOM_PROFILE_MONOTONIC 8
-#else
-#define SOM_PROFILE_MONOTONIC 1
-#endif
-#endif
-uint64_t som_profile_now(void) {
-    struct som_profile_timespec t;
-    som_profile_clock_gettime(SOM_PROFILE_MONOTONIC, &t);
-    return (uint64_t)t.seconds * 1000000000u + (uint64_t)t.nanoseconds;
-}
 #endif
 
 typedef struct { uint64_t calls, self, total; uint32_t active; } som_profile_site;
@@ -166,11 +138,11 @@ static void som_profile_enter(uint32_t site) {
     t->sites[site].active++;
     uint32_t node = som_profile_child(t, depth > 0 ? t->stack[depth - 1].node : 0, site);
     t->nodes[node].active++;
-    t->stack[depth] = (som_profile_frame){ site, node, som_profile_now(), 0, 0 };
+    t->stack[depth] = (som_profile_frame){ site, node, som_clock_now(), 0, 0 };
 }
 
 static void som_profile_leave(uint32_t site) {
-    uint64_t now = som_profile_now();
+    uint64_t now = som_clock_now();
     som_profile_thread* t = som_profile_here;
     uint32_t depth = --t->depth;
     if (depth >= SOM_PROFILE_MAX_DEPTH) return;
@@ -227,7 +199,7 @@ static uint64_t som_profile_add_up(void) {
 
 /// A frame of the program's shown: its passes on the GPU are told per frame too.
 void som_profile_frame_shown(void) {
-    uint64_t now = som_profile_now();
+    uint64_t now = som_clock_now();
     if (som_profile_frames++ == 0) som_profile_first_frame = now;
     som_profile_last_frame = now;
 }
@@ -506,7 +478,7 @@ static int som_profile_write_report(const char* path, uint64_t whole, uint64_t t
 /// The trace, and what was measured for `som run`, or the functions that took longest, by
 /// their own time.
 static void som_profile_report(void) {
-    uint64_t whole = som_profile_now() - som_profile_began;
+    uint64_t whole = som_clock_now() - som_profile_began;
     // What the program printed first, then this.
     som_profile_fflush(0);
     // With other threads, all the time each was at it.
@@ -608,7 +580,7 @@ static void som_profile_start(uint32_t count, const char* const* names, const ch
     som_profile_stack[0].children = 0;
     som_profile_stack[0].below = 0;
     uint64_t before = som_profile_stack[0].start;
-    uint64_t after = som_profile_now();
+    uint64_t after = som_clock_now();
     som_profile_depth = 0;
     som_profile_sites[count] = (som_profile_site){ 0 };
     som_profile_event_count = 0;
@@ -617,7 +589,7 @@ static void som_profile_start(uint32_t count, const char* const* names, const ch
     som_profile_node_count = 1;
     som_profile_cost_inside = inside / TIMES;
     som_profile_cost_outside = (after - before) / TIMES;
-    som_profile_began = som_profile_now();
+    som_profile_began = som_clock_now();
     som_profile_atexit(som_profile_report);
 }
 "#;

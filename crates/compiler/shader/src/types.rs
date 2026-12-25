@@ -36,8 +36,20 @@ impl Scalar {
 }
 
 impl Translator<'_> {
+    /// Whether `ty` holds nothing, so it isn't there on the GPU: `()`, a function by its name, and what a closure that captures only
+    /// functions (or closures that capture nothing) has captured, or a `&` to that.
     pub(crate) fn is_unit(&self, ty: TypeId) -> bool {
-        matches!(self.mir.types.get(ty), Ty::Unit)
+        match self.mir.types.get(ty) {
+            Ty::Unit | Ty::FnItem(..) => true,
+            Ty::Ref { mutable: false, to } => {
+                !matches!(self.mir.types.get(*to), Ty::Unit) && self.is_unit(*to)
+            }
+            Ty::Struct(def, args) => {
+                let s = self.mir.struct_def(*def, args);
+                s.name == "closure" && s.fields.iter().all(|&(_, field)| self.is_unit(field))
+            }
+            _ => false,
+        }
     }
 
     /// `ty` as messages name it: without the modules, `Vector<4, f32>`.

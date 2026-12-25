@@ -23,36 +23,36 @@ impl Reader {
     pub prop left: usize = .bytes.len - .at
 
     /// Moves to byte `at`. Past the end fails; the end itself is a place, with nothing to read.
-    pub fn seek(&mut self, at: usize) -> !{
+    pub fn seek(&mut self, at: usize) -> ! {
         if at > .bytes.len { fail "byte {at} is past the end of the {.bytes.len} bytes" }
         .at = at
     }
 
     /// Moves past `n` bytes.
-    pub fn skip(&mut self, n: usize) -> !{
+    pub fn skip(&mut self, n: usize) -> ! {
         if n > .bytes.len - .at { fail "{n} bytes can't be passed at byte {.at}: {.bytes.len - .at} are left" }
         .at += n
     }
 
-    pub fn read_u8(&mut self) -> u8!{
+    pub fn read_u8(&mut self) -> u8! {
         let b = .bytes.get(.at) else fail "the bytes are cut short at byte {.at}"
         .at += 1
         b
     }
 
-    pub fn read_u16(&mut self) -> u16!{
+    pub fn read_u16(&mut self) -> u16! {
         let a = .read_u8()? as u16
         let b = .read_u8()? as u16
         a | b << 8
     }
 
-    pub fn read_u32(&mut self) -> u32!{
+    pub fn read_u32(&mut self) -> u32! {
         let a = .read_u16()? as u32
         let b = .read_u16()? as u32
         a | b << 16
     }
 
-    pub fn read_u64(&mut self) -> u64!{
+    pub fn read_u64(&mut self) -> u64! {
         let a = .read_u32()? as u64
         let b = .read_u32()? as u64
         a | b << 32
@@ -62,14 +62,14 @@ impl Reader {
 
     pub fn read_i32(&mut self) -> i32! = .read_u32()? as i32
 
-    pub fn read_f32(&mut self) -> f32!{
+    pub fn read_f32(&mut self) -> f32! {
         let mut bits = .read_u32()?
         (&mut bits as *f32).take(0)
     }
 
     /// A count of things each at least `least` bytes long, which the bytes after it must be able to hold: one that couldn't be fails, naming `what`, so a count that is wrong can't
     /// ask for more memory than the file is long.
-    pub fn count(&mut self, least: usize, what: string) -> usize!{
+    pub fn count(&mut self, least: usize, what: string) -> usize! {
         let count = .read_u32()? as usize
         if least > 0 && count > .left / least {
             fail "the bytes say they have {count} {what}, at byte {.at - 4}, more than the {.left} bytes left can hold"
@@ -78,7 +78,7 @@ impl Reader {
     }
 
     /// The next `n` bytes.
-    pub fn take(&mut self, n: usize) -> List<u8> !{
+    pub fn take(&mut self, n: usize) -> List<u8>! {
         if n > .left { fail "{n} bytes can't be read at byte {.at}: {.left} are left" }
         let mut out: List<u8> = List::with_capacity(n)
         for _ in 0..n { out.push(.read_u8()?) }
@@ -86,7 +86,7 @@ impl Reader {
     }
 
     /// The next `n` bytes as text.
-    pub fn text(&mut self, n: usize) -> string!{
+    pub fn text(&mut self, n: usize) -> string! {
         let bytes = .take(n)?
         string::from_bytes(bytes.as_slice())
     }

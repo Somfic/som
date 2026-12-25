@@ -1,0 +1,22 @@
+// expect: exit 42
+struct P { x: i32, all: [i32; 2] }
+
+fn at(list: &mut List<P>, calls: &mut i32) -> &mut P {
+    *calls += 1
+    list.get_mut(0) else @fail "it has one"
+}
+
+fn main() -> i32 {
+    let mut numbers: List<i32> = [1, 2, 3]
+    *(numbers.get_mut(1) else return 1) += 10
+    *(numbers.get_mut(2) else return 1) *= 5
+    let mut list: List<P> = [P { x: 1, all: [2, 3] }]
+    let mut calls = 0
+    at(&mut list, &mut calls).x += 4
+    at(&mut list, &mut calls).all[1] -= 1
+    let p = list.get(0) else return 2
+    let twelve = *(numbers.get(1) else return 3)
+    let fifteen = *(numbers.get(2) else return 3)
+    if calls != 2 || p.x != 5 || p.all[1] != 2 { return 4 }
+    twelve + fifteen + p.x * 3
+}

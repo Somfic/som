@@ -1,0 +1,12 @@
+// expect: exit 42
+fn main() -> i32 {
+    let pairs: List<(i32, i32)> = [(1, 2), (3, 4), (5, 0)]
+    let mut sum = 0
+    for (a, b), i in &pairs if a != 5 { sum += a * b + i as i32 }
+    for (a, _), i in [(9, true), (8, false)] {
+        if a == 9 { continue }
+        sum += a * i as i32
+    }
+    for [x, y], i in [[1, 2], [3, 4]] { sum += (x + y) * i as i32 }
+    sum + 12
+}

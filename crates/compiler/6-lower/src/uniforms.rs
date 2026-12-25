@@ -294,6 +294,10 @@ impl Lowerer<'_> {
         let into = into
             || (in_array
                 && matches!(self.mir.types.get(ty), Ty::Struct(def, _) if matches!(self.names.def(*def).kind, DefKind::Struct(_)) && !self.mir.lang_structs.contains_key(def)));
+        // A function a closure captures holds nothing to give.
+        if !into && matches!(self.mir.types.get(ty), Ty::FnItem(..)) {
+            return;
+        }
         if !into {
             out.push(Leaf {
                 name: prefix.trim_end_matches('.').to_string(),

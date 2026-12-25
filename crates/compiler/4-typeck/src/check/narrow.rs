@@ -77,6 +77,7 @@ impl Checker<'_> {
     fn condition_narrowing(&mut self, condition: Id<Expr>) -> Option<(Narrowing, bool)> {
         let bool = self.u.table.bool;
         let ty = self.infer_optional(condition);
+        self.reject_undecided(condition, ty);
         let shallow = self.u.shallow(ty);
         if let Ty::Optional(inner) = *self.u.get(shallow) {
             if matches!(self.u.shallow_ty(inner), Ty::Bool) {

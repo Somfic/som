@@ -66,7 +66,7 @@ fn close_dir(dir: *) {
 ///     if name.ends_with(&".package") { println(name) }
 /// }
 /// ```
-pub fn read_dir(path: string) -> List<string> !{
+pub fn read_dir(path: string) -> List<string>! {
     let dir = open_dir(&path)
     if dir == som::mem::null() {
         fail IoError::last(path)

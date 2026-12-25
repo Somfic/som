@@ -1,0 +1,8 @@
+fn helper(n: i32) -> i32 = n * 2
+
+mod fn half(x: f64) -> i32 = x as i32 / 2
+
+mod fn other() -> i32 {
+    let f: fn(i32) -> i32 = helper
+    f(2) + helper(4) + half(4.0)
+}

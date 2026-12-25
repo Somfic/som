@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use som_ast::{Expr, Func, Id, Span, TypeExpr, VariantKind};
 use som_base::{Fix, message, msg};
+use som_resolve::visibility::never_seen_together;
 use som_resolve::{DefId, DefKind};
 
 use super::Checker;
@@ -66,7 +67,7 @@ impl Checker<'_> {
         let expected = self.hints.expected_here.take();
         let resolved = (self.names.expr(id)).or_else(|| self.pick_variant(id, expected));
         if let Some(def) = resolved
-            && self.names.overloads(def).len() > 1
+            && self.seen_overloads(def, &self.span(id)).len() > 1
         {
             let ty = self.overloaded_call(id, callee, def, owner_args, written, args, expected);
             self.casts_choose(args);
@@ -276,8 +277,9 @@ impl Checker<'_> {
         let aliased = aliased.or(owner_written);
         // Ones taking as many type arguments as are written are chosen among first: only if
         // there are none, ones taking more, the rest worked out.
+        let named = self.seen_overloads(first, &self.span(call));
         let exactly =
-            (self.names.overloads(first).into_iter()).any(|def| match self.names.def(def).kind {
+            (named.iter()).any(|&def| match self.names.def(def).kind {
                 DefKind::Func(func) => self.own_type_params(func).len() == written.len(),
                 _ => false,
             });
@@ -286,7 +288,7 @@ impl Checker<'_> {
         // else fits, so what's wrong is said of the result, not the arguments.
         let mut fit_args = Vec::new();
         for attempt in ATTEMPTS {
-            for def in self.names.overloads(first) {
+            for &def in &named {
                 let DefKind::Func(func) = self.names.def(def).kind else {
                     continue;
                 };
@@ -390,7 +392,7 @@ impl Checker<'_> {
             self.errors.push(TypeError::NoMatchingOverload {
                 name: callee.to_string(),
                 args: found.iter().map(|&t| self.describe(t)).collect(),
-                candidates: candidates(self, self.names.overloads(first)),
+                candidates: candidates(self, named),
                 span: self.span(call),
             });
             return self.u.table.error;
@@ -492,6 +494,35 @@ impl Checker<'_> {
         p.fitting.clear();
         let _ = self.u.unify(p.result, sig.ret);
         self.finish_call(p.call, def, func, &sig, type_args, &p.args, &p.found);
+    }
+
+    /// Reports `if which`, `which` a variable holding what one of several functions gives: a `bool`, or
+    /// an optional. Either is a condition, and which it is changes what `which` is after it.
+    pub(super) fn reject_undecided(&mut self, condition: Id<Expr>, ty: TypeId) {
+        let ty = self.u.shallow(ty);
+        if !matches!(self.ast.exprs[condition], Expr::Var(_)) || self.u.var_kind(ty).is_none() {
+            return;
+        }
+        let Some(p) = (self.deferred.calls.iter()).find(|p| self.u.shallow(p.result) == ty) else {
+            return;
+        };
+        let gives = |is: fn(&Ty) -> bool| {
+            (p.fitting.iter()).any(|(.., sig, _)| is(self.u.shallow_ty(sig.ret)))
+        };
+        if !gives(|ty| matches!(ty, Ty::Bool)) || !gives(|ty| matches!(ty, Ty::Optional(_))) {
+            return;
+        }
+        let candidates = (p.fitting.iter())
+            .map(|&(def, func, ..)| (self.signature_text(func), self.names.def(def).span.clone()))
+            .collect();
+        self.errors.push(TypeError::AmbiguousCall {
+            name: p.name.clone(),
+            candidates,
+            traits: Vec::new(),
+            span: self.span(p.call),
+        });
+        // The optional, so what the condition guards is checked as if it had been said.
+        self.decide_pending_by(ty, &|c, ret| matches!(c.u.shallow_ty(ret), Ty::Optional(_)));
     }
 
     /// `List::from([1, 2])`: a collection literal nothing else decides is an array, as it is
@@ -744,7 +775,7 @@ impl Checker<'_> {
         first: DefId,
         expected: Option<TypeId>,
     ) -> Option<Id<Func>> {
-        let all = self.names.overloads(first);
+        let all = self.seen_overloads(first, &self.span(expr));
         if all.len() < 2 {
             return None;
         }
@@ -817,6 +848,10 @@ impl Checker<'_> {
                 })
                 .collect();
             for (i, (f, span)) in funcs.iter().enumerate() {
+                let earlier: Vec<(Id<Func>, Span)> = (funcs[..i].iter())
+                    .filter(|(g, _)| !never_seen_together(self.ast, self.names, *f, *g))
+                    .cloned()
+                    .collect();
                 // The same types, as far as they're known: an integer not yet decided counts as
                 // the same as any integer.
                 let alike =
@@ -824,7 +859,7 @@ impl Checker<'_> {
                 // A trait's method, in an implementation of it, isn't another of the type's own
                 // of the same name, or another trait's: the type's own is called, and a trait's
                 // through the trait, `Show::show(&x)`.
-                let same = funcs[..i].iter().find(|(g, _)| {
+                let same = earlier.iter().find(|(g, _)| {
                     let (fs, gs) = (&self.sigs[*f], &self.sigs[*g]);
                     !self.implements_trait(*f)
                         && !self.implements_trait(*g)
@@ -842,7 +877,7 @@ impl Checker<'_> {
                     });
                     continue;
                 }
-                let clash = funcs[..i].iter().find_map(|&(g, _)| {
+                let clash = earlier.iter().find_map(|&(g, _)| {
                     let (fs, gs) = (&self.sigs[*f], &self.sigs[g]);
                     let comparable = !self.implements_trait(*f)
                         && !self.implements_trait(g)
@@ -860,7 +895,7 @@ impl Checker<'_> {
                 }
                 // `view(&self)` and `view(&mut self)`: which is called would depend on whether
                 // the caller has a `&mut`, so the one that changes is named apart.
-                let only_mut_differs = funcs[..i].iter().find_map(|&(g, ref previous)| {
+                let only_mut_differs = earlier.iter().find_map(|&(g, ref previous)| {
                     let (fs, gs) = (&self.sigs[*f], &self.sigs[g]);
                     let comparable = self.names.type_params(*f).is_empty()
                         && self.names.type_params(g).is_empty()

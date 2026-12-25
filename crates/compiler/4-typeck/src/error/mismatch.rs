@@ -531,12 +531,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     msg![code("get_ref"), " borrows the element instead"],
                 )
             };
-            Diagnostic::error(message)
+            let d = Diagnostic::error(message)
                 .with_label(Label::primary(
                     span.clone(),
                     "its values move rather than copy",
                 ))
-                .with_hint(hint)
+                .with_hint(hint);
+            match &*span.get_text() == "get" {
+                true => d.with_fix(Fix::change_to(span.clone(), "get_ref")),
+                false => d,
+            }
         }
         TypeError::OptionalBoolCondition { span } => {
             Diagnostic::error(msg!["cannot use a ", code("bool?"), " as a condition"])

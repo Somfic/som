@@ -32,6 +32,14 @@ fn generics_prefixes_and_ranges_are_tight() {
 }
 
 #[test]
+fn a_types_bang_is_beside_it_and_a_nots_beside_its_value() {
+    check(
+        "fn f(a: bool)->List<i32> !{ if a && ! a { fail \"no\" } [] }\nfn g()->!{ }\nfn h(x: i32 !) -> i32 ! = x\n",
+        "fn f(a: bool) -> List<i32>! { if a && !a { fail \"no\" } [] }\nfn g() -> ! {}\nfn h(x: i32!) -> i32! = x\n",
+    );
+}
+
+#[test]
 fn joins_a_list_that_fits_and_puts_its_commas_back() {
     // `-b` on a line of its own is the next argument; `- b` goes on with the one before.
     check(

@@ -101,6 +101,13 @@ impl Checker<'_> {
                 self.records.wrapped.insert(expr);
                 return true;
             }
+            // `[1, 2]` where a `List<i32>?` is expected: the list, in the optional.
+            if matches!(self.u.var_kind(found), Some(VarKind::Collection { .. }))
+                && self.from_conversion(expr, inner, found)
+            {
+                self.records.wrapped.insert(expr);
+                return true;
+            }
         }
         // A value where an `any Trait` is expected, of a type implementing it: put on the heap
         // with its type's methods.

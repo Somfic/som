@@ -176,7 +176,7 @@ impl Checker<'_> {
         // match. `"yes"` matches text or an optional's text; `none` only an optional.
         if self.u.var_kind(matched) == Some(VarKind::Any) {
             let has = |f: fn(&Pattern) -> bool| {
-                (arms.iter()).any(|arm| f(&self.ast.patterns[arm.pattern]))
+                (arms.iter()).any(|arm| self.any_pattern(arm.pattern, f))
             };
             let none = has(|p| matches!(p, Pattern::None));
             let text = has(|p| matches!(p, Pattern::Str(_)));
@@ -197,7 +197,8 @@ impl Checker<'_> {
         // Still undecided with a `none` arm: an optional, so a `"yes"` before it matches the
         // held value rather than deciding the type is text.
         if self.u.var_kind(matched).is_some()
-            && (arms.iter()).any(|arm| matches!(self.ast.patterns[arm.pattern], Pattern::None))
+            && (arms.iter())
+                .any(|arm| self.any_pattern(arm.pattern, |p| matches!(p, Pattern::None)))
         {
             let inner = self.u.fresh(VarKind::Any);
             let optional = self.u.intern(Ty::Optional(inner));
@@ -214,7 +215,7 @@ impl Checker<'_> {
             let pat = self.check_pattern(arm.pattern, matched, by_ref, none_matched);
             let ok = self.errors.len() == errors;
             rows.push(ok.then_some(pat));
-            none_matched |= matches!(self.ast.patterns[arm.pattern], Pattern::None);
+            none_matched |= self.any_pattern(arm.pattern, |p| matches!(p, Pattern::None));
 
             self.hints.expected = wanted;
             let ty = self.infer(arm.body);
@@ -227,6 +228,7 @@ impl Checker<'_> {
             if discarded {
                 continue;
             }
+            let ty = self.one_way(arm.body, wanted, ty);
             match result {
                 None => result = Some((ty, arm.body)),
                 Some((expected, first)) => {
@@ -271,6 +273,39 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `is` holds of pattern `id`, or of one of those it has with `|` between them.
+    fn any_pattern(&self, id: Id<Pattern>, is: fn(&Pattern) -> bool) -> bool {
+        match &self.ast.patterns[id] {
+            Pattern::Either(each) => each.iter().any(|&p| self.any_pattern(p, is)),
+            pattern => is(pattern),
+        }
+    }
+
+    /// Reports the names pattern `id`, one of several with `|` between them, binds.
+    fn reject_bound(&mut self, id: Id<Pattern>) {
+        match &self.ast.patterns[id] {
+            Pattern::Binding { name, .. } => {
+                if (self.records.patterns.get(&id)).is_some_and(|info| info.variant.is_none()) {
+                    self.errors.push(TypeError::EitherBinds {
+                        name: name.name.to_string(),
+                        span: name.span.clone(),
+                    });
+                }
+            }
+            Pattern::Failed(inner) => self.reject_bound(*inner),
+            Pattern::Variant { fields, .. } => match fields {
+                PatternFields::Unit => {}
+                PatternFields::Tuple(pats) => pats.iter().for_each(|&p| self.reject_bound(p)),
+                PatternFields::Named { fields, .. } => {
+                    fields.iter().for_each(|&(_, p)| self.reject_bound(p))
+                }
+            },
+            // Reported when it was checked itself.
+            Pattern::Either(_) => {}
+            _ => {}
+        }
+    }
+
     /// `assumed`: patterns taken to match, for what's missing, though no arm has them.
     fn check_coverage(
         &mut self,
@@ -280,16 +315,32 @@ impl Checker<'_> {
         matched: TypeId,
         assumed: &[Pat],
     ) {
+        let ast = self.ast;
         let (unreachable, missing) = {
             let mut space = |ty: TypeId| self.ctors(ty);
             let mut seen: Vec<Vec<Pat>> = Vec::new();
             let mut unreachable = Vec::new();
-            for (i, pat) in pats.iter().enumerate() {
-                let row = vec![pat.clone()];
-                if useful(&seen, &row, &[matched], &mut space).is_none() {
-                    unreachable.push(i);
+            // The first pattern matching anything.
+            let mut wild = None;
+            for (pattern, pat) in arms.iter().map(|arm| arm.pattern).zip(pats) {
+                // Each of `a | b` on its own: `b` may be all an earlier arm matches.
+                let each: Vec<(Id<Pattern>, &Pat)> = match (&ast.patterns[pattern], pat) {
+                    (Pattern::Either(ids), Pat::Either(each)) => {
+                        ids.iter().copied().zip(each).collect()
+                    }
+                    _ => vec![(pattern, pat)],
+                };
+                for (id, pat) in each {
+                    let row = vec![pat.clone()];
+                    if useful(&seen, &row, &[matched], &mut space).is_none() {
+                        let earlier = wild;
+                        unreachable.push((id, earlier));
+                    }
+                    if matches!(pat, Pat::Wild) {
+                        wild = wild.or(Some(id));
+                    }
+                    seen.push(row);
                 }
-                seen.push(row);
             }
             seen.extend(assumed.iter().map(|p| vec![p.clone()]));
             let mut missing = Vec::new();
@@ -302,9 +353,9 @@ impl Checker<'_> {
             (unreachable, missing)
         };
 
-        for i in unreachable {
+        for (pattern, earlier) in unreachable {
             // Written for every type an `@for` goes through: some never reach it.
-            let span = self.ast.patterns.span(arms[i].pattern);
+            let span = self.ast.patterns.span(pattern).clone();
             if (self.ast.reflected_bodies.iter()).any(|(_, body)| {
                 body.source.identifier() == span.source.identifier()
                     && (body.start_offset..body.start_offset + body.length)
@@ -312,13 +363,8 @@ impl Checker<'_> {
             }) {
                 continue;
             }
-            let earlier = (pats[..i].iter().zip(arms))
-                .find(|(pat, _)| matches!(pat, Pat::Wild))
-                .map(|(_, arm)| self.ast.patterns.span(arm.pattern).clone());
-            self.errors.push(TypeError::UnreachableArm {
-                span: self.ast.patterns.span(arms[i].pattern).clone(),
-                earlier,
-            });
+            let earlier = earlier.map(|id: Id<Pattern>| self.ast.patterns.span(id).clone());
+            self.errors.push(TypeError::UnreachableArm { span, earlier });
         }
         if missing.is_empty() {
             return;
@@ -342,7 +388,12 @@ impl Checker<'_> {
     fn failure_arms_of(&mut self, arms: &[Arm], pats: &[Pat]) -> FailureArms {
         let mut found = FailureArms::default();
         let mut rows: Vec<(DefId, Id<Pattern>, Vec<Vec<Pat>>)> = Vec::new();
-        for (arm, pat) in arms.iter().zip(pats) {
+        // Each of `a | b` on its own.
+        let each = arms.iter().zip(pats).flat_map(|(arm, pat)| match pat {
+            Pat::Either(each) => each.iter().map(|pat| (arm, pat)).collect(),
+            _ => vec![(arm, pat)],
+        });
+        for (arm, pat) in each {
             match pat {
                 Pat::Wild => found.catch_all = true,
                 Pat::Ctor(Ctor::Variant(1), inner) => match inner.first() {
@@ -448,6 +499,10 @@ impl Checker<'_> {
     fn render(&mut self, pat: &Pat, ty: TypeId) -> String {
         match pat {
             Pat::Wild => "_".into(),
+            Pat::Either(each) => {
+                let each: Vec<String> = each.iter().map(|p| self.render(p, ty)).collect();
+                each.join(" | ")
+            }
             Pat::Ctor(Ctor::Bool(b), _) => b.to_string(),
             Pat::Ctor(Ctor::Int(n), _) => n.to_string(),
             Pat::Ctor(Ctor::Str(s), _) => format!("{s:?}"),
@@ -532,6 +587,18 @@ impl Checker<'_> {
         if *self.u.get(shallow) == Ty::Error {
             self.bind_all(id, error);
             return Pat::Wild;
+        }
+        // `a | b`: each against the same value.
+        if let Pattern::Either(each) = &ast.patterns[id] {
+            let errors = self.errors.len();
+            let pats = (each.iter())
+                .map(|&p| self.check_pattern(p, ty, by_ref, none_matched))
+                .collect();
+            if self.errors.len() == errors {
+                each.iter().for_each(|&p| self.reject_bound(p));
+            }
+            self.records.patterns.insert(id, info);
+            return Pat::Either(pats);
         }
         // Against a `T!`: `fail …`, or a pattern for the `T`.
         if let Some(ok) = self.outcome_inner(shallow)
@@ -636,6 +703,7 @@ impl Checker<'_> {
                     c.variant_pattern(id, ty, path.name(), fields, by_ref, info)
                 })
             }
+            Pattern::Either(_) => unreachable!("checked above, each on its own"),
             // Only a `T!` fails.
             Pattern::Failed(inner) => {
                 self.pattern_mismatch(id, ty);
@@ -896,6 +964,7 @@ impl Checker<'_> {
             }
             Pattern::Variant { fields, .. } => self.bind_fields(fields, ty),
             Pattern::Failed(inner) => self.bind_all(*inner, ty),
+            Pattern::Either(each) => each.iter().for_each(|&p| self.bind_all(p, ty)),
             _ => {}
         }
     }

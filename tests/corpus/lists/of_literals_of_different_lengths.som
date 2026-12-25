@@ -1,0 +1,41 @@
+// expect: exit 42
+struct Shape { faces: List<List<u32>> }
+
+fn of(name: string) -> List<i32> = match name {
+    "one" => [1],
+    "three" => { [1, 2, 3] }
+    "none" => [],
+    _ => List::empty(),
+}
+
+fn tried(n: i32) -> List<i32>! = match n {
+    0 => fail "nothing",
+    1 => [1],
+    _ => [1, 2],
+}
+
+fn either(long: bool) -> List<i32> = if long { [1, 2, 3] } else { [1] }
+
+fn always() -> List<i32>? = [1, 2, 3]
+
+fn maybe(n: i32) -> List<i32>? = match n {
+    0 => none,
+    1 => [1],
+    _ => [1, 2],
+}
+
+fn main() -> i32 {
+    let faces: List<List<u32>> = [[0, 1, 2, 3], [1, 4, 2], []]
+    let shape = Shape { faces: [[0, 1, 2], [3]] }
+    let mut corners = 0
+    for face in &faces { corners += face.len }
+    for face in &shape.faces { corners += face.len }
+    if corners != 11 { return 1 }
+    if of("one").len + of("three").len + of("none").len + of("?").len != 4 { return 2 }
+    let picked = either(true)
+    let failed = tried(0) else List::empty()
+    if picked.len != 3 || failed.len != 0 || (tried(5) else return 3).len != 2 { return 4 }
+    if maybe(0) || (always() else []).len != 3 { return 5 }
+    if (maybe(1) else return 6).len != 1 { return 7 }
+    42
+}

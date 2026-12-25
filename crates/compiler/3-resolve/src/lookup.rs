@@ -49,14 +49,17 @@ impl<'a> Resolver<'a> {
             file: span.source.identifier(),
             owner: self.cx.owner,
         };
-        if let Some(hidden) = visibility::hidden(self.ast, &self.names, def, viewer) {
+        // Of functions sharing a name, only those seen from here are meant.
+        let seen = visibility::seen_overloads(self.ast, &self.names, def, viewer);
+        if let Some(hidden) = visibility::hidden(self.ast, &self.names, seen[0], viewer) {
             self.errors.push(ResolveError::NotVisible {
                 name: path.to_string(),
                 span,
                 hidden,
             });
         }
-        Some(def)
+        // The first of the name stands for them all, where the types choose.
+        Some(if seen.len() == 1 { seen[0] } else { def })
     }
 
     /// The attribute `@name` names here, reporting an error if there's none.

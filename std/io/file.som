@@ -12,10 +12,10 @@ pub struct File<M: FileMode = Read> {
 
 impl File<Read> {
     /// `path`, to read.
-    pub fn open(path: string) -> File<Read> ! = File::opened(path, "rb")
+    pub fn open(path: string) -> File<Read>! = File::opened(path, "rb")
 
     /// Everything from here to the end.
-    pub fn read_all(&mut self) -> string!{
+    pub fn read_all(&mut self) -> string! {
         let mut bytes: List<u8> = List::empty()
         let chunk: *u8 = c::malloc(4096) as *u8
         loop {
@@ -33,7 +33,7 @@ impl File<Read> {
     }
 
     /// How many bytes the file has, wherever it is read to.
-    pub fn len(&mut self) -> usize!{
+    pub fn len(&mut self) -> usize! {
         @if WINDOWS {
             if c::_fseeki64(.ptr, 0, c::SEEK_END) != 0 { fail IoError::last(Share::share(&.path)) }
             let end = c::_ftelli64(.ptr)
@@ -48,7 +48,7 @@ impl File<Read> {
     }
 
     /// The `length` bytes that start `offset` bytes into the file, without reading the rest: for a file too big to hold. Fewer bytes than that are in the file past `offset` fails.
-    pub fn read_at(&mut self, offset: usize, length: usize) -> List<u8> !{
+    pub fn read_at(&mut self, offset: usize, length: usize) -> List<u8>! {
         @if WINDOWS {
             if c::_fseeki64(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)) }
         } else {
@@ -80,14 +80,14 @@ impl File<Read> {
 
 impl File<Write> {
     /// `path`, to write, emptied first; made if it isn't there.
-    pub fn create(path: string) -> File<Write> ! = File::opened(path, "wb")
+    pub fn create(path: string) -> File<Write>! = File::opened(path, "wb")
 
     /// `path`, to write at its end; made if it isn't there.
-    pub fn append(path: string) -> File<Write> ! = File::opened(path, "ab")
+    pub fn append(path: string) -> File<Write>! = File::opened(path, "ab")
 
     /// Writes `value`, as text. It's in the file once this returns: a failure to write it
     /// is this one's, not lost when the file is closed.
-    pub fn write<T: Display>(&mut self, value: T) -> !{
+    pub fn write<T: Display>(&mut self, value: T) -> ! {
         let text = value.to_string()
         let written = c::fwrite(text.c_str as *, 1, text.len, .ptr)
         if written < text.len || c::fflush(.ptr) != 0 {
@@ -97,7 +97,7 @@ impl File<Write> {
 }
 
 impl<M: FileMode> File<M> {
-    fn opened(path: string, mode: cstr) -> File<M> !{
+    fn opened(path: string, mode: cstr) -> File<M>! {
         let ptr = c::fopen(path.c_str, mode)
         if ptr == som::mem::null() {
             fail IoError::last(path)
@@ -109,7 +109,7 @@ impl<M: FileMode> File<M> {
     pub fn path(&self) -> &string = &.path
 
     /// Closes it, failing if the system couldn't: what dropping it does, but saying so.
-    pub fn close(self) -> !{
+    pub fn close(self) -> ! {
         let mut file = self
         let closed = c::fclose(file.ptr)
         file.ptr = som::mem::null()
@@ -130,13 +130,13 @@ impl<M: FileMode> Drop for File<M> {
 
 impl File {
     /// Everything in the file at `path`.
-    pub fn read(path: string) -> string!{
+    pub fn read(path: string) -> string! {
         let mut file = File::open(path)?
         file.read_all()
     }
 
     /// Makes the file at `path` hold `value`, as text, and only that.
-    pub fn write<T: Display>(path: string, value: T) -> !{
+    pub fn write<T: Display>(path: string, value: T) -> ! {
         let mut file = File::create(path)?
         file.write(value)
     }

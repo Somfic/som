@@ -1,0 +1,4 @@
+fn helper(n: i32) -> i32 = n
+fn helper(text: string) -> i32 = text.len as i32
+
+mod fn third() -> i32 = helper(1) + helper("sevens") - 1

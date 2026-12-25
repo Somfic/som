@@ -161,7 +161,7 @@ impl Program {
             c.main(entry);
         }
         let main = std::mem::take(&mut c.out);
-        Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir), hot: crate::hot::runtime(mir) }
+        Program { types, declared, functions, helpers: c.helpers.take(), main, threads: crate::threads::runtime(mir), hot: crate::hot::runtime(mir), clock: crate::clock::runtime(mir, false) }
     }
 }
 
@@ -211,6 +211,9 @@ struct Program {
     threads: &'static str,
     /// What a program swaps its shaders with (`som run --hot`), in the same unit.
     hot: String,
+    /// The clock `som::time` reads, if it does, in the same unit.
+    #[serde(skip)]
+    clock: &'static str,
 }
 
 /// Where each name a unit might mention is found.
@@ -321,7 +324,7 @@ impl Program {
 
     /// The unit C's `main` is in, with what there's one of in a program.
     fn main_unit(&self, base: Option<&Base>, index: &Index<&str>) -> Unit {
-        let head = format!("{ARGUMENTS}{}{}", self.threads, self.hot);
+        let head = format!("{ARGUMENTS}{}{}{}", self.threads, self.hot, self.clock);
         let layers = Layers { program: self, index, base };
         Unit { name: "main".into(), source: layers.assemble(&[self.main.as_str()], &head) }
     }

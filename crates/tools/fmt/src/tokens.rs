@@ -245,6 +245,9 @@ fn roles(toks: &mut [Tok]) {
         // `D { v } * w`: spaced as an operator between two values is, or tight on both sides.
         // `if done { … } *p = 1` isn't.
         let after_brace = before.is_some_and(|b| toks[b].kind == TokenKind::CloseBrace);
+        // `-> i32! {`, `-> ! {`: a type's `!`, that it may be a failure, not the one before a value.
+        let fails = tok.newlines == 0
+            && (value_before || before.is_some_and(|b| toks[b].kind == TokenKind::Arrow));
         let value_before = value_before
             || after_brace && (tok.spaced_after || !tok.spaced && tok.newlines == 0);
         let prefix_too = matches!(
@@ -253,6 +256,7 @@ fn roles(toks: &mut [Tok]) {
         );
         let role = match tok.kind {
             _ if tok.role != Role::Plain => tok.role,
+            TokenKind::Bang if fails => Role::Plain,
             TokenKind::Bang | TokenKind::Tilde => Role::Prefix,
             TokenKind::Else => match before.map(|b| toks[b].kind) {
                 Some(TokenKind::CloseBrace) | None => Role::Plain,
@@ -321,6 +325,9 @@ fn layout_space(prev: &Tok, next: &Tok) -> bool {
     }
     if next.role == Role::GenericClose {
         return false;
+    }
+    if n == Bang && next.role == Role::Plain {
+        return p == Arrow;
     }
     if prev.role == Role::GenericClose {
         return !matches!(n, OpenParen | OpenBracket | GreaterThan | Question | Dot | Colon);

@@ -20,6 +20,9 @@ pub trait Adapters: Iterator {
     /// Its values multiplied together: `let all: i32 = numbers.product()`.
     pub fn product<P: Product<Self::Item>>(self) -> P
 
+    /// Its values as text, with `between` between them: `["a", "b"].join(", ")` is `a, b`.
+    pub fn join<S: Joined<Self::Item>>(self, between: S) -> S
+
     /// The least of its values, `none` if it gives none: `numbers.min()`.
     pub fn min<M: Comparable<Self::Item>>(self) -> M?
 
@@ -106,6 +109,7 @@ impl<I: Iterator> Adapters for I {
         for value in self { total = Sum::plus(&total, &value) }
         total
     }
+    fn join<S: Joined<I::Item>>(self, between: S) -> S = S::joined(self, between)
     fn product<P: Product<I::Item>>(self) -> P {
         let mut total: P = Product::start()
         for value in self { total = Product::times(&total, &value) }

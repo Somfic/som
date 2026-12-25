@@ -1,0 +1,16 @@
+// expect: exit 42
+fn main() -> i32 {
+    let mut a: List<string> = ["a", "b", "c"]
+    let b: List<string> = ["a", "b", "c"]
+    if a != b { return 1 }
+    if a.join(", ") != "a, b, c" || [1, 2].join("+") != "1+2" { return 2 }
+    let nothing: List<i32> = List::empty()
+    if nothing.join(", ") != "" || (0..3).map(n => n * 2).join(" ") != "0 2 4" { return 3 }
+    a.truncate(5)
+    if a.len != 3 { return 4 }
+    a.truncate(1)
+    if a == b || a.len != 1 || a.join("-") != "a" { return 5 }
+    let nested: List<List<i32>> = [[1, 2], [3]]
+    let other: List<List<i32>> = [[1, 2], [4]]
+    if nested == other { 6 } else { 42 }
+}

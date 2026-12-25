@@ -529,6 +529,12 @@ impl Body<'_> {
                     {
                         continue;
                     }
+                    // To what holds nothing, a closure that captures only functions: it's in no place, and
+                    // nothing it's given to takes it.
+                    if t.is_unit(body.locals[local].ty) {
+                        progress |= self.aliases.insert(local, String::new()).is_none();
+                        continue;
+                    }
                     self.span = statement.span.clone();
                     let text = match rvalue {
                         Rvalue::Ref { place, .. } => {

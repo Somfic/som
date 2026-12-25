@@ -34,6 +34,10 @@ Each point has its section in `docs/tour.md`.
 - `fn open(title: string, width: i32 = 800)`: the last parameters can have defaults, which a call
   leaves out by their order; there are no named arguments. A trait's method has them in the trait.
 - Inside a method, `.field` is `self.field`.
+- `match` arms take `|`: `"yes" | "y" => …`, `North | South => …`. The patterns beside each other can't bind names,
+  and there are no guards.
+- `for x, i in xs` gives each value and its place, `for (a, b), i in pairs` each tuple taken apart too.
+- `"{x}"` shows a float with six digits; `x.exact` is the text that reads back as the same number.
 - `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
   inside the `if` is the value itself. `?` passes `none` on.
 - `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,

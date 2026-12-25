@@ -89,6 +89,9 @@ let version = 1
 let greeting = "Hello from {name} {version}, {name.len} letters long"
 println(greeting)
 
+// A number that's to be read again: as many digits as it takes. In text it has six at most.
+println("{(2.0 / 3.0).exact} {2.0 / 3.0}")   // 0.6666667 0.666667
+
 // Text joins with `+`, and compares with `==`.
 let shout = name + "!"
 if shout == "som!" { println(shout) }
@@ -209,6 +212,9 @@ let [first, _, third] = [7, 8, 9]       // a variable for each of its values; `_
 // so the loop may change the array it goes through.
 for n, i in numbers { numbers[i] = n + 1 }
 
+// Tuples, taken apart as their turn comes; with `, i` after the names, their place too.
+for (name, count), i in [("ants", 3), ("bees", 5)] { println("{i}: {count} {name}") }
+
 // An index that might not be in range is asked for: `get` gives `none` past the end.
 let past = numbers.get(9) else -1
 
@@ -219,6 +225,11 @@ let middle = numbers.slice(1..4) else []
 let mut list: List<i32> = List::empty()
 for i in 0..5 { list.push(i * i) }
 let last = list.pop() else 0
+
+// Lists of lists can be written out, however long each is; `join` makes one text of what a list holds.
+let faces: List<List<i32>> = [[0, 1, 2, 3], [1, 4, 2]]
+let first_face = faces.get(0) else @fail "there are two"
+println("{first_face.join(", ")}")
 
 // A map finds a value by its key.
 let mut ages: Map<string, i32> = Map::empty()
@@ -309,7 +320,7 @@ println("{a == b}")       // true
 
 ## 8. Enums and match
 
-An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. A variant can be named without its enum, `Empty` for `Shape::Empty`. Where several enums in scope have one of that name, it's that of the enum expected there: of a `let` or parameter with a type, a field, a returned value, or the other side of a `==`. Where nothing says which, it's an error.
+An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. An arm can have several patterns with `|` between them, `North | South => …`, taken if any of them matches; none of those can name what it matches. A variant can be named without its enum, `Empty` for `Shape::Empty`. Where several enums in scope have one of that name, it's that of the enum expected there: of a `let` or parameter with a type, a field, a returned value, or the other side of a `==`. Where nothing says which, it's an error.
 
 ```som
 use som::io
@@ -339,6 +350,12 @@ impl Direction {
     }
 }
 
+/// One arm for several.
+fn is_upright(d: &Direction) -> bool = match d {
+    North | South => true,
+    East | West => false,
+}
+
 /// A field every variant has is read without a `match`.
 enum Animal {
     Dog { name: string, good: bool },
@@ -356,7 +373,7 @@ let up = match facing {
 }
 
 let pet = Animal::Cat { name: "Tom", lives: 9 }
-println("{up} {pet.name}")
+println("{up} {is_upright(&Direction::South)} {pet.name}")
 ```
 
 ## 9. Optionals
@@ -776,7 +793,7 @@ fn double(of: area::return) -> area::return = of * 2
 
 ## 18. Modules
 
-A folder next to `main.som` is a module, and `use` loads it. Names are private to their module unless they're `pub`.
+A folder next to `main.som` is a module, and `use` loads it. Names are private to their file unless they're `mod` (their folder), `pkg` (their package) or `pub`; each file can have a function of its own by a name another has.
 
 `main.som`:
 
@@ -978,7 +995,7 @@ println(kind(&[1, 2, 3]))
 
 ## 22. Tests
 
-`som test folder` runs each `@test` and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead.
+`som test folder` runs each `@test` in it and in the modules inside it, used or not, and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead.
 
 ```som
 /// `som test` runs each `@test` function, each in a process of its own; `som run` leaves

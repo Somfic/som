@@ -89,6 +89,18 @@ impl FnBuilder<'_, '_> {
     ) {
         let ast = self.l.ast;
         let span = ast.patterns.span(id).clone();
+        // `a | b`: the first that matches goes on; what none matches goes to `fail`.
+        if let Pattern::Either(each) = &ast.patterns[id] {
+            let pass = self.new_block();
+            for (i, &one) in each.iter().enumerate() {
+                let last = i + 1 == each.len();
+                let next = if last { fail } else { self.new_block() };
+                self.test_pattern(one, place.clone(), ty, next, bindings);
+                self.terminate(TerminatorKind::Goto(pass), span.clone());
+                self.current = if last { pass } else { next };
+            }
+            return;
+        }
         let info = self.typed.pattern(id).cloned().unwrap_or_default();
         // A pattern for a `T!`'s value: it has to hold one.
         if info.unwraps_ok {
@@ -163,7 +175,10 @@ impl FnBuilder<'_, '_> {
                     self.test_pattern(sub, field_place, field_ty, fail, bindings);
                 }
             }
-            Pattern::Wildcard | Pattern::Variant { .. } | Pattern::Failed(_) => {}
+            Pattern::Wildcard
+            | Pattern::Variant { .. }
+            | Pattern::Failed(_)
+            | Pattern::Either(_) => {}
             Pattern::Binding { .. } => {
                 let def = (self.l.names.pattern(id))
                     .filter(|&d| matches!(self.l.names.def(d).kind, DefKind::Binding(_)))

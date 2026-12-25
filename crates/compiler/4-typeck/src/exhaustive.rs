@@ -26,6 +26,8 @@ pub(crate) enum Pat {
     /// `_`, or a name that binds.
     Wild,
     Ctor(Ctor, Vec<Pat>),
+    /// `a | b`: what any of them matches.
+    Either(Vec<Pat>),
 }
 
 /// The ways of making values of a type, each with the types of what it holds; `None` if
@@ -45,7 +47,26 @@ pub(crate) fn useful(
         return rows.is_empty().then(Vec::new);
     };
     let ty = tys[0];
+    // A row starting with several patterns is a row for each.
+    if rows.iter().any(|row| matches!(row[0], Pat::Either(_))) {
+        let mut apart = Vec::new();
+        for row in rows {
+            match &row[0] {
+                Pat::Either(each) => apart.extend(each.iter().map(|pat| {
+                    let mut one = row.clone();
+                    one[0] = pat.clone();
+                    one
+                })),
+                _ => apart.push(row.clone()),
+            }
+        }
+        return useful(&apart, pats, tys, space);
+    }
     match head {
+        Pat::Either(each) => each.iter().find_map(|pat| {
+            let one: Vec<Pat> = std::iter::once(pat).chain(rest).cloned().collect();
+            useful(rows, &one, tys, space)
+        }),
         Pat::Ctor(ctor, fields) => {
             let field_tys = field_types(space, ty, ctor, fields.len());
             specialized(
@@ -63,7 +84,7 @@ pub(crate) fn useful(
             let used: Vec<&Ctor> = (rows.iter())
                 .filter_map(|row| match &row[0] {
                     Pat::Ctor(ctor, _) => Some(ctor),
-                    Pat::Wild => None,
+                    Pat::Wild | Pat::Either(_) => None,
                 })
                 .collect();
             // Every way of making the value has a row: try each.
@@ -129,6 +150,7 @@ fn specialize(row: &[Pat], ctor: &Ctor, arity: usize) -> Option<Vec<Pat>> {
         Pat::Ctor(other, fields) if other == ctor => fields.clone(),
         Pat::Ctor(..) => return None,
         Pat::Wild => vec![Pat::Wild; arity],
+        Pat::Either(_) => unreachable!("a row for each, before this"),
     };
     Some(fields.into_iter().chain(rest.iter().cloned()).collect())
 }

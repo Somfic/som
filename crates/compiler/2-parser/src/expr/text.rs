@@ -153,6 +153,15 @@ impl Parser<'_> {
                 Some(c @ ('\\' | '"' | '\'')) => out.push(c),
                 Some('x') => out.extend(self.unescape_byte(&mut chars, span)),
                 Some('u') => out.extend(self.unescape_unicode(&mut chars, span)),
+                // Another language's: a brace is doubled in text here.
+                Some(brace @ ('{' | '}')) => {
+                    self.error_at(
+                        span.clone(),
+                        msg!["unknown escape ", code(format!("\\{brace}"))],
+                        msg!["for a brace itself, write ", code(format!("{brace}{brace}"))],
+                    );
+                    out.push(brace);
+                }
                 other => {
                     let escape = format!("\\{}", other.map(String::from).unwrap_or_default());
                     self.error_at(

@@ -31,3 +31,19 @@ impl<T: Multiply + One> Product<&T> for T {
     fn start() -> T = One::one()
     fn times(&self, item: & &T) -> T = Multiply::multiply(self, *item)
 }
+
+/// Text made of `Item`s, anything `Display`, one after another. What `.join()` needs of what it gives.
+pub trait Joined<Item> {
+    fn joined<I: Iterator<Item = Item>>(values: I, between: Self) -> Self
+}
+
+impl<T: Display> Joined<T> for string {
+    fn joined<I: Iterator<Item = T>>(values: I, between: string) -> string {
+        let mut joined = ""
+        for value, i in values {
+            if i > 0 { joined += between }
+            joined += "{value}"
+        }
+        joined
+    }
+}

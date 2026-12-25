@@ -378,7 +378,7 @@ impl Parser<'_> {
     fn parse_for(&mut self) -> Option<Id<Stmt>> {
         let start = self.current_span();
         self.expect(TokenKind::For, "a for loop")?;
-        // `for (i, v) in pairs`: each value a tuple, taken apart.
+        // `for (a, b) in pairs`, `for (a, b), i in pairs`: each value a tuple, taken apart.
         if self.at(TokenKind::OpenBracket) || self.at(TokenKind::OpenParen) && self.in_after_parens() {
             return self.parse_tuple_for(start);
         }
@@ -392,7 +392,10 @@ impl Parser<'_> {
         // `for x, i in xs`: each value and its place.
         if self.eat(TokenKind::Comma) {
             let index = self.parse_ident("a name for each value's place")?;
-            return self.parse_indexed_for(start, mutable, name, index);
+            self.expect(TokenKind::In, "`in` and what to loop over")?;
+            let iterable = self.parse_condition()?;
+            let looped = self.parse_for_body(start.clone(), mutable, name, iterable)?;
+            return Some(self.with_places(start, looped, index));
         }
         // `for i = 1, n do`: Lua's, likewise.
         if self.at(TokenKind::Equals) {
@@ -404,14 +407,16 @@ impl Parser<'_> {
         self.parse_for_body(start, mutable, name, iterable)
     }
 
-    /// Whether the parentheses starting here are followed by `in`: `(a, b) in`, not C's
-    /// `(int i = 0; …)`.
+    /// Whether the parentheses starting here are followed by `in`, or by a name for the place:
+    /// `(a, b) in` or `(a, b), i in`, not C's `(int i = 0; …)`.
     fn in_after_parens(&self) -> bool {
         let mut depth = 0usize;
         for n in 0.. {
             match self.peek_nth(n) {
                 TokenKind::OpenParen => depth += 1,
-                TokenKind::CloseParen if depth == 1 => return self.peek_nth(n + 1) == TokenKind::In,
+                TokenKind::CloseParen if depth == 1 => {
+                    return matches!(self.peek_nth(n + 1), TokenKind::In | TokenKind::Comma);
+                }
                 TokenKind::CloseParen => depth -= 1,
                 TokenKind::Eof | TokenKind::OpenBrace | TokenKind::Semicolon => return false,
                 _ => {}
@@ -420,11 +425,16 @@ impl Parser<'_> {
         false
     }
 
-    /// `for (i, v) in pairs { … }`: the loop over `pairs` with each value in a variable no code
-    /// can name, taken apart into `i` and `v` first thing in the body, as `let (i, v) = …` is.
+    /// `for (a, b) in pairs { … }`: the loop over `pairs` with each value in a variable no code
+    /// can name, taken apart into `a` and `b` first thing in the body, as `let (a, b) = …` is.
+    /// `for (a, b), i in pairs { … }`: with each value's place too.
     fn parse_tuple_for(&mut self, start: Span) -> Option<Id<Stmt>> {
         let names = self.parse_let_names(false)?;
         let at = self.span_from(&start);
+        let index = match self.eat(TokenKind::Comma) {
+            true => Some(self.parse_ident("a name for each value's place")?),
+            false => None,
+        };
         self.expect(TokenKind::In, "`in` and what to loop over")?;
         let iterable = self.parse_condition()?;
         let hidden = som_ast::Ident {
@@ -438,23 +448,18 @@ impl Parser<'_> {
         let value = self.ast.exprs.alloc(value, at.clone());
         let mut lets = Vec::new();
         self.destructure(names, value, &at, &mut lets);
-        self.parse_for_body_after(start, false, hidden, iterable, lets)
+        let looped = self.parse_for_body_after(start.clone(), false, hidden, iterable, lets)?;
+        match index {
+            Some(index) => Some(self.with_places(start, looped, index)),
+            None => Some(looped),
+        }
     }
 
-    /// `for x, i in xs { … }`, after the names: the loop over `xs`, with `i` each value's place,
-    /// a `usize` from 0. Written as a count kept beside the loop, read and moved on first thing
-    /// each time round, so a `continue` doesn't skip it:
+    /// `for x, i in xs { … }`, which started at `start`: the loop over `xs`, `looped`, with `i`
+    /// each value's place, a `usize` from 0. Written as a count kept beside the loop, read and
+    /// moved on first thing each time round, so a `continue` doesn't skip it:
     /// `{ let mut count: usize = 0; for x in xs { let i = count; count = count + 1; … } }`.
-    fn parse_indexed_for(
-        &mut self,
-        start: Span,
-        mutable: bool,
-        name: som_ast::Ident,
-        index: som_ast::Ident,
-    ) -> Option<Id<Stmt>> {
-        self.expect(TokenKind::In, "`in` and what to loop over")?;
-        let iterable = self.parse_condition()?;
-        let looped = self.parse_for_body(start.clone(), mutable, name, iterable)?;
+    fn with_places(&mut self, start: Span, looped: Id<Stmt>, index: som_ast::Ident) -> Id<Stmt> {
         let span = self.span_from(&start);
         // A keyword, which no program can write as a name, so it's never mistaken for one of its
         // own; and a name in C as it's written.
@@ -521,7 +526,7 @@ impl Parser<'_> {
             },
             span.clone(),
         );
-        Some(self.ast.stmts.alloc(Stmt::Expr(block), span))
+        self.ast.stmts.alloc(Stmt::Expr(block), span)
     }
 
     /// `@for f in Point { … }` among statements: a statement standing for it, which the

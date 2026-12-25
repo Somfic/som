@@ -1,0 +1,15 @@
+// expect: exit 42
+fn main() -> i32 {
+    let a: f64 = 0.1599999964237213
+    let b: f64 = 123456789.25
+    let third: f32 = 1.0 / 3.0
+    if a.exact != "0.1599999964237213" || b.exact != "123456789.25" { return 1 }
+    if third.exact != "0.33333334" || (0.1 as f32).exact != "0.1" || 2.0.exact != "2" { return 2 }
+    let small: f64 = -1.0e-7
+    let numbers = [a, b, small, 1.0e300, 5.0e-324, 0.0, 2.0 / 3.0]
+    for n in numbers {
+        let read = f64::parse(n.exact) else return 3
+        if read != n { return 4 }
+    }
+    if "{a}" != "0.16" { 5 } else { 42 }
+}

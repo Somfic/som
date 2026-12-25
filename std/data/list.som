@@ -94,6 +94,11 @@ impl<T> List<T> {
         .len = kept
     }
 
+    /// Drops the values from the `len`th on; none, if it has no more than that.
+    pub fn truncate(&mut self, len: usize) {
+        while .len > len { drop(.pop()) }
+    }
+
     pub prop slice = .mem.slice(.len)
 
     pub fn as_slice(&self) -> &[T] = .mem.slice(.len)
@@ -114,6 +119,15 @@ impl<T> List<T> {
 impl<T: Copy> List<T> {
     /// A list of its own with the same values, in the same order.
     pub fn copied(&self) -> List<T> = .as_slice()
+}
+
+/// Two lists are equal if they have as many values, and each is.
+impl<T: Eq> Eq for List<T> {
+    fn eq(&self, other: &Self) -> bool {
+        if .len != other.len { return false }
+        for i in 0..self.len if *.mem.at(i) != *other.mem.at(i) { return false }
+        true
+    }
 }
 
 impl<T> Sized for List<T> {

@@ -1,0 +1,55 @@
+// expect: exit 42
+use som::io
+
+enum Shape { Circle(i32), Square(i32), Line { from: i32, to: i32 }, Empty }
+
+enum Wrong { Missing, Refused(i32), Late }
+
+fn sides(shape: &Shape) -> i32 = match shape {
+    Circle(_) | Empty => 0,
+    Square(1 | 2) => 4,
+    Square(_) | Line { .. } => 1,
+}
+
+fn known(word: string) -> i32 = match word {
+    "yes" | "y"
+    | "ja" => 1,
+    "no" | "n" => 2,
+    _ => 0,
+}
+
+fn small(n: i32?) -> i32 = match n {
+    none | 0 => 0,
+    1 | -1 => 1,
+    n => n,
+}
+
+fn pair(a: bool, b: bool) -> i32 = match (a, b) {
+    (true, false) | (false, true) => 1,
+    (true, true) | (false, false) => 0,
+}
+
+fn risky(n: i32) -> i32! {
+    if n == 0 { fail Wrong::Missing }
+    if n == 1 { fail Wrong::Refused(3) }
+    if n == 2 { fail Wrong::Late }
+    n
+}
+
+fn tried(n: i32) -> i32 = match risky(n) {
+    fail Wrong::Missing | fail Wrong::Late => -1,
+    fail Wrong::Refused(_) => -2,
+    5 | 6 => 50,
+    n => n,
+}
+
+fn main() -> i32 {
+    let shapes = sides(&Shape::Circle(1)) + sides(&Shape::Empty) + sides(&Shape::Square(2)) * 10
+        + sides(&Shape::Square(5)) + sides(&Shape::Line { from: 1, to: 2 })
+    if shapes != 42 { return 1 }
+    if known("ja") != 1 || known("y") != 1 || known("n") != 2 || known("hm") != 0 { return 2 }
+    if small(none) != 0 || small(0) != 0 || small(-1) != 1 || small(7) != 7 { return 3 }
+    if pair(true, false) != 1 || pair(false, false) != 0 { return 4 }
+    if tried(0) != -1 || tried(1) != -2 || tried(2) != -1 || tried(6) != 50 || tried(9) != 9 { return 5 }
+    shapes
+}

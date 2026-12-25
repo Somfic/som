@@ -561,6 +561,11 @@ pub enum TypeError {
         ty: Message,
         span: Span,
     },
+    /// `Circle(r) | Empty`: `name` is bound by one of several patterns.
+    EitherBinds {
+        name: String,
+        span: Span,
+    },
     PatternFieldCount {
         variant: String,
         expected: usize,
@@ -990,6 +995,7 @@ impl TypeError {
             TypeError::UnknownVariant { .. }
             | TypeError::RustOptionalPattern { .. }
             | TypeError::PatternMismatch { .. }
+            | TypeError::EitherBinds { .. }
             | TypeError::PatternFieldCount { .. }
             | TypeError::MissingFieldPatterns { .. }
             | TypeError::NonExhaustiveMatch { .. }

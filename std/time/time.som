@@ -1,0 +1,25 @@
+//! How long things take, by a clock that only goes forward. It counts from some moment of its own,
+//! so it doesn't tell what time of day it is.
+
+extern {
+    fn som_clock_now() -> u64
+}
+
+/// Nanoseconds from the clock's moment until now.
+pub fn nanoseconds() -> u64 = som_clock_now()
+
+/// A moment, to measure from: `let start = Instant::now()`, and later `start.elapsed()`.
+@Copy @Eq
+pub struct Instant {
+    at: u64
+}
+
+impl Instant {
+    pub fn now() -> Instant = Instant { at: nanoseconds() }
+
+    /// The seconds from it until now.
+    pub fn elapsed(self) -> f64 = Instant::now().since(self)
+
+    /// The seconds from `earlier` until it: none, if `earlier` is later.
+    pub fn since(self, earlier: Instant) -> f64 = (.at -| earlier.at) as f64 / 1.0e9
+}

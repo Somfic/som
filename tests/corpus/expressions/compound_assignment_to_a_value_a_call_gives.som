@@ -1,0 +1,11 @@
+// expect: error InvalidAssignTarget
+
+/// `made()` gives a value of its own, in no place: there's nothing for `+=` to change.
+struct Point { x: i32 }
+
+fn made() -> Point = Point { x: 1 }
+
+fn main() -> i32 {
+    made().x += 1
+    0
+}

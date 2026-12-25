@@ -6,7 +6,7 @@ mod prefix;
 pub(crate) use prefix::closure_param;
 mod text;
 
-use som_ast::{BinOp, Expr, Id, Pattern, Span};
+use som_ast::{BinOp, Expr, Id, Pattern, Span, Stmt};
 use som_base::message::code;
 use som_base::{Fix, msg};
 use som_lexer::TokenKind;
@@ -310,7 +310,10 @@ impl Parser<'_> {
         let at = self.current_span();
         self.advance_by(tokens);
         let value = self.parse_expr_bp(Bp::ASSIGN.right)?;
-        let Some(read) = self.copy_place(target) else {
+        let mut held = None;
+        let Some(read) = (self.copy_place(target))
+            .or_else(|| self.copy_held_place(target, &mut held, start))
+        else {
             self.error_at(
                 at,
                 msg![
@@ -330,9 +333,82 @@ impl Parser<'_> {
             rhs: value,
         };
         let sum = self.alloc_expr(sum, start);
+        let Some(call) = held else {
+            return Some(Step::Next(
+                self.alloc_expr(Expr::Assign { target, value: sum }, start),
+            ));
+        };
+        let mut again = None;
+        let target = self.copy_held_place(target, &mut again, start)?;
+        let assign = self.alloc_expr(Expr::Assign { target, value: sum }, start);
+        let span = self.span_from(start);
+        let hold = Stmt::Let {
+            name: held_name(start),
+            mutable: false,
+            ty: None,
+            value: call,
+        };
+        let stmts = vec![
+            self.ast.stmts.alloc(hold, span.clone()),
+            self.ast.stmts.alloc(Stmt::Expr(assign), span),
+        ];
         Some(Step::Next(
-            self.alloc_expr(Expr::Assign { target, value: sum }, start),
+            self.alloc_expr(Expr::Block { stmts, value: None }, start),
         ))
+    }
+
+    /// A copy of a place reached through what a call gives, `*slot(i)` or `at(i).x`, which is to be
+    /// worked out once: the call is put in `held`, and the copy reads it from a variable named
+    /// [`held_name`]. `*slot(i) += 1` is `{ let held = slot(i); *held = *held + 1 }`. `None` for a
+    /// call's result itself, no place.
+    fn copy_held_place(
+        &mut self,
+        expr: Id<Expr>,
+        held: &mut Option<Id<Expr>>,
+        start: &Span,
+    ) -> Option<Id<Expr>> {
+        let span = self.ast.exprs.span(expr).clone();
+        let through = |p: &mut Self, object: Id<Expr>, held: &mut Option<Id<Expr>>| {
+            if let Some(copy) = p.copy_place(object) {
+                return Some(copy);
+            }
+            match p.ast.exprs[object] {
+                Expr::Field { .. } | Expr::Deref(_) | Expr::Index { .. } => {
+                    p.copy_held_place(object, held, start)
+                }
+                _ => {
+                    *held = Some(object);
+                    let path = som_ast::Path {
+                        segments: vec![held_name(start)],
+                        variant: None,
+                    };
+                    let span = p.ast.exprs.span(object).clone();
+                    Some(p.ast.exprs.alloc(Expr::Var(path), span))
+                }
+            }
+        };
+        let copy = match &self.ast.exprs[expr] {
+            Expr::Field { object, field } => {
+                let (object, field) = (*object, field.clone());
+                Expr::Field {
+                    object: through(self, object, held)?,
+                    field,
+                }
+            }
+            Expr::Deref(inner) => {
+                let inner = *inner;
+                Expr::Deref(through(self, inner, held)?)
+            }
+            Expr::Index { object, index } => {
+                let (object, index) = (*object, *index);
+                Expr::Index {
+                    object: through(self, object, held)?,
+                    index: self.copy_pure(index)?,
+                }
+            }
+            _ => return None,
+        };
+        Some(self.ast.exprs.alloc(copy, span))
     }
 
     fn parse_binary(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
@@ -516,5 +592,14 @@ impl Parser<'_> {
         let fix = Fix::replace(msg!["change to ", code("..")], span.clone(), "..");
         self.error(span, msg!["a range has two dots, not three"], hint, Some(fix));
         self.tokens[self.pos].kind = TokenKind::DotDot;
+    }
+}
+
+/// The variable a compound assignment starting at `start` keeps in what a call gives. With a space
+/// in it, so no program can write it.
+fn held_name(start: &Span) -> som_ast::Ident {
+    som_ast::Ident {
+        name: " held".into(),
+        span: start.clone(),
     }
 }

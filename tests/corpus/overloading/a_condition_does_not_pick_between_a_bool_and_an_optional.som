@@ -1,0 +1,8 @@
+// expect: error AmbiguousCall
+use som::io
+
+fn main() -> i32 {
+    let which = io::get_env("WHICH")
+    if which { return which.len as i32 }
+    0
+}

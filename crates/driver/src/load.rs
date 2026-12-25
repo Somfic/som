@@ -589,6 +589,7 @@ impl Loader {
             } else {
                 self.load_file(root, path);
             }
+            self.name_package(root, path);
             self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
@@ -610,6 +611,9 @@ impl Loader {
             if let Some(name) = itself {
                 self.ast.modules[root].unit = name.into();
             }
+            if self.toolchain.every_module && path.is_dir() {
+                self.load_modules_in(root, &folder, "");
+            }
             // The open file's module, named after its folder within the program: `help`.
             if let Some(file) = opened
                 && let Some(folder) = file.parent()
@@ -624,6 +628,63 @@ impl Loader {
             }
         }
         self.expand(!in_std);
+    }
+
+    /// Gives the module `root` of the package in the folder `path`, checked or tested on its own, the
+    /// package's name: its modules call it as those of others do, `blender::pick` in
+    /// `blender::transpile`. One with a `main` is a program, which nothing calls by its name.
+    fn name_package(&mut self, root: som_ast::ModuleId, path: &Path) {
+        let runs = (self.ast.modules[root].items.iter())
+            .any(|item| matches!(item, Item::Func(f) if *self.ast.funcs[*f].name.name == *"main"));
+        if runs || !path.is_dir() || crate::package::package_file(path).is_none() {
+            return;
+        }
+        if let Some(name) = crate::package::name(path, &self.package_options()) {
+            self.ast.modules[root].unit = (&*name).into();
+            let declared = self.declared.entry(name.to_string()).or_default();
+            declared.insert(name.to_string(), path.to_path_buf());
+        }
+    }
+
+    /// The modules in `folder`, one of those of the program whose root is `root` and called `within`,
+    /// that nothing uses: every folder with som files in it, but those of programs and packages of
+    /// their own.
+    fn load_modules_in(&mut self, root: som_ast::ModuleId, folder: &Path, within: &str) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        let mut folders: Vec<PathBuf> = (entries.flatten().map(|e| e.path()))
+            .filter(|p| p.is_dir() && !p.join(som_lang::PACKAGE_FILE).exists())
+            .collect();
+        folders.sort();
+        for folder in folders {
+            let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            // `.build`, `.git`.
+            if name.starts_with('.') {
+                continue;
+            }
+            let within = match within {
+                "" => name.to_string(),
+                _ => format!("{within}::{name}"),
+            };
+            let has_som = (std::fs::read_dir(&folder).into_iter().flatten().flatten())
+                .any(|e| is_source(&e.path()));
+            let at = folder.canonicalize().ok();
+            let loaded = (self.ast.modules.iter())
+                .any(|m| at.is_some() && m.path.canonicalize().ok() == at);
+            if has_som && !loaded {
+                // A package's own are called as others call them, `blender::transpile`.
+                let unit = self.ast.modules[root].unit.clone();
+                let name = match &*unit {
+                    "" => within.clone(),
+                    unit => format!("{unit}::{within}"),
+                };
+                self.load_module(name, &folder, nowhere(), &unit, false);
+            }
+            self.load_modules_in(root, &folder, &within);
+        }
     }
 
     /// With `new_unit`, the earlier units' `@for` over a generic `T`, for this unit's structs

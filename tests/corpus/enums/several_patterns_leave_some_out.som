@@ -1,0 +1,9 @@
+// expect: error NonExhaustiveMatch
+enum Direction { North, East, South, West }
+
+fn up(d: Direction) -> i32 = match d {
+    North | South => 1,
+    East => 2,
+}
+
+fn main() -> i32 = up(Direction::East)

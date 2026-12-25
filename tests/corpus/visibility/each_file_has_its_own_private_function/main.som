@@ -1,0 +1,8 @@
+// expect: exit 42
+fn helper(n: i32) -> i32 = n + 1
+fn half(n: i32) -> i32 = n / 2
+
+fn main() -> i32 {
+    let f: fn(i32) -> i32 = helper
+    f(9) + other() + half(20) + half(4.0) + third()
+}

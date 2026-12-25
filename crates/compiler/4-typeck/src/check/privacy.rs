@@ -23,6 +23,14 @@ impl Checker<'_> {
         }
     }
 
+    /// The functions named as `def` is that code at `at` can call, or all if there's none.
+    pub(super) fn seen_overloads(&self, def: DefId, at: &Span) -> Vec<DefId> {
+        match self.names.overloads(def) {
+            all if all.len() < 2 => all,
+            _ => visibility::seen_overloads(self.ast, self.names, def, self.viewer(at)),
+        }
+    }
+
     fn report_hidden(&mut self, name: &str, span: &Span, hidden: Option<Hidden>) {
         if let Some(hidden) = hidden {
             self.errors.push(TypeError::NotVisible {

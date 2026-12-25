@@ -317,6 +317,43 @@ fn a_package_only_a_module_of_another_uses_is_one_package() {
 }
 
 #[test]
+fn test_runs_the_tests_of_modules_nothing_uses() {
+    let dir = project();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("shapes/round/round.som", "@test\nfn goes_round() { assert(1 == 1) }\n");
+    // A program of its own, whose tests are its own.
+    write("other/@package.som", "Package { name: \"other\" }\n");
+    write("other/other.som", "@test\nfn of_another() { assert(1 == 2) }\n");
+    let out = som(dir.path(), &["test", "."]);
+    let said = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert!(said.contains("shapes::round::goes_round") && !said.contains("of_another"), "{said}");
+}
+
+#[test]
+fn a_package_on_its_own_goes_by_its_name_in_its_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("@package.som", "Package { name: \"shelf\" }\n");
+    write("shelf.som", "pub fn pick() -> i32 = 4\n");
+    // Nothing of the package says `use shelf`.
+    write(
+        "inner/inner.som",
+        "pub fn picked() -> i32 = shelf::pick()\n\n@test\nfn picks() { assert(picked() == 4) }\n",
+    );
+    let out = som(dir.path(), &["test", "."]);
+    let said = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert!(said.contains("shelf::inner::picks") && said.contains("1 passed, 0 failed"), "{said}");
+}
+
+#[test]
 fn package_prints_what_the_package_file_says_and_the_program_leaves_it_out() {
     let dir = project();
     let manifest = "fn mine(name: string) -> Dependency = git(\"github.com/x/\" + name, \"v1\")\n\n\

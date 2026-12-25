@@ -144,6 +144,23 @@ impl f64 {
         if end != after return none
         value
     }
+
+    /// Its text with as many digits as it takes for `parse` to give back the very same number:
+    /// `0.1` is `0.1`, `1.0 / 3.0` is `0.3333333333333333`. For what's read again, a file or code; in
+    /// text for people, `"{x}"` has six digits at most.
+    pub prop exact: string = shortest(*self, 17, read => read == *self)
+}
+
+/// `value` with the fewest digits, up to `most`, that read back as what `same` says it is.
+fn shortest<F: fn(f64) -> bool>(value: f64, most: i32, same: F) -> string {
+    // The sign, 17 digits, the point and `e-308` fit.
+    let mut room: [i8; 40] = [0; 40]
+    for digits in 1..=most {
+        c::snprintf(&mut room[0], 40, "%.*g", digits, value)
+        let mut end: * = null()
+        if same(c::strtod(&room[0] as *i8 as cstr, &mut end)) { break }
+    }
+    string::from_c(&room[0] as *i8 as cstr)
 }
 
 impl f32 {
@@ -152,4 +169,8 @@ impl f32 {
         let n = f64::parse(text)?
         n as f32
     }
+
+    /// Its text with as many digits as it takes for `parse` to give back the very same number:
+    /// `0.1` is `0.1`, `1.0 / 3.0` is `0.33333334`.
+    pub prop exact: string = shortest(*self as f64, 9, read => read as f32 == *self)
 }

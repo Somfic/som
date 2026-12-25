@@ -1,9 +1,9 @@
 //! Where a program built with `--profile` spends its time. The compiler times each of its
 //! functions; what's timed elsewhere, like the GPU's passes, is told to the profiler here.
-//! Only call these in `@if PROFILING { … }`: without `--profile` there's no profiler.
+//! Without `--profile` there's no profiler, and telling it something does nothing.
+use som::time
 
 extern {
-    fn som_profile_now() -> u64
     fn som_profile_gpu(wgsl: cstr, threads: u64, sent: u64, first: u64, start: u64, end: u64)
     fn som_profile_gpu_tallies(wgsl: cstr, tallies: *, at: u64)
     fn som_profile_frame_shown()
@@ -13,34 +13,37 @@ extern {
 
 /// `bytes` of `what`, `"buffers"` or `"uniforms"`, copied to the GPU: the profile tells how
 /// much of each a frame.
-pub fn sent(what: cstr, bytes: usize) = som_profile_transfer(what, 0, bytes)
+pub fn sent(what: cstr, bytes: usize) {
+    @if PROFILING { som_profile_transfer(what, 0, bytes) }
+}
 
 /// `bytes` of `what` copied back from the GPU.
-pub fn read_back(what: cstr, bytes: usize) = som_profile_transfer(what, 1, bytes)
+pub fn read_back(what: cstr, bytes: usize) {
+    @if PROFILING { som_profile_transfer(what, 1, bytes) }
+}
 
 /// A frame shown: the profile tells the GPU's passes per frame, and how long one took.
-pub fn frame() = som_profile_frame_shown()
+pub fn frame() {
+    @if PROFILING { som_profile_frame_shown() }
+}
 
-/// Now, by the profiler's clock, in nanoseconds.
-pub fn now() -> u64 = som_profile_now()
+/// Now, by the profiler's clock, in nanoseconds: `som::time`'s.
+pub fn now() -> u64 = time::nanoseconds()
 
 /// A pass the GPU ran, of the shader whose WGSL is `wgsl`, by `threads` threads, or 0 if it
 /// isn't known: named by its first line, where the compiler says the shader is written.
 /// `start` and `end` are by the GPU's clock, in nanoseconds, as is `first`, the start of the
 /// first pass sent with it, at `sent` by the profiler's clock: so it's shown beside what the
 /// program was doing then.
-pub fn gpu_pass(wgsl: cstr, threads: u64, sent: u64, first: u64, start: u64, end: u64) = som_profile_gpu(
-    wgsl
-    threads
-    sent
-    first
-    start
-    end
-)
+pub fn gpu_pass(wgsl: cstr, threads: u64, sent: u64, first: u64, start: u64, end: u64) {
+    @if PROFILING { som_profile_gpu(wgsl, threads, sent, first, start, end) }
+}
 
 /// A pass the GPU ran, of the shader whose WGSL is `wgsl`, by `threads` threads, that couldn't
 /// be timed: counted still, so the passes that were tell what one takes.
-pub fn gpu_untimed(wgsl: cstr, threads: u64) = som_profile_gpu_untimed(wgsl, threads)
+pub fn gpu_untimed(wgsl: cstr, threads: u64) {
+    @if PROFILING { som_profile_gpu_untimed(wgsl, threads) }
+}
 
 /// How many calls and loops a shader counts at most, with `--profile`: as many `u32`s as it
 /// adds to, at `@group(1) @binding(0)`.
@@ -48,4 +51,6 @@ pub @const TALLIES: usize = 80
 
 /// What the shader whose WGSL is `wgsl` counted since it last said: the calls and loops it
 /// ran, `TALLIES` `u32`s from the `at`th of `tallies`. Its WGSL says what each counts.
-pub fn gpu_tallies(wgsl: cstr, tallies: *, at: u64) = som_profile_gpu_tallies(wgsl, tallies, at)
+pub fn gpu_tallies(wgsl: cstr, tallies: *, at: u64) {
+    @if PROFILING { som_profile_gpu_tallies(wgsl, tallies, at) }
+}

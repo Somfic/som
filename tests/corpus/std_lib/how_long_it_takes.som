@@ -1,0 +1,16 @@
+// expect: exit 42
+use som::profile
+use som::time
+
+fn main() -> i32 {
+    let start = time::Instant::now()
+    let mut x: u32 = 1
+    while start.elapsed() < 0.002 { x = x *% 3 }
+    let end = time::Instant::now()
+    let took = end.since(start)
+    if took < 0.002 || took > 10.0 { return 1 }
+    if start.since(end) != 0.0 || x == 0 { return 2 }
+    // Nothing to tell without `--profile`, and the clock is there.
+    profile::frame()
+    if profile::now() == 0 { 3 } else { 42 }
+}

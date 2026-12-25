@@ -33,7 +33,7 @@ impl Output {
 impl Process {
     /// Starts `program`, found as a shell finds it, with `args`, each as it is: no shell reads them. Fails if it
     /// can't be started, as when there's no such program.
-    pub fn start(program: string, args: List<string> = default()) -> Process !{
+    pub fn start(program: string, args: List<string> = default()) -> Process! {
         @if WINDOWS || WEB {
             fail "{program}: this system can't start a program yet"
         } else {
@@ -84,7 +84,7 @@ impl Process {
     }
 
     /// Runs `program` as `start` does, and waits until it's done.
-    pub fn run(program: string, args: List<string> = default()) -> Output !{
+    pub fn run(program: string, args: List<string> = default()) -> Output! {
         let process = Process::start(program, args)?
         process.wait()
     }
