@@ -1749,3 +1749,7 @@ False errors (safe, but rejected):
 ### Found checking an `@if` around items for every system (2026-12-26)
 
 - [ ] The editor warns that `c::__errno_location` doesn't exist on `windows`, in `posix_errno` (`std/io/error.som`): its `@if MACOS … else @if WEB … else` leaves Windows in the last `else`, though nothing calls it there. `check_left_out` looks only at the `@if`s around the name, not at who calls the function. `@if LINUX` around it, or taking the callers into account, would settle it.
+
+### Found checking an `@if` among an impl block's members for every system (2026-12-26)
+
+- [ ] `@if WEB { pub fn new() -> Self { … } } else { pub fn new() -> Self { … } }` in an `impl` is "duplicate overload", and calling it is ambiguous: `check_overloads` doesn't ask whether the two `@if`s can both hold. Expected it to work as it does around items. Until then the `@if` goes around the whole `impl`, or inside the function's body.

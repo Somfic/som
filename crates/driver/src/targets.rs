@@ -637,8 +637,19 @@ fn branches(ast: &Ast) -> Vec<Branch> {
     out
 }
 
-/// The branches around items that were read: the others aren't parsed.
+/// The branches around items that were read: the others aren't parsed. A member of an impl
+/// block inside an `@if` there is a branch of its own.
 fn item_branches(ast: &Ast) -> Vec<Branch> {
+    let members = (ast.funcs.iter()).filter_map(|(f, func)| {
+        let systems = (func.when.iter())
+            .filter_map(|&condition| systems_of(ast, condition))
+            .fold(Systems::ALL, Systems::and);
+        (systems != Systems::ALL).then(|| Branch {
+            within: ast.funcs.span(f).clone(),
+            systems,
+            left_out: false,
+        })
+    });
     (ast.item_branches.iter())
         .map(|branch| {
             let systems = (branch.conditions.iter())
@@ -653,6 +664,7 @@ fn item_branches(ast: &Ast) -> Vec<Branch> {
                 left_out: false,
             }
         })
+        .chain(members)
         .collect()
 }
 
@@ -772,8 +784,11 @@ pub fn infer(ast: &Ast, names: &Names) -> Inferred {
         }
     }
     let elsewhere = words_unread(ast);
+    // A call names the first of its overloads here, whichever it is: another may be for the
+    // other systems.
+    let overloaded = |f| (names.try_func(f)).is_some_and(|def| names.overloads(def).len() > 1);
     let systems = (declared_for.iter())
-        .filter(|&(&f, _)| !elsewhere.contains(&*ast.funcs[f].name.name))
+        .filter(|&(&f, _)| !elsewhere.contains(&*ast.funcs[f].name.name) && !overloaded(f))
         .map(|(&f, &on)| (f, on))
         .collect();
     let mut inferred = Inferred {

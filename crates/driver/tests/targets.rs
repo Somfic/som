@@ -137,3 +137,53 @@ fn an_else_around_items_is_for_the_other_systems() {
     );
     assert_eq!(unavailable(&web_too).len(), 1);
 }
+
+/// `Http`, with `members` in its impl block.
+fn http(members: &str, main: &str) -> String {
+    format!(
+        "use som::c\nstruct Http {{ socket: i32 }}\nimpl Http {{ {members} }}\n\
+         fn main() {{ {main} }}\n"
+    )
+}
+
+const NEW: &str =
+    "pub fn new() -> Self { Self { socket: c::socket(c::AF_INET, c::SOCK_STREAM, 0) } }";
+
+#[test]
+fn an_if_around_impl_members_says_what_they_are_for() {
+    let guarded = format!("@if !WEB {{ {NEW} }}");
+    let inside = http(&guarded, "@if !WEB { let _ = Http::new() }");
+    assert_eq!(unavailable(&inside), Vec::<String>::new());
+    // Outside it, `new` isn't there on the web.
+    let outside = http(&guarded, "let _ = Http::new()");
+    assert_eq!(unavailable(&outside).len(), 1);
+    // Without the `@if`, `new` itself can't run there.
+    let bare = http(NEW, "let _ = Http::new()");
+    assert_eq!(unavailable(&bare).len(), 1);
+}
+
+#[test]
+fn an_else_around_impl_members_is_for_the_other_systems() {
+    let web = "pub fn on_web() -> Self { Self { socket: 0 } }";
+    let other = http(
+        &format!("@if WEB {{ {web} }} else {{ {NEW} }}"),
+        "@if WEB { let _ = Http::on_web() } else { let _ = Http::new() }",
+    );
+    assert_eq!(unavailable(&other), Vec::<String>::new());
+    // The web is still in the `else`.
+    let web_too = http(
+        &format!("@if WINDOWS {{ {web} }} else {{ {NEW} }}"),
+        "@if !WINDOWS { let _ = Http::new() }",
+    );
+    assert_eq!(unavailable(&web_too).len(), 1);
+}
+
+#[test]
+fn an_overload_of_an_impl_member_may_be_for_the_other_systems() {
+    let numbered = "pub fn new(socket: i32) -> Self { Self { socket } }";
+    let source = http(
+        &format!("@if !WEB {{ {NEW} }} {numbered}"),
+        "let _ = Http::new(1)",
+    );
+    assert_eq!(unavailable(&source), Vec::<String>::new());
+}
