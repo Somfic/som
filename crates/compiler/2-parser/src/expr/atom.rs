@@ -765,6 +765,7 @@ impl Parser<'_> {
                 | TokenKind::False
                 | TokenKind::Plus
                 | TokenKind::Star
+                | TokenKind::SelfType
                 | TokenKind::Primitive(_) => {}
                 _ => return None,
             }

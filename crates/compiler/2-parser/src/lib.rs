@@ -12,6 +12,7 @@ mod item;
 mod parallel;
 mod parens;
 mod report;
+mod self_type;
 mod std_call;
 mod stmt;
 mod task;
@@ -21,6 +22,7 @@ mod ty;
 
 pub use error::ParseError;
 pub use parens::{needless_parens, paren_replacement};
+pub use self_type::could_be_self;
 pub use expand::{expand_for_new_structs, expand_reflected};
 
 use som_ast::{Ast, Item, Visibility};

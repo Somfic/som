@@ -557,6 +557,32 @@ fn an_enum_named_where_its_variant_alone_would_do_is_needless() {
     assert_eq!(qualifiers, ["Shape::", "Shape::", "Shape::", "Paint::"]);
 }
 
+#[test]
+fn a_type_named_in_its_own_impl_block_could_be_self() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    let source = "struct Http { n: i32 }\n\
+         impl Http {\n\
+             fn new() -> Http { Http { n: 1 } }\n\
+             fn size() -> usize = som::mem::size_of<Self>()\n\
+         }\n\
+         enum Shape { Circle(r: i32), Empty }\n\
+         impl Shape { fn empty() -> Shape = Shape::Empty }\n\
+         fn main() -> i32 { let _s = Shape::empty(); Http::new().n + Http::size() as i32 }\n";
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    let found: Vec<String> = (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::CouldBeSelf(at) => Some(at.get_text().to_string()),
+            _ => None,
+        })
+        .collect();
+    // Not `Shape::Empty`, of which `Empty` alone is said to do.
+    assert_eq!(found, ["Http", "Http", "Shape"]);
+    assert_eq!(needless_qualifiers(source), ["Shape::"]);
+}
+
 /// What's faded as doing nothing, each as its kind and the text faded.
 fn unused(files: &[(&str, &str)]) -> Vec<(String, String)> {
     let dir = tempfile::tempdir().unwrap();

@@ -118,6 +118,9 @@ pub enum Warning {
     /// `Key::` of `Key::W`, where `W` alone names the same variant: the only enum in scope
     /// with one of that name, or the type matched decides. Likewise only shown faded.
     NeedlessQualifier(som_base::Span),
+    /// `Http` in `impl Http { fn new() -> Http … }`, or `List<T>` in `impl<T> List<T>`: the
+    /// block's own type, which `Self` names. A hint; `som format` writes it too.
+    CouldBeSelf(som_base::Span),
     /// Code that does nothing: a variable nothing reads, a needless `mut`, an unused `use` or
     /// private item, code never reached, a needless `else`, `== true`. Likewise only shown
     /// faded.
@@ -152,6 +155,7 @@ impl Warning {
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
             Warning::NeedlessQualifier(_) => "NeedlessQualifier".to_string(),
+            Warning::CouldBeSelf(_) => "CouldBeSelf".to_string(),
             Warning::Unused(u) => format!("{:?}", u.kind),
             Warning::Suspicious(s) => format!("{:?}", s.kind),
             Warning::Signature(h) => format!("{:?}", h.kind),
@@ -214,6 +218,12 @@ impl Warning {
             Warning::Signature(h) => h.to_diagnostic(),
             Warning::Shorter(s) => s.to_diagnostic(),
             Warning::Drafted(d) => d.to_diagnostic(),
+            Warning::CouldBeSelf(span) => {
+                let own = som_lang::SELF_TYPE;
+                Diagnostic::hint(msg![code(span.get_text().to_string()), " can be ", code(own)])
+                    .with_label(Label::primary(span.clone(), "the type this impl block is for"))
+                    .with_fix(Fix::replace(msg!["write ", code(own)], span.clone(), own.to_string()))
+            }
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])

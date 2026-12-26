@@ -44,6 +44,9 @@ is never read, `assert(c)` of a `c` known while compiling, and a struct written 
 of its type's constants: `vec4(0, 0, 0, 0)` → `Vec4::ZERO`. Only structs: a number is never
 said to be some constant that happens to have its value.
 
+**Hints**, from what's written alone (`2-parser/src/self_type.rs`): a type named in its own impl block, `Http` in
+`impl Http { fn new() -> Http }` → `Self`, which `som format` writes too.
+
 **Fixes that broke code**, found when CI's tidy applied every hint's fix (`4b1ca6f1`), now
 mended, each with a test:
 - An `else` in an `else if` chain was removed when only the last branch left

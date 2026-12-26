@@ -174,7 +174,7 @@ fn a_pointer_of_nothing_in_particular_is_apart_from_what_follows() {
 
 #[test]
 fn the_calls_of_a_chain_on_lines_of_their_own_stay_there_indented() {
-    let source = "impl P {\n    fn f(self) {\n        let a = P { x: 1 }\n            .up()\n            .down()\n        .shake()\n    }\n}\n";
+    let source = "impl P {\n    fn f(self) {\n        let a = Self { x: 1 }\n            .up()\n            .down()\n        .shake()\n    }\n}\n";
     check(source, source);
 }
 
@@ -182,4 +182,24 @@ fn the_calls_of_a_chain_on_lines_of_their_own_stay_there_indented() {
 fn an_operator_after_a_brace_stays_one() {
     let kept = "fn f(w: D, p: &mut D) {\n    let a = D { v: 2.0 } * w\n    let b = D { v: 2.0 } - w\n    let c = D { v: 2 } & w\n    if done { return }\n    *p = a\n    let d = if done { 1 } else { -1 }\n}\n";
     check(kept, kept);
+}
+
+#[test]
+fn a_type_in_its_own_impl_block_is_self() {
+    check(
+        "impl Http {\n    pub fn new() -> Http {\n        Http {}\n    }\n    fn of(a: &Http, b: List<Http>) -> Http? = Http::new()\n}\n",
+        "impl Http {\n    pub fn new() -> Self {\n        Self {}\n    }\n    fn of(a: &Self, b: List<Self>) -> Self? = Self::new()\n}\n",
+    );
+    check(
+        "impl<T> Pair<T> {\n    fn same(self) -> Pair<T> = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
+        "impl<T> Pair<T> {\n    fn same(self) -> Self = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
+    );
+}
+
+#[test]
+fn a_type_named_where_self_isnt_it_is_kept() {
+    // An associated type and the header come before `Self`; a pattern doesn't take it; a
+    // parameter of the name is another type.
+    let source = "impl Add<Http> for Http {\n    type Output = Http\n    fn n(&self) -> i32 = match self { Http { n } => n }\n    fn id<Http>(x: Http) -> Http = x\n}\nfn free() -> Http = Http {}\n";
+    check(source, source);
 }

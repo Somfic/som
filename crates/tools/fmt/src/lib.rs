@@ -5,6 +5,8 @@
 //! `{` holds a struct's fields rather than a block. New lines end statements and separate items,
 //! so laying a file out could change what it means: each layout is parsed again, and kept only
 //! if it's the same program, the same tokens, and laid out again, the same text.
+//!
+//! Before that, a type named in its own impl block is written `Self`.
 
 mod doc;
 mod layout;
@@ -69,7 +71,7 @@ pub struct Formatted {
 }
 
 pub fn format_report(source: &str, options: &Options) -> Result<Formatted, Error> {
-    let source = source.replace("\r\n", "\n");
+    let source = with_self(source.replace("\r\n", "\n"));
     let original = Parsed::reference(&source);
     if let Some(first) = original.errors.first() {
         return Err(Error::Parse {
@@ -95,6 +97,25 @@ pub fn format_report(source: &str, options: &Options) -> Result<Formatted, Error
         }
     }
     Err(Error::Unsafe(why))
+}
+
+/// `source` with `Self` where a type is named in its own impl block. As it is if it doesn't
+/// parse, or wouldn't then.
+fn with_self(source: String) -> String {
+    let parse = |text: &str| som_parser::parse(Arc::new(Source::from_raw(text)));
+    let (ast, errors) = parse(&source);
+    let spans = som_parser::could_be_self(&ast);
+    if !errors.is_empty() || spans.is_empty() {
+        return source;
+    }
+    let mut written = source.clone();
+    for span in spans.iter().rev() {
+        written.replace_range(span.start_offset..span.start_offset + span.length, som_lang::SELF_TYPE);
+    }
+    match parse(&written).1.is_empty() {
+        true => written,
+        false => source,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -267,7 +288,7 @@ fn check(original: &Parsed, laid_out: &str, way: Way, options: &Options) -> Resu
 /// goes wrong (`examples/one.rs`).
 #[doc(hidden)]
 pub fn attempts(source: &str, options: &Options) -> Vec<(String, Option<String>, Option<String>)> {
-    let source = source.replace("\r\n", "\n");
+    let source = with_self(source.replace("\r\n", "\n"));
     let original = Parsed::reference(&source);
     [(Way::Layout, "layout"), (Way::Lines, "lines")]
         .into_iter()

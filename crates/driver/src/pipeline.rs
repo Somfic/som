@@ -160,12 +160,14 @@ impl<'a> Passes<'a> {
             None => som_resolve::resolve_unit(&ast),
         });
         let (names, scopes) = resolved.into_parts();
-        self.warnings.extend(
-            names
-                .needless_qualifiers()
-                .into_iter()
-                .map(Warning::NeedlessQualifier),
-        );
+        let qualifiers = names.needless_qualifiers();
+        // `Shape::` of `Shape::Empty` in `impl Shape`, where `Empty` alone would do: only that's said.
+        let left_out: std::collections::HashSet<(&str, usize)> =
+            (qualifiers.iter()).map(|q| (q.source.identifier(), q.start_offset)).collect();
+        let could_be_self = (som_parser::could_be_self(&ast).into_iter())
+            .filter(|s| !left_out.contains(&(s.source.identifier(), s.start_offset)));
+        self.warnings.extend(could_be_self.map(Warning::CouldBeSelf));
+        self.warnings.extend(qualifiers.into_iter().map(Warning::NeedlessQualifier));
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let pointer_bytes = toolchain.target.pointer_bytes();
         let rounds = match self.library {

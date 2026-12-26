@@ -1723,3 +1723,9 @@ False errors (safe, but rejected):
   through a function without them, `fn number_bytes() -> usize = mem::size_of<i64>()` and `[i32; @number_bytes()]`.
 - [ ] **What's known of a slice of slots isn't followed through a chain**: `to.part(at, 4).put(0, x)` doesn't know the part has 4,
   where `let part = to.part(at, 4)` and `part.put(0, x)` does.
+
+### Found making a type in its own impl block `Self` (2026-12-26)
+
+- [ ] A pattern doesn't take `Self`: `match self { Self::Circle(r) => … }` in `impl Shape` is "expected a pattern", and
+  so is `Self { n }` in `impl Http`, though both are fine as values. Expected them to mean the block's type. Until then
+  a variant is written alone, `Circle(r)`, and a struct by its name, which `CouldBeSelf` and `som format` leave as it is.
