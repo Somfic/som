@@ -1,1 +1,1 @@
-Package { name: "fibonacci", uses: [package("wgpu", "0.3")] }
+Package { name: "fibonacci", uses: [package("wgpu", "0.4")] }

@@ -1,1 +1,1 @@
-Package { name: "wgpu", uses: [package("sdl", "0.3"), package("wgpu", "0.3")] }
+Package { name: "wgpu", uses: [package("sdl", "0.4"), package("wgpu", "0.4")] }
