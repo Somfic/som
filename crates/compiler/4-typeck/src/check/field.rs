@@ -21,8 +21,9 @@ impl Checker<'_> {
         let object_ty = self.through_references(object, object_ty);
         // `node.value` of a `Rc<Node>`: what it shares.
         let object_ty = self.through_shared(object, object_ty, &field.name);
-        // `"abc".len`: text in quotes is a `string`, with its props.
+        // `"abc".len`: text in quotes is a `string`, with its props, and a character a `char`.
         self.text_as_string(object_ty);
+        self.character_as_char(object_ty);
         // Built in: `*[T]`'s declared prop is this one.
         let slots = match *self.u.shallow_ty(object_ty) {
             Ty::Ref { to, .. } => matches!(self.u.shallow_ty(to), Ty::PtrSlice(_)),

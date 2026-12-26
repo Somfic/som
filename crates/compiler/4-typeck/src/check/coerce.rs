@@ -409,6 +409,17 @@ impl Checker<'_> {
         }
     }
 
+    /// Makes `ty`, a character in quotes nothing's decided yet, a `char`, whose methods it then
+    /// has: `'é'.is_alpha()`. A byte's are called on a `u8`, `('e' as u8).is_alpha()`.
+    pub(super) fn character_as_char(&mut self, ty: TypeId) {
+        if let Ty::Ref { to, .. } = *self.u.shallow_ty(ty) {
+            return self.character_as_char(to);
+        }
+        if matches!(self.u.var_kind(ty), Some(VarKind::Character { .. })) {
+            let _ = self.u.unify(ty, self.u.table.char);
+        }
+    }
+
     /// Settles the numbers in `ty` that nothing has decided yet to what they'd end up as
     /// anyway, `i32` and `f64`. For choosing between impl blocks that an undecided
     /// `[1.0, 2.0]` would all fit: the choice is the one it gets with nothing else said,

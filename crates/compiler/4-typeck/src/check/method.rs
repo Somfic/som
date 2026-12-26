@@ -80,6 +80,7 @@ impl Checker<'_> {
         let receiver_ty = self.through_shared(receiver, receiver_ty, &method.name);
         // `"abc".len()`: text in quotes is a `string`, with its methods.
         self.text_as_string(receiver_ty);
+        self.character_as_char(receiver_ty);
         // `numbers.where(…)`: an iterator's, called on the one `numbers.iter()` makes.
         let receiver_ty = self.auto_iter(receiver, receiver_ty, &method.name);
         // A trait's method the type has, `x.compare(&y)`, before a pointer's own; an
