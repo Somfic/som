@@ -137,6 +137,8 @@ struct Parser<'a> {
     variant_defaults: Vec<Vec<(usize, som_ast::Id<som_ast::Expr>, som_ast::Id<som_ast::TypeExpr>)>>,
     /// The type of the values of the enum being read, `i32` in `enum Key: i32`.
     variant_values: Option<item::struct_enum::ValueType>,
+    /// While a struct field's type is read: what an `enum { … }` in it is.
+    inline_enum: Option<item::struct_enum::InlineEnum>,
     /// The defaults in the parameter list just read, for the function they're in to take.
     param_defaults: Vec<item::ParamDefault>,
     /// The functions made of the last function's defaults, for what holds it to take.
@@ -171,6 +173,7 @@ impl<'a> Parser<'a> {
             variant_facts: Vec::new(),
             variant_defaults: Vec::new(),
             variant_values: None,
+            inline_enum: None,
             param_defaults: Vec::new(),
             default_funcs: Vec::new(),
             attribute_values: Vec::new(),

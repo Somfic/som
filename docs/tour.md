@@ -407,6 +407,30 @@ fn main() {
 }
 ```
 
+An enum that only one field of a struct has can be written as that field's type. It's named after the struct and the field, `Url::Scheme` for `scheme` and `Style::BlendMode` for `blend_mode`, is as visible as the field, and has the struct's `@Copy`, `@Eq` and `@Hash`. It's an enum as any other, with values, numbers and an `impl` of its own if it needs them, but can't use the struct's type parameters. A field can have only one.
+
+```som
+use som::io
+
+@Eq
+struct Url {
+    scheme: enum { Http, Https } = Https
+    port: u16
+}
+
+impl Url::Scheme {
+    fn port(self) -> u16 = match self {
+        Http => 80
+        Https => 443
+    }
+}
+
+fn main() {
+    let url = Url { scheme: Http, port: 8080 }
+    io::println("{url.scheme} {url.scheme.port()} {url.scheme == Url::Scheme::Https}")   // Http 80 false
+}
+```
+
 ## 9. Optionals
 
 There's no null. `T?` is a `T` or `none`, and has to be checked before use: after an `if` checks it, it's the value itself, and `else` gives a fallback.

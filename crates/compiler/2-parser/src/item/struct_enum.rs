@@ -44,7 +44,7 @@ impl Parser<'_> {
                 self.expect_terminator("a semicolon after an extern struct")?;
                 (Vec::new(), Vec::new())
             }
-            false => self.parse_struct_fields(&name.name)?,
+            false => self.parse_struct_fields(&name.name, &wheres.attributes)?,
         };
         let span = self.span_from(&start);
         let s = Struct {
@@ -195,7 +195,11 @@ impl Parser<'_> {
 
     /// `{ x: i32, y: i32 }`. Methods written among the fields, as in another language's
     /// class, are skipped and reported, to move to an `impl` block.
-    fn parse_struct_fields(&mut self, name: &str) -> Option<(Vec<Field>, Vec<FieldDefault>)> {
+    fn parse_struct_fields(
+        &mut self,
+        name: &str,
+        attributes: &[som_ast::Attribute],
+    ) -> Option<(Vec<Field>, Vec<FieldDefault>)> {
         self.expect(TokenKind::OpenBrace, "a list of struct fields")?;
         let mut methods = Vec::new();
         let mut constructor = false;
@@ -220,7 +224,7 @@ impl Parser<'_> {
                 continue;
             }
             let before = self.pos;
-            let (field, separated, default) = self.parse_field()?;
+            let (field, separated, default) = self.parse_field(name, attributes)?;
             if let Some((value, ty)) = default {
                 defaults.push(FieldDefault {
                     field: fields.len(),
@@ -250,6 +254,8 @@ impl Parser<'_> {
     #[allow(clippy::type_complexity)]
     fn parse_field(
         &mut self,
+        owner: &str,
+        owner_attributes: &[som_ast::Attribute],
     ) -> Option<(Field, bool, Option<(Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>)> {
         let doc = self.doc_comment();
         let mut attributes = Vec::new();
@@ -278,16 +284,21 @@ impl Parser<'_> {
             };
             self.expect(TokenKind::Colon, "a struct field type")?;
             let ty_at = self.pos;
-            let ty = self.parse_type()?;
+            self.inline_enum = Some(InlineEnum::of_field(owner, owner_attributes, &name, visibility, &doc));
+            let ty = self.parse_type();
+            let inline = self.inline_enum.take();
+            let ty = ty?;
             let default = match self.eat(TokenKind::Equals) {
                 true => {
                     let value = self.parse_expr()?;
                     // The function's own copy of the type: its generics are the impl's.
                     let end = self.pos;
                     self.pos = ty_at;
-                    let returns = self.parse_type()?;
+                    self.inline_enum = inline;
+                    let returns = self.parse_type();
+                    self.inline_enum = None;
                     self.pos = end;
-                    Some((value, returns))
+                    Some((value, returns?))
                 }
                 false => None,
             };
@@ -431,6 +442,94 @@ impl Parser<'_> {
         self.expect(TokenKind::Enum, "an enum declaration")?;
         let name = self.parse_ident("an enum name")?;
         let generics = self.parse_generics(true)?;
+        let attribute_on = wheres.attribute_on.map(|(on, _)| on);
+        self.parse_enum_rest(start, doc, visibility, name, generics, wheres.attributes, attribute_on)
+    }
+
+    /// `enum { Http, Https }`, the type of a struct's field, at its `enum`: an enum of its own,
+    /// named after the struct and the field, `Url::Scheme` for `Url`'s `scheme`.
+    pub(crate) fn parse_inline_enum(&mut self) -> Option<TypeExpr> {
+        let start = self.current_span();
+        let Some(mut inline) = self.inline_enum.take() else {
+            self.error_at(
+                start,
+                "an enum can't be written here",
+                msg![
+                    "only a struct's field can have one as its type, ",
+                    code("scheme: enum { Http, Https }"),
+                    "; give this one a name, in an ",
+                    code("enum"),
+                    " of its own"
+                ],
+            );
+            // Past its variants, which are nobody's.
+            while !self.at_eof() && !self.at(TokenKind::OpenBrace) {
+                self.advance();
+            }
+            let mut depth = 0;
+            loop {
+                match self.peek() {
+                    TokenKind::OpenBrace => depth += 1,
+                    TokenKind::CloseBrace => depth -= 1,
+                    TokenKind::Eof => break,
+                    _ => {}
+                }
+                self.advance();
+                if depth == 0 {
+                    break;
+                }
+            }
+            return Some(TypeExpr::Infer);
+        };
+        let named = TypeExpr::Named {
+            path: Path { segments: vec![inline.name.clone()], written: None },
+            args: Vec::new(),
+        };
+        // The type read again, for the field's default.
+        if let Some(&(_, end)) = inline.read.iter().find(|(at, _)| *at == self.pos) {
+            self.pos = end;
+            self.inline_enum = Some(inline);
+            return Some(named);
+        }
+        let at = self.pos;
+        self.advance();
+        if self.at(TokenKind::Ident) {
+            self.error_at(
+                self.current_span(),
+                "an enum written as a field's type has no name of its own",
+                msg!["it's ", code(inline.name.name.to_string()), ", after the field: leave this out"],
+            );
+            self.advance();
+        }
+        // From the field's name, where a `pub` for it would go.
+        let start = inline.name.span.clone();
+        let id = self.parse_enum_rest(
+            start,
+            inline.doc.clone(),
+            inline.visibility,
+            inline.name.clone(),
+            Vec::new(),
+            inline.attributes.clone(),
+            None,
+        )?;
+        self.add_item(som_ast::Item::Struct(id));
+        inline.read.push((at, self.pos));
+        self.inline_enum = Some(inline);
+        Some(named)
+    }
+
+    /// An enum from what's after its name and generics: `: i32 { W = 87 }`.
+    #[allow(clippy::too_many_arguments)]
+    fn parse_enum_rest(
+        &mut self,
+        start: Span,
+        doc: Option<String>,
+        visibility: Visibility,
+        name: Ident,
+        generics: Vec<som_ast::Generic>,
+        attributes: Vec<som_ast::Attribute>,
+        attribute_on: Option<som_ast::AttributeTargets>,
+    ) -> Option<Id<Struct>> {
         let header = start.merge(&self.previous_span());
         let values = match self.eat(TokenKind::Colon) {
             true => Some(self.parse_value_type(&name)?),
@@ -461,8 +560,8 @@ impl Parser<'_> {
             value_ty: values.as_ref().map(|v| v.ty),
             copy,
             handle: false,
-            attributes: wheres.attributes,
-            attribute_on: wheres.attribute_on.map(|(on, _)| on),
+            attributes,
+            attribute_on,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -863,6 +962,53 @@ impl Parser<'_> {
             }
         }
     }
+}
+
+/// What an `enum { … }` in the type of the field being read is: see [`Parser::parse_inline_enum`].
+pub(crate) struct InlineEnum {
+    /// `Url::Scheme`, one name with the `::` in it, where the field's name is.
+    name: Ident,
+    /// The field's.
+    visibility: Visibility,
+    doc: Option<String>,
+    /// The struct's `@Copy`, `@Eq` and `@Hash`, which it couldn't have if the enum didn't.
+    attributes: Vec<som_ast::Attribute>,
+    /// The tokens each one read is from and to: a type with a default after it is read twice.
+    read: Vec<(usize, usize)>,
+}
+
+impl InlineEnum {
+    fn of_field(
+        owner: &str,
+        attributes: &[som_ast::Attribute],
+        field: &Ident,
+        visibility: Visibility,
+        doc: &Option<String>,
+    ) -> InlineEnum {
+        InlineEnum {
+            name: Ident {
+                name: som_ast::nested_name(owner, &type_name(&field.name)).into(),
+                span: field.span.clone(),
+            },
+            visibility,
+            doc: doc.clone(),
+            attributes: (attributes.iter())
+                .filter(|a| matches!(&*a.name.name, "Copy" | "Eq" | "Hash"))
+                .cloned()
+                .collect(),
+            read: Vec::new(),
+        }
+    }
+}
+
+/// `BlendMode` for a field `blend_mode`.
+fn type_name(field: &str) -> String {
+    (field.split('_'))
+        .flat_map(|word| {
+            let mut chars = word.chars();
+            chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>())
+        })
+        .collect()
 }
 
 /// `i32` in `enum Key: i32`, as it's read for each place it goes in.

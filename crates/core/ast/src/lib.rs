@@ -415,6 +415,15 @@ impl Path {
         &self.segments[..self.segments.len() - 1]
     }
 
+    /// `Url::Scheme` as the name of a type declared inside another, [`nested_name`], if the
+    /// path has two names or more.
+    pub fn nested(&self) -> Option<String> {
+        let [.., owner, name] = &self.segments[..] else {
+            return None;
+        };
+        Some(nested_name(&owner.name, &name.name))
+    }
+
     pub fn span(&self) -> Span {
         let first = &self.segments[0].span;
         first.merge(&self.name().span)
@@ -434,6 +443,11 @@ impl Path {
             _ => None,
         }
     }
+}
+
+/// The name of the type `name` declared inside `owner`, `Url::Scheme`: an item's, `::` and all.
+pub fn nested_name(owner: &str, name: &str) -> String {
+    format!("{owner}::{name}")
 }
 
 impl Display for Path {

@@ -260,6 +260,7 @@ impl Parser<'_> {
                 }
             }
             TokenKind::Fn => self.parse_fn_type()?,
+            TokenKind::Enum => self.parse_inline_enum()?,
             TokenKind::Star => self.parse_pointer_type()?,
             TokenKind::OpenBracket => self.parse_bracket_type(&start)?,
             // `any Display`: any type implementing it.

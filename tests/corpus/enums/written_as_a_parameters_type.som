@@ -1,0 +1,6 @@
+// expect: error
+
+/// Nothing to name it after.
+fn open(scheme: enum { Http, Https }) {}
+
+fn main() {}

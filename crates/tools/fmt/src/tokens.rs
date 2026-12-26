@@ -382,7 +382,8 @@ fn layout_space(prev: &Tok, next: &Tok) -> bool {
     if p == Comma || p == Colon {
         return true;
     }
-    if n == Colon || n == Question && prev.kind.ends_value() {
+    // `enum { Over, Add }?`: the field's type, after its `}`.
+    if n == Colon || n == Question && (prev.kind.ends_value() || p == CloseBrace) {
         return false;
     }
     // `v.len`, `0..n`: tight after a value; `.len` alone is `self.len`, spaced as a value.

@@ -1,0 +1,13 @@
+// expect: exit 3
+
+use address
+
+fn number(scheme: address::Url::Scheme) -> i32 = match scheme {
+    Http => 1
+    Https => 2
+}
+
+fn main() -> i32 {
+    let url = Url { scheme: address::Url::Scheme::Http }
+    number(url.scheme) + number(Url::Scheme::Https)
+}

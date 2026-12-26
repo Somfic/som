@@ -407,6 +407,12 @@ impl<'a> Resolver<'a> {
             }
         };
 
+        // `Url::Scheme`, the enum written as a field's type in `Url`, or `Url::Scheme::Http` in it.
+        let (owner, rest) = match self.nested_type(owner, &rest[0].name) {
+            Some(nested) if rest.len() == 1 => return self.fitting(nested, expect),
+            Some(nested) => (nested, &rest[1..]),
+            None => (owner, rest),
+        };
         let [name] = rest else {
             return None;
         };
@@ -426,6 +432,16 @@ impl<'a> Resolver<'a> {
             _ => None,
         };
         member.filter(|&d| self.fits(d, expect))
+    }
+
+    /// The type `name` declared inside struct `owner`.
+    fn nested_type(&self, owner: DefId, name: &str) -> Option<DefId> {
+        let def = self.names.def(owner);
+        if !matches!(def.kind, DefKind::Struct(_)) {
+            return None;
+        }
+        let nested = som_ast::nested_name(&def.name, name);
+        self.modules.items[def.module].get(nested.as_str()).copied()
     }
 
     /// Whether `def` is something `expect` accepts.

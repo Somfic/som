@@ -210,6 +210,22 @@ fn struct_items(request: &Request, s: Id<Struct>) -> Vec<CompletionItem> {
         })
         .collect();
     let owner = a.names.strukt(s);
+    // `Url::Scheme`, the enum written as a field's type.
+    let inside = som_ast::nested_name(&a.ast.structs[s].name.name, "");
+    for item in &a.ast.modules[a.names.def(owner).module].items {
+        if let som_ast::Item::Struct(nested) = item
+            && let Some(name) = a.ast.structs[*nested].name.name.strip_prefix(&*inside)
+            && request.visible(a.names.strukt(*nested))
+        {
+            items.push(snippet_item(
+                name.to_string(),
+                CompletionItemKind::ENUM,
+                None,
+                format!("enum {}", a.ast.structs[*nested].name.name),
+                markdown(a.ast.structs[*nested].doc.clone()),
+            ));
+        }
+    }
     items.extend(assoc_const_items(a, owner, &|def| request.visible(def)));
     for (name, method) in a.names.methods_of(owner) {
         if !request.visible(method) {

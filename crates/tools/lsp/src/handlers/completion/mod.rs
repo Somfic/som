@@ -275,6 +275,17 @@ mod tests {
         assert!(value.iter().any(|l| l == "open"), "{value:?}");
     }
 
+    /// `Url::` offers the enum written as a field's type, and `Url::Scheme::` its variants.
+    #[test]
+    fn an_enum_written_as_a_fields_type_is_offered() {
+        let source = "struct Url { scheme: enum { Http, Https } }\n\
+                      fn main() -> i32 {\n    let s = Url::";
+        let labels = labels_at_end(source);
+        assert!(labels.iter().any(|l| l == "Scheme"), "{labels:?}");
+        let variants = labels_at_end(&format!("{source}Scheme::"));
+        assert!(variants.iter().any(|l| l == "Http"), "{variants:?}");
+    }
+
     /// The labels completed at the end of `source`.
     fn labels_at_end(source: &str) -> Vec<String> {
         let (_dir, file, a) = analyzed(source);

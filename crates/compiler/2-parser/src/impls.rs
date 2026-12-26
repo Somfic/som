@@ -261,8 +261,19 @@ fn settle_wheres(ast: &mut Ast, func: Id<Func>, block: Option<&Impl>, errors: &m
 /// The parameters of the struct, enum or distinct type `path` names in `module`, and the module it's in: the
 /// nearest of that name, as name resolution finds it.
 pub(crate) fn declared(ast: &Ast, module: ModuleId, path: &Path) -> Option<(ModuleId, Vec<Generic>)> {
-    let name = &path.name().name;
-    let modules = match path.qualifier() {
+    // `Url::Scheme`, the enum written as a field's type in `Url`, before a `Scheme` in a module `Url`.
+    if let Some(nested) = path.nested() {
+        let qualifier = &path.qualifier()[..path.segments.len() - 2];
+        if let Some(found) = declared_as(ast, module, qualifier, &nested) {
+            return Some(found);
+        }
+    }
+    declared_as(ast, module, path.qualifier(), &path.name().name)
+}
+
+/// [`declared`], of the item `name` in the modules `qualifier` means.
+fn declared_as(ast: &Ast, module: ModuleId, qualifier: &[Ident], name: &str) -> Option<(ModuleId, Vec<Generic>)> {
+    let modules = match qualifier {
         [] => {
             let prelude = ast.module_where(|m| *m.name == *som_lang::PRELUDE_MODULE);
             let near = std::iter::once(module).chain(uses(ast, module, false)).chain(prelude);
@@ -275,10 +286,10 @@ pub(crate) fn declared(ast: &Ast, module: ModuleId, path: &Path) -> Option<(Modu
     };
     modules.into_iter().find_map(|m| {
         ast.modules[m].items.iter().find_map(|item| match item {
-            Item::Struct(s) if ast.structs[*s].name.name == *name => {
+            Item::Struct(s) if *ast.structs[*s].name.name == *name => {
                 Some((m, ast.structs[*s].generics.clone()))
             }
-            Item::Alias(a) if a.name.name == *name => match a.distinct {
+            Item::Alias(a) if *a.name.name == *name => match a.distinct {
                 true => Some((m, a.generics.clone())),
                 // Another name for a type, which says its own arguments.
                 false => Some((m, Vec::new())),

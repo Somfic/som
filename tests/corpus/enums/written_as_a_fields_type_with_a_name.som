@@ -1,0 +1,7 @@
+// expect: error
+
+struct Url {
+    scheme: enum Scheme { Http, Https }
+}
+
+fn main() {}

@@ -1,0 +1,8 @@
+// expect: error NotVisible
+
+use address
+
+/// As visible as the field.
+fn number(scheme: address::Url::Scheme) -> i32 = 1
+
+fn main() {}

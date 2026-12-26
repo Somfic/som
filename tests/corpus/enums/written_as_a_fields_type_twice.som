@@ -1,0 +1,8 @@
+// expect: error DuplicateDefinition
+
+/// Both are `Pair::Kind`.
+struct Pair {
+    kind: (enum { A, B }, enum { C, D })
+}
+
+fn main() {}

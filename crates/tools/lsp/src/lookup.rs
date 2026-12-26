@@ -234,6 +234,17 @@ pub(crate) fn find_struct(
     file: &str,
     offset: usize,
 ) -> Option<Id<Struct>> {
+    // `Url::Scheme`, the enum written as a field's type in `Url`.
+    if let Some((owner, name)) = path.rsplit_once("::")
+        && let Some(owner) = find_struct(a, owner, file, offset)
+    {
+        let nested = som_ast::nested_name(&a.ast.structs[owner].name.name, name);
+        let module = a.names.def(a.names.strukt(owner)).module;
+        return a.ast.modules[module].items.iter().find_map(|item| match item {
+            Item::Struct(id) if *a.ast.structs[*id].name.name == *nested => Some(*id),
+            _ => None,
+        });
+    }
     let modules = match path.rsplit_once("::") {
         Some((module, _)) => module_named(a, module, file, offset).into_iter().collect(),
         None => modules_in_scope(a, file, offset).1,

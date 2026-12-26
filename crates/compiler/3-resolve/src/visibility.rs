@@ -49,6 +49,17 @@ pub fn never_seen_together(ast: &Ast, names: &Names, f: Id<Func>, g: Id<Func>) -
     private(f) && private(g) && file(f) != file(g)
 }
 
+/// The struct whose field has enum `s` written as its type: `Url` for `Url::Scheme`, which is
+/// that struct's as the field is.
+fn declared_in(ast: &Ast, names: &Names, s: Id<Struct>) -> Option<DefId> {
+    let (owner, _) = ast.structs[s].name.name.rsplit_once("::")?;
+    let module = names.def(names.strukt(s)).module;
+    ast.modules[module].items.iter().find_map(|item| match item {
+        Item::Struct(o) if *ast.structs[*o].name.name == *owner => Some(names.strukt(*o)),
+        _ => None,
+    })
+}
+
 /// What limits who sees `def`; `None` if anyone can.
 pub fn access(ast: &Ast, names: &Names, def: DefId) -> Option<Access> {
     let item = |visibility| {
@@ -73,9 +84,11 @@ pub fn access(ast: &Ast, names: &Names, def: DefId) -> Option<Access> {
                 None => item(func.visibility),
             }
         }
-        DefKind::Struct(s) => item(ast.structs[s].visibility),
-        // As visible as the enum.
-        DefKind::Variant { strukt, .. } => item(ast.structs[strukt].visibility),
+        // A variant is as visible as the enum.
+        DefKind::Struct(s) | DefKind::Variant { strukt: s, .. } => Some(Access {
+            visibility: ast.structs[s].visibility,
+            owner: declared_in(ast, names, s),
+        }),
         DefKind::Trait(t) => item(ast.traits[t].visibility),
         DefKind::Const(c) => Some(Access {
             visibility: ast.consts[c].visibility,

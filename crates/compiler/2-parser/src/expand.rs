@@ -782,15 +782,20 @@ pub fn expand_for_new_structs(ast: &mut Ast) -> Vec<ParseError> {
 /// The enum or struct `r` goes through: in the module it's written in, or else the only one
 /// by that name.
 fn reflected_type(ast: &Ast, r: &Reflected) -> Option<Id<Struct>> {
-    let name = &r.of.name().name;
+    // `Url::Scheme`, the enum written as a field's type in `Url`, or else a type `Scheme`.
+    (r.of.nested()).and_then(|nested| type_named(ast, r.module, &nested)).or_else(|| type_named(ast, r.module, &r.of.name().name))
+}
+
+/// The enum or struct called `name`: `module`'s, or else the only one there is.
+fn type_named(ast: &Ast, module: som_ast::ModuleId, name: &str) -> Option<Id<Struct>> {
     let found: Vec<(som_ast::ModuleId, Id<Struct>)> = ast.modules.iter_with_ids()
         .flat_map(|(m, module)| module.items.iter().map(move |item| (m, item)))
         .filter_map(|(m, item)| match item {
-            som_ast::Item::Struct(s) if ast.structs[*s].name.name == *name => Some((m, *s)),
+            som_ast::Item::Struct(s) if *ast.structs[*s].name.name == *name => Some((m, *s)),
             _ => None,
         })
         .collect();
-    (found.iter().find(|(m, _)| *m == r.module))
+    (found.iter().find(|(m, _)| *m == module))
         .or_else(|| (found.len() == 1).then(|| &found[0]))
         .map(|&(_, s)| s)
 }

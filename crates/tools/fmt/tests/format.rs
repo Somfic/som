@@ -40,6 +40,14 @@ fn a_types_bang_is_beside_it_and_a_nots_beside_its_value() {
 }
 
 #[test]
+fn an_enum_as_a_fields_type_is_laid_out_as_any_enum() {
+    check(
+        "struct Url {\n  scheme:enum{Http,Https}=Https\n  mode: enum { A, B } ?\n}\n",
+        "struct Url {\n    scheme: enum { Http, Https } = Https\n    mode: enum { A, B }?\n}\n",
+    );
+}
+
+#[test]
 fn joins_a_list_that_fits_and_puts_its_commas_back() {
     // `-b` on a line of its own is the next argument; `- b` goes on with the one before.
     check(

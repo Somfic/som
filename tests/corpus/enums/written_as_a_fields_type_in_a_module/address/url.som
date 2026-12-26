@@ -1,0 +1,3 @@
+pub struct Url {
+    pub scheme: enum { Http, Https }
+}

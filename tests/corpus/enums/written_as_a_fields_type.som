@@ -1,0 +1,65 @@
+// expect: exit 42
+
+use som::io
+
+/// `enum { … }` as a field's type is an enum of its own, named after the struct and the field: `Url::Scheme`.
+@Eq @Hash
+struct Url {
+    /// How it's asked for.
+    scheme: enum { Http, Https } = Https
+    port: u16
+}
+
+impl Url {
+    fn scheme(&self) -> Self::Scheme = .scheme
+}
+
+impl Url::Scheme {
+    fn port(self) -> u16 = match self {
+        Http => 80
+        Https => 443
+    }
+}
+
+impl Display for Url::Scheme {
+    prop display_len: usize = (if *self == Url::Scheme::Http "plain" else "secure").display_len
+    fn display(&self, to: *[u8]) = (if *self == Url::Scheme::Http "plain" else "secure").display(to)
+}
+
+/// Holding values, optional, in a list, with a default and with numbers; a name of several words.
+struct Style {
+    fill_kind: enum {
+        Solid(i32)
+        Pattern { width: i32 = 3, name: string }
+    }
+    blend: enum { Over, Add }?
+    sides: List < enum { Left, Right } >
+    weight: enum: i32 { Thin = 4, Thick = 9 }
+}
+
+type Fill = Style::FillKind
+
+/// The field's type by the field's name, as any field's.
+fn same(scheme: Url::scheme) -> Url::Scheme = scheme
+
+fn size(fill: &Fill) -> i32 = match fill {
+    Solid(n) => n
+    Pattern { width, .. } => width
+}
+
+fn main() -> i32 {
+    let url = Url { port: 1 }
+    let plain = Url { scheme: Http, port: 1 }
+    if url == plain { return 1 }
+    if url.scheme() != Url::Scheme::Https { return 2 }
+    if same(url.scheme).port() != 443 { return 3 }
+    if "{plain.scheme}" != "plain" { return 4 }
+
+    let mut style = Style { fill_kind: Style::FillKind::Solid(20), blend: none, sides: List::empty(), weight: Thick }
+    style.sides.push(Style::Sides::Left)
+    style.blend = Style::Blend::Add
+    let filled = size(&style.fill_kind)
+    style.fill_kind = Style::FillKind::Pattern { name: "dots" }
+    let blended = if style.blend { 9 } else { 0 }
+    filled + size(&style.fill_kind) + blended + (style.weight as i32) + style.sides.len as i32
+}
