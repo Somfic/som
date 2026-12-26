@@ -160,13 +160,12 @@ impl Lowerer<'_> {
         let inline = self.any_inline(ty);
         let mut b = Shim::new(span, unit, &[pointer]);
         let at = b.value_at(ty, inline, &mut self.mir.types);
-        let usize = self.mir.types.usize;
         let value = b.local(ty);
         b.assign(
             Place::local(value),
             Rvalue::Intrinsic {
                 intrinsic: Intrinsic::Take,
-                args: vec![Operand::Copy(Place::local(at)), int(0, usize)],
+                args: vec![Operand::Copy(Place::local(at))],
                 ty,
             },
         );
@@ -208,13 +207,12 @@ impl Lowerer<'_> {
         let inline = self.any_inline(ty);
         let mut b = Shim::new(span, ret, &shim_params);
         let at = b.value_at(ty, inline, &mut self.mir.types);
-        let usize = self.mir.types.usize;
         let lent = b.local(receiver);
         b.assign(
             Place::local(lent),
             Rvalue::Intrinsic {
-                intrinsic: Intrinsic::Offset,
-                args: vec![Operand::Copy(Place::local(at)), int(0, usize)],
+                intrinsic: Intrinsic::At,
+                args: vec![Operand::Copy(Place::local(at))],
                 ty: receiver,
             },
         );
@@ -342,7 +340,7 @@ impl FnBuilder<'_, '_> {
         };
         let put = Rvalue::Intrinsic {
             intrinsic: Intrinsic::Put,
-            args: vec![at, int(0, usize), value],
+            args: vec![at, value],
             ty: unit,
         };
         let moved = self.temp(unit, span.clone());
@@ -418,11 +416,10 @@ impl FnBuilder<'_, '_> {
             };
             self.temp_read(at_ty, at, span.clone())
         };
-        let usize = self.l.mir.types.usize;
         let to = self.l.mir.types.intern(Ty::Ref { mutable, to: ty });
         let lent = Rvalue::Intrinsic {
-            intrinsic: Intrinsic::Offset,
-            args: vec![at, int(0, usize)],
+            intrinsic: Intrinsic::At,
+            args: vec![at],
             ty: to,
         };
         let reference = self.temp(to, span.clone());
@@ -539,12 +536,11 @@ impl Shim {
         let at_ty = types.intern(Ty::Ptr(ty));
         let slot = self.typed_pointer(at_ty, types);
         let at = self.local(at_ty);
-        let usize = types.usize;
         self.assign(
             Place::local(at),
             Rvalue::Intrinsic {
                 intrinsic: Intrinsic::Take,
-                args: vec![Operand::Copy(Place::local(slot)), int(0, usize)],
+                args: vec![Operand::Copy(Place::local(slot))],
                 ty: at_ty,
             },
         );

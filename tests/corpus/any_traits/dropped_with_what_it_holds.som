@@ -15,17 +15,16 @@ impl Named for Loud {
 
 impl Drop for Loud {
     fn drop(&mut self) {
-        let n = *self.drops.at(0);
-        self.drops.put(0, n + 1);
+        let n = *self.drops.at();
+        self.drops.put(n + 1);
     }
 }
 
 struct Holder { named: any Named }
 
 fn main() -> i32 {
-    let mut drops = mem::null<i32>();
-    drops.resize(1);
-    drops.put(0, 0);
+    let drops = mem::alloc<i32>();
+    drops.put(0);
     {
         let a: any Named = Loud { drops };
         let b = Holder { named: Loud { drops } };
@@ -33,7 +32,7 @@ fn main() -> i32 {
     }
     let c: any Named = Loud { drops };
     drop(c);
-    let n = *drops.at(0);
+    let n = *drops.at();
     drops.free();
     n
 }

@@ -382,12 +382,12 @@ impl Emitter<'_> {
                 ))
             }
             Intrinsic::Free => Expr::atom(format!("({FREE}({p}), 0)")),
-            Intrinsic::Take => Expr::atom(format!("{p}[{}]", arg(1))),
+            Intrinsic::Take => Expr::compound(format!("*{p}")),
             Intrinsic::Put => {
-                let (i, value) = (arg(1), arg(2));
-                Expr::atom(format!("({p}[{i}] = {value}, 0)"))
+                let value = arg(1);
+                Expr::atom(format!("(*{p} = {value}, 0)"))
             }
-            Intrinsic::Offset => Expr::compound(format!("{p} + {}", arg(1))),
+            Intrinsic::At => Expr::atom(p),
             Intrinsic::View => {
                 let len = arg(1);
                 Expr::atom(format!("({}){{{p}, {len}}}", self.ty(ty)))

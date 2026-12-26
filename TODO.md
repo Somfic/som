@@ -1719,11 +1719,7 @@ False errors (safe, but rejected):
 
 ### Found making `*[T]` (2026-12-26)
 
-- [ ] **`mem::size_of<T>()` is 0 in a type's constant**, without an error: `struct A { xs: [i32; @size()] }` of
-  `fn size() -> usize = mem::size_of<i32>()` is a `[i32; 0]`. `align_of`, `type_id` and `type_name` are given after types
-  are too. Expected its size, or an error that it isn't known there. `string`'s `HEADER` is written out for it.
-- [ ] **A pointer into a local can't be moved by bytes while compiling**: `(&mut made as * + 4)` is "can't use bytes on
-  from a local yet". With this and the one above, `*T`'s built-in `at`, `take` and `put` can't be som code built on `* + n`.
-- [ ] **`*T` still has an index and `resize`**, which are `*[T]`'s to have: `Rc`, `Arc`, `Error`, `task` hold one `T` and write
-  `.at(0)`, `.resize(1)`. `string` and `Display::display`'s `to: *u8` index a `*u8` nothing says the size of, and would need
-  their bounds proven as a `*[u8]`.
+- [ ] **A call in a type can't be given type arguments**: `[i32; @mem::size_of<i64>()]` is "missing `(`" at the `<`. Written
+  through a function without them, `fn number_bytes() -> usize = mem::size_of<i64>()` and `[i32; @number_bytes()]`.
+- [ ] **What's known of a slice of slots isn't followed through a chain**: `to.part(at, 4).put(0, x)` doesn't know the part has 4,
+  where `let part = to.part(at, 4)` and `part.put(0, x)` does.

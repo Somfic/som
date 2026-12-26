@@ -524,12 +524,9 @@ som_lang::named_enum! {
 }
 
 som_lang::named_enum! {
-    /// Raw memory operations that nothing checks: what the standard library's `impl<T> *[T]`,
-    /// whose `@require`s do, is built on.
+    /// Raw memory operations that nothing checks: a `*T`'s, on the one `T` it
+    /// points to. The standard library's `impl<T> *[T]`, whose `@require`s do, is built on them.
     pub enum PointerMethod {
-        /// `p` becomes room for `count` `T`s, keeping what fits. A null `p` starts empty.
-        /// Copies of the old pointer aren't valid any more.
-        Resize = "resize",
         Free = "free",
         /// Copied or moved out.
         Take = "take",
@@ -537,8 +534,6 @@ som_lang::named_enum! {
         Put = "put",
         At = "at",
         AtMut = "at_mut",
-        View = "view",
-        ViewMut = "view_mut",
         IsNull = "is_null",
         /// Of a `*T`, to the first of a number of `T`s: that many, as a `*[T]`.
         Many = "many",
@@ -557,10 +552,8 @@ impl PointerMethod {
     /// Arguments after the pointer.
     pub fn arity(self) -> usize {
         match self {
-            PointerMethod::Free | PointerMethod::IsNull | PointerMethod::Capacity => 0,
-            PointerMethod::Put => 2,
-            _ if self.counts() => 0,
-            _ => 1,
+            PointerMethod::Put | PointerMethod::Many => 1,
+            _ => 0,
         }
     }
 

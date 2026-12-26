@@ -5,7 +5,7 @@ extern {
     fn qsort(items: *, count: usize, size: usize, compare: *);
 }
 
-fn by_value(a: *, b: *) -> i32 = *(a as *i32).at(0) - *(b as *i32).at(0);
+fn by_value(a: *, b: *) -> i32 = *(a as *i32).at() - *(b as *i32).at();
 
 fn main() -> i32 {
     let mut numbers = [5, 2, 9, 1];

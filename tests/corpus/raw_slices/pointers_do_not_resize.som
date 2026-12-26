@@ -1,0 +1,9 @@
+// expect: error UnknownMethod
+
+use som::mem
+
+fn main() -> i32 {
+    let mut p = mem::alloc<i32>()
+    p.resize(3)
+    0
+}

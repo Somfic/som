@@ -92,22 +92,22 @@ pub fn call(
     (value, deduplicated(state.errors))
 }
 
-/// Each `mem::size_of<T>()` gives `T`'s size, as C lays it out, `align_of` its alignment,
-/// `type_id` a number for it and `type_name` its name.
+/// What `func` gives, if it's one that measures a type: `mem::size_of<T>()` gives `T`'s size, as C
+/// lays it out, `align_of` its alignment, `type_id` a number for it and `type_name` its name.
+fn measured(mir: &Mir, func: FuncId) -> Option<ConstKind> {
+    let &(measure, ty) = mir.measures.get(&func)?;
+    Some(match measure {
+        Measure::SizeOf => ConstKind::Int(som_mir::layout(mir, ty)?.size as i128),
+        Measure::AlignOf => ConstKind::Int(som_mir::layout(mir, ty)?.align as i128),
+        Measure::TypeId => ConstKind::Int(i128::from(mir.type_id(ty))),
+        Measure::TypeName => ConstKind::Str(mir.display_ty(ty)),
+    })
+}
+
+/// Each function that measures a type gives what it [`measured`].
 fn measures(mir: &mut Mir) {
-    let measured: Vec<(FuncId, ConstKind)> = (mir.measures.iter())
-        .filter_map(|(&f, &(measure, ty))| {
-            Some((
-                f,
-                match measure {
-                    Measure::SizeOf => ConstKind::Int(som_mir::layout(mir, ty)?.size as i128),
-                    Measure::AlignOf => ConstKind::Int(som_mir::layout(mir, ty)?.align as i128),
-                    Measure::TypeId => ConstKind::Int(i128::from(mir.type_id(ty))),
-                    Measure::TypeName => ConstKind::Str(mir.display_ty(ty)),
-                },
-            ))
-        })
-        .collect();
+    let measured: Vec<(FuncId, ConstKind)> =
+        (mir.measures.keys()).filter_map(|&f| Some((f, measured(mir, f)?))).collect();
     for (func, kind) in measured {
         let span = mir.funcs[func].span.clone();
         let ret = mir.funcs[func].ret;

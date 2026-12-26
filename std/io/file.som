@@ -17,10 +17,11 @@ impl File<Read> {
     /// Everything from here to the end.
     pub fn read_all(&mut self) -> string! {
         let mut bytes: List<u8> = List::empty()
-        let chunk: *u8 = c::malloc(4096) as *u8
+        let chunk = (c::malloc(4096) as *u8).many(4096)
         loop {
-            let n = c::fread(chunk as *, 1, 4096, .ptr)
-            for i in 0..n as usize {
+            let n = c::fread(chunk as *, 1, 4096, .ptr) as usize
+            if n > 4096 @impossible
+            for i in 0..n {
                 bytes.push(chunk.take(i))
             }
             break if n < 4096
@@ -55,11 +56,12 @@ impl File<Read> {
             if c::fseeko(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)) }
         }
         let mut bytes: List<u8> = List::with_capacity(length)
-        let chunk: *u8 = c::malloc(65536) as *u8
+        let chunk = (c::malloc(65536) as *u8).many(65536)
         let mut left = length
         while left > 0 {
             let want = left.min(65536)
             let n = c::fread(chunk as *, 1, want, .ptr) as usize
+            if n > 65536 @impossible
             for i in 0..n { bytes.push(chunk.take(i)) }
             left -= n
             break if n < want
@@ -184,7 +186,8 @@ impl Iterator for Lines {
         }
 
         let mut len = n as usize
-        let bytes = .buf as *u8
+        let bytes = (.buf as *u8).many(.cap)
+        if len > .cap @impossible
         if len > 0 && bytes.take(len - 1) == 10 {
             len = len - 1 // drop trailing '\n'
         }
@@ -205,7 +208,9 @@ impl Lines {
                 .cap = if .cap == 0 { 128 } else { .cap * 2 }
                 .buf = c::realloc(.buf, .cap)
             }
-            (.buf as *u8).put(len, ch as u8)
+            let bytes = (.buf as *u8).many(.cap)
+            if len >= .cap @impossible
+            bytes.put(len, ch as u8)
             len = len + 1
             break if ch == 10
         }

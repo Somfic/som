@@ -9,7 +9,7 @@ enum Own { A }
 
 impl Display for Own {
     prop display_len: usize = 3;
-    fn display(&self, to: *u8) { "own".display(to); }
+    fn display(&self, to: *[u8]) { "own".display(to); }
 }
 
 fn main() -> i32 {

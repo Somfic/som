@@ -241,15 +241,12 @@ impl Prover<'_> {
     /// or `let list: List<i32> = [1, 2, 3]` through `From`'s `@effect .len = N`: what it says
     /// of what it makes is known of `list`.
     fn learn_made(&mut self, def: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
-        // `p.many(4)` and `p.view(4)`: as many as it says.
-        if let Some(name) = match self.typed.pointer_method(value) {
-            Some(PointerMethod::Many) => Some(som_lang::CAPACITY),
-            Some(PointerMethod::View | PointerMethod::ViewMut) => Some(som_lang::LEN),
-            _ => None,
-        } && let Expr::MethodCall { args, .. } = &self.ast.exprs[value]
+        // `p.many(4)`: as many as it says.
+        if self.typed.pointer_method(value) == Some(PointerMethod::Many)
+            && let Expr::MethodCall { args, .. } = &self.ast.exprs[value]
         {
             let mut path = path;
-            path.push(name.into());
+            path.push(som_lang::CAPACITY.into());
             return self.learn_count(Place::Path { root: def, path }, args[0]);
         }
         let Some((func, given, type_args)) = self.maker(value) else {
@@ -531,6 +528,8 @@ impl Prover<'_> {
             Some(Expr::Block { stmts, value: Some(inner) }) if stmts.is_empty() => {
                 return self.check_ensures(func, Some(*inner), span);
             }
+            // It stops the program here, so it gives nothing.
+            Some(Expr::Fail(_) | Expr::Impossible) => return,
             // `match e { A => 0, B => 1 }`: each arm gives it, where its pattern matches.
             Some(Expr::Match { .. }) if let Some(copy) = value.and_then(|v| self.typed.chosen_match(v)) => {
                 return self.check_ensures(func, Some(copy), span);

@@ -6,7 +6,7 @@ struct Missing { code: i32 }
 
 impl Display for Missing {
     prop display_len: usize = 7;
-    fn display(&self, to: *u8) { "missing".display(to); }
+    fn display(&self, to: *[u8]) { "missing".display(to); }
 }
 
 fn find(n: i32) -> i32! {

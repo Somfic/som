@@ -226,6 +226,9 @@ impl<'a> Lowerer<'a> {
             let span = self.ast.funcs.span(func).clone();
             let body = self.each_uniform_body(*uniforms, *set, span);
             self.mir.funcs[id].body = Some(body);
+        } else if let Some(intrinsic) = self.memory_intrinsic(def) {
+            let span = self.ast.funcs.span(func).clone();
+            self.mir.funcs[id].body = Some(self.intrinsic_body(id, intrinsic, span));
         } else if ast_func.body.is_some() {
             self.queue.push((id, Job::Func(func, type_args.clone())));
         }

@@ -15,8 +15,8 @@ impl<T, N: usize> Iterator for ArrayIntoIter<T, N> {
     type Item = T
 
     fn next(&mut self) -> T? {
-        return none if .next == N
-        let items = &.items.value as *T
+        return none if .next >= N
+        let items = (&.items.value as *T).many(N)
         let value = items.take(.next)
         .next = .next + 1
         value
@@ -26,7 +26,7 @@ impl<T, N: usize> Iterator for ArrayIntoIter<T, N> {
 impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
     /// Drops the elements it hasn't given away.
     fn drop(&mut self) {
-        let items = &.items.value as *T
+        let items = (&.items.value as *T).many(N)
         for i in .next..N {
             drop(items.take(i))
         }
@@ -39,7 +39,7 @@ impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
 @contract make(i) => i < N
 pub fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] {
     let mut made: [T; N] = mem::zeroed()
-    let into = &mut made as *T
+    let into = (&mut made as *T).many(N)
     for i in 0..N {
         into.put(i, make(i))
     }
@@ -54,11 +54,11 @@ impl<T> Sized for [T] {
 impl<T> Index for [T] {
     type Item = T
 
-    fn at(&self, i: usize) -> &T = (self as *T).at(i)
+    fn at(&self, i: usize) -> &T = mem::offset(self as *T, i).at()
 }
 
 impl<T> IndexMut for [T] {
-    fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i)
+    fn at_mut(&mut self, i: usize) -> &mut T = mem::offset(self as *T, i).at_mut()
 }
 
 impl<T, N: usize> Sized for [T; N] {
@@ -68,11 +68,11 @@ impl<T, N: usize> Sized for [T; N] {
 impl<T, N: usize> Index for [T; N] {
     type Item = T
 
-    fn at(&self, i: usize) -> &T = (self as *T).at(i)
+    fn at(&self, i: usize) -> &T = mem::offset(self as *T, i).at()
 }
 
 impl<T, N: usize> IndexMut for [T; N] {
-    fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i)
+    fn at_mut(&mut self, i: usize) -> &mut T = mem::offset(self as *T, i).at_mut()
 }
 
 /// Up to `N` `T`s, kept in place: a `[T; N]` that knows how many of its places hold one, so
@@ -85,6 +85,7 @@ impl<T, N: usize> IndexMut for [T; N] {
 /// descriptor.entry_count = entries.len;
 /// descriptor.entries = entries.as_ptr() as *;
 /// ```
+@contract .len <= N
 pub struct Array<T, N: usize> {
     items: Manual < [T; N] >
     len: usize
@@ -103,7 +104,7 @@ impl<T, N: usize> Array<T, N> {
         if .len == N {
             @fail "an Array that's full"
         }
-        .as_ptr().put(.len, value)
+        .slots.put(.len, value)
         .len = .len + 1
     }
 
@@ -111,21 +112,24 @@ impl<T, N: usize> Array<T, N> {
     pub fn pop(&mut self) -> T? {
         return none if .len == 0
         .len = .len - 1
-        .as_ptr().take(.len)
+        .slots.take(.len)
     }
+
+    @contract result.capacity == N
+    prop slots: *[T] = (&.items.value as *T).many(N)
 
     /// Where its values are, one after another: for C.
     pub fn as_ptr(&self) -> *T = &.items.value as *T
 
-    pub fn as_slice(&self) -> &[T] = .as_ptr().view(.len)
+    pub fn as_slice(&self) -> &[T] = .slots.view(.len)
 
     @unchanged .len
-    pub fn as_slice_mut(&mut self) -> &mut [T] = .as_ptr().view_mut(.len)
+    pub fn as_slice_mut(&mut self) -> &mut [T] = .slots.view_mut(.len)
 
     @effect .len = 0
     pub fn clear(&mut self) {
         for i in 0..self.len {
-            drop(.as_ptr().take(i))
+            drop(.slots.take(i))
         }
         .len = 0
     }
@@ -138,11 +142,11 @@ impl<T, N: usize> Sized for Array<T, N> {
 impl<T, N: usize> Index for Array<T, N> {
     type Item = T
 
-    fn at(&self, index: usize) -> &T = .as_ptr().at(index)
+    fn at(&self, index: usize) -> &T = .slots.at(index)
 }
 
 impl<T, N: usize> IndexMut for Array<T, N> {
-    fn at_mut(&mut self, index: usize) -> &mut T = .as_ptr().at_mut(index)
+    fn at_mut(&mut self, index: usize) -> &mut T = .slots.at_mut(index)
 }
 
 impl<T, N: usize> Default for Array<T, N> {
@@ -176,8 +180,8 @@ impl<T, N: usize> Iterator for ArrayValues<T, N> {
     type Item = T
 
     fn next(&mut self) -> T? {
-        return none if .next == .array.len
-        let value = .array.as_ptr().take(.next)
+        return none if .next >= .array.len
+        let value = .array.slots.take(.next)
         .next = .next + 1
         value
     }
@@ -187,7 +191,7 @@ impl<T, N: usize> Drop for ArrayValues<T, N> {
     /// Drops the values it hasn't given away; the array then has none left to drop.
     fn drop(&mut self) {
         for i in .next..self.array.len {
-            drop(.array.as_ptr().take(i))
+            drop(.array.slots.take(i))
         }
         .array.len = 0
     }

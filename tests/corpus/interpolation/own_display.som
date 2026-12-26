@@ -7,7 +7,7 @@ struct Point { x: i32, y: i32 }
 impl Display for Point {
     prop display_len: usize = 4 + self.x.display_len + self.y.display_len;
 
-    fn display(&self, to: *u8) {
+    fn display(&self, to: *[u8]) {
         let text = "({self.x}, {self.y})";
         text.display(to);
     }

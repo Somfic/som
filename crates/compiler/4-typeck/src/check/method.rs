@@ -927,40 +927,25 @@ impl Checker<'_> {
             return Some(error);
         }
         self.records.pointer_methods.insert(call, kind);
-        // The first argument is a count or an index.
-        let usize = self.u.table.usize;
-        if let Some(&first) = args.first() {
-            self.expect(first, usize, None);
-        }
         Some(match kind {
-            // It changes the pointer it's called on into the new one.
-            PointerMethod::Resize => {
-                if let Expr::MethodCall { receiver, .. } = self.ast.exprs[call] {
-                    self.check_mutable(receiver, false);
-                }
-                unit
-            }
             PointerMethod::Free => unit,
             PointerMethod::Take => element,
             PointerMethod::Put => {
-                self.expect(args[1], element, None);
+                self.expect(args[0], element, None);
                 unit
             }
             PointerMethod::At | PointerMethod::AtMut => self.u.intern(Ty::Ref {
                 mutable: kind == PointerMethod::AtMut,
                 to: element,
             }),
-            PointerMethod::View | PointerMethod::ViewMut => {
-                let slice = self.u.intern(Ty::Slice(element));
-                self.u.intern(Ty::Ref {
-                    mutable: kind == PointerMethod::ViewMut,
-                    to: slice,
-                })
-            }
             PointerMethod::IsNull | PointerMethod::Release => bool,
             PointerMethod::Owners => element,
             PointerMethod::Capacity => unreachable!("a `*[T]`'s, read as a field"),
-            PointerMethod::Many => self.u.intern(Ty::PtrSlice(element)),
+            PointerMethod::Many => {
+                let usize = self.u.table.usize;
+                self.expect(args[0], usize, None);
+                self.u.intern(Ty::PtrSlice(element))
+            }
             PointerMethod::Retain => unit,
         })
     }

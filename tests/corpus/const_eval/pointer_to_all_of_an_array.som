@@ -3,8 +3,8 @@
 /// A pointer to an array, as one to its elements, goes through them while compiling too.
 fn filled() -> [i32; 3] {
     let mut made = [0; 3]
-    let mut into = &mut made as * as *i32
-    for i in 0..made.len { into.put(i, 5) }
+    let into = (&mut made as * as *i32).many(3)
+    for i in 0..3 { into.put(i, 5) }
     made
 }
 @const FILLED = filled()

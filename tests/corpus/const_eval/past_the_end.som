@@ -4,10 +4,10 @@ use som::mem;
 
 /// Unchecked pointer code reading past what it allocated.
 fn past_the_end() -> i32 {
-    let mut p = mem::null<i32>();
-    p.resize(2);
-    p.put(0, 1);
-    let value = p.take(5);
+    let p = mem::alloc<i32>();
+    p.put(1);
+    let next = (p as * + mem::size_of<i32>()) as *i32;
+    let value = next.take();
     p.free();
     value
 }

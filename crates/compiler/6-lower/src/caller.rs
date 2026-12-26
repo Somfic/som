@@ -132,6 +132,11 @@ impl Lowerer<'_> {
                     && !self.ast.funcs[func].test
             })
         };
+        // Called by C's `main`, which has no location to give.
+        let main_exit = self.names.lang_func(som_lang::LangFunc::MainExit);
+        let from_c = |id: &FuncId| {
+            origin.get(id).is_some_and(|&func| Some(self.names.func(func)) == main_exit)
+        };
         let callees = |body: &Body| -> Vec<FuncId> {
             (body.blocks.iter())
                 .flat_map(|block| &block.stmts)
@@ -142,7 +147,7 @@ impl Lowerer<'_> {
                 .collect()
         };
         let calls: Vec<(FuncId, Vec<FuncId>)> = (self.mir.funcs.own_with_ids())
-            .filter(|(id, _)| in_std(id))
+            .filter(|(id, _)| in_std(id) && !from_c(id))
             .filter_map(|(id, f)| Some((id, callees(f.body.as_ref()?))))
             .collect();
         // A base's are as they were made.

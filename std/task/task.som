@@ -25,16 +25,16 @@ struct Work<I, T> { given: I, work: fn(I) -> T, made: *T }
 
 fn start<I, T>(with: *) {
     let at = with as *Work<I, T>
-    let asked = at.take(0)
+    let asked = at.take()
     at.free()
     let made = asked.made
     let work = asked.work
-    made.put(0, work(asked.given))
+    made.put(work(asked.given))
 }
 
 fn drop_given<I, T>(with: *) {
     let at = with as *Work<I, T>
-    let asked = at.take(0)
+    let asked = at.take()
     at.free()
     let made = asked.made
     made.free()
@@ -42,7 +42,7 @@ fn drop_given<I, T>(with: *) {
 
 fn drop_made<T>(at: *) {
     let made = at as *T
-    let _made = made.take(0)
+    let _made = made.take()
     made.free()
 }
 
@@ -50,11 +50,9 @@ fn drop_made<T>(at: *) {
 /// in, and holds no reference: the job may outlive the function that asks for it. What several jobs
 /// use goes in an `Arc`.
 pub fn run<I: Parallel + Owned, T: Parallel>(given: I, work: fn(I) -> T) -> Job<T> {
-    let mut made = mem::null<T>()
-    made.resize(1)
-    let mut with = mem::null<Work<I, T>>()
-    with.resize(1)
-    with.put(0, Work { given, work, made })
+    let made = mem::alloc<T>()
+    let with = mem::alloc<Work<I, T>>()
+    with.put(Work { given, work, made })
     let job = som_threads_job_start(start<I, T>, drop_given<I, T>, drop_made<T>, with as *, made as *)
     Job { job, made, taken: false }
 }
@@ -78,7 +76,7 @@ impl<T> Job<T> {
 
     fn take(&mut self) -> T {
         .taken = true
-        let made = .made.take(0)
+        let made = .made.take()
         .made.free()
         made
     }

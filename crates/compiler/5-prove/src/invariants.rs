@@ -35,15 +35,43 @@ impl Prover<'_> {
         }
     }
 
-    /// What invariant `invariant` says of the one at `base`.
+    /// What invariant `invariant` says of the `ty` at `base`: of an `Array<i32, 4>`, its `N` is 4.
     pub(crate) fn invariant_at(
         &mut self,
         invariant: Id<Func>,
+        ty: TypeId,
         base: Value<Place>,
     ) -> Option<Cond<Place>> {
         let body = self.ast.funcs[invariant].body?;
         let this = *self.names.params(invariant).first()?;
-        let through = move |def: DefId| (def == this).then(|| base.clone());
+        let Ty::Struct(_, args) = self.typed.ty(self.through_ref(ty)) else {
+            return None;
+        };
+        let args = args.clone();
+        self.invariant_with(body, this, &args, base)
+    }
+
+    /// The same, of one of a type with `args`.
+    fn invariant_with(
+        &mut self,
+        body: Id<Expr>,
+        this: DefId,
+        args: &[TypeId],
+        base: Value<Place>,
+    ) -> Option<Cond<Place>> {
+        let mut binds = vec![(this, base)];
+        let declared = self.through_ref(self.typed.local(this));
+        if let Ty::Struct(_, params) = self.typed.ty(declared) {
+            for (param, &arg) in params.clone().into_iter().zip(args) {
+                if let Ty::Param(def) = *self.typed.ty(param)
+                    && matches!(self.typed.ty(arg), Ty::Value(_) | Ty::Param(_))
+                    && let Some(value) = self.generic_value(arg)
+                {
+                    binds.push((def, value));
+                }
+            }
+        }
+        let through = move |def: DefId| binds.iter().find(|(d, _)| *d == def).map(|(_, v)| v.clone());
         Some(self.cond(body, true, &through))
     }
 
@@ -95,19 +123,33 @@ impl Prover<'_> {
 
     /// What's always so of the `ty` at `base`, and of its fields, fields of fields: a
     /// `ListIntoIter`'s `list` is a `List`, whose `len` is at most its room.
-    fn assume_held(&mut self, mut ty: TypeId, base: Value<Place>, depth: usize) {
+    fn assume_held(&mut self, ty: TypeId, base: Value<Place>, depth: usize) {
+        self.assume_held_with(ty, &[], base, depth);
+    }
+
+    /// The same, of a field's type `ty`, which names its struct's parameters: each is `given`'s.
+    fn assume_held_with(&mut self, ty: TypeId, given: &[(DefId, TypeId)], base: Value<Place>, depth: usize) {
         const DEEPEST: usize = 3;
-        for invariant in self.invariants_of(ty) {
-            if let Some(cond) = self.invariant_at(invariant, base.clone()) {
+        let Ty::Struct(owner, args) = self.typed.ty(self.through_ref(ty)) else {
+            return;
+        };
+        let owner = *owner;
+        let args: Vec<TypeId> = (args.iter())
+            .map(|&arg| match *self.typed.ty(arg) {
+                Ty::Param(def) => given.iter().find(|(d, _)| *d == def).map_or(arg, |&(_, ty)| ty),
+                _ => arg,
+            })
+            .collect();
+        for invariant in self.contracts_of(owner) {
+            let (Some(body), Some(&this)) =
+                (self.ast.funcs[invariant].body, self.names.params(invariant).first())
+            else {
+                continue;
+            };
+            if let Some(cond) = self.invariant_with(body, this, &args, base.clone()) {
                 self.facts.assume(&cond);
             }
         }
-        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
-            ty = to;
-        }
-        let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
-            return;
-        };
         let DefKind::Struct(s) = self.names.def(owner).kind else {
             return;
         };
@@ -121,11 +163,14 @@ impl Prover<'_> {
             .zip(self.typed.fields(s))
             .map(|(field, &ty)| (field.name.name.clone(), ty))
             .collect();
+        let given: Vec<(DefId, TypeId)> =
+            self.names.struct_params(s).iter().copied().zip(args).collect();
         for (name, field_ty) in fields {
             let mut inner = path.clone();
             inner.push(name);
-            self.assume_held(
+            self.assume_held_with(
                 field_ty,
+                &given,
                 Value::place(Place::Path { root, path: inner }),
                 depth + 1,
             );
@@ -143,7 +188,7 @@ impl Prover<'_> {
         };
         let ty = self.typed.local(this);
         for invariant in self.invariants_of(ty) {
-            let Some(cond) = self.invariant_at(invariant, Value::place(Place::var(this))) else {
+            let Some(cond) = self.invariant_at(invariant, ty, Value::place(Place::var(this))) else {
                 continue;
             };
             let cond = self.without_empty(cond);
@@ -156,14 +201,15 @@ impl Prover<'_> {
 
     /// `List { mem, len: 0 }`: its `@contract`s have to hold of what it's made with.
     pub(crate) fn check_invariants_made(&mut self, made: Id<Expr>, root: DefId) {
-        let invariants = self.invariants_of(self.typed.expr(made));
+        let ty = self.typed.expr(made);
+        let invariants = self.invariants_of(ty);
         if invariants.is_empty() {
             return;
         }
         let mark = self.facts.mark();
         self.learn_made_fields(root, made);
         for invariant in invariants {
-            let Some(cond) = self.invariant_at(invariant, Value::place(Place::var(root))) else {
+            let Some(cond) = self.invariant_at(invariant, ty, Value::place(Place::var(root))) else {
                 continue;
             };
             let cond = self.without_empty(cond);
@@ -193,7 +239,7 @@ impl Prover<'_> {
             for invariant in invariants {
                 let cond = base
                     .clone()
-                    .and_then(|base| self.invariant_at(invariant, Value::place(base)))
+                    .and_then(|base| self.invariant_at(invariant, ty, Value::place(base)))
                     .map(|cond| self.without_empty(cond));
                 if cond.as_ref().is_some_and(|cond| self.facts.holds(cond)) {
                     continue;

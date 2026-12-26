@@ -719,7 +719,7 @@ impl Prover<'_> {
                 continue;
             };
             let base = Value::place(Place::var(this));
-            let Some(cond) = self.invariant_at(contract, base) else {
+            let Some(cond) = self.invariant_at(contract, self.typed.local(this), base) else {
                 continue;
             };
             let of = Attribute::StructContract {

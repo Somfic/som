@@ -27,7 +27,7 @@ impl Parallel for Error {}
 
 impl Drop for Error {
     fn drop(&mut self) {
-        let _data = .data.take(0)
+        let _data = .data.take()
         .data.free()
     }
 }
@@ -40,16 +40,15 @@ pub enum Outcome<T> {
 
 /// `fail value`: an `Error` holding `value`.
 fn error_of<E: Display>(value: E) -> Error {
-    let mut data = mem::null<ErrorData>()
-    data.resize(1)
-    data.put(0, ErrorData { what: value, context: List::empty(), cause: List::empty() })
+    let data = mem::alloc<ErrorData>()
+    data.put(ErrorData { what: value, context: List::empty(), cause: List::empty() })
     Error { data }
 }
 
 /// `fail "reading the port"` in the `else` of a failure: the same failure, with a line more
 /// saying what was being done.
 fn error_context(error: Error, text: string) -> Error {
-    let held = error.data.at_mut(0)
+    let held = error.data.at_mut()
     held.context.push(text)
     error
 }
@@ -58,7 +57,7 @@ fn error_context(error: Error, text: string) -> Error {
 /// the failure is kept as why.
 fn error_caused<E: Display>(cause: Error, value: E) -> Error {
     let error = error_of(value)
-    let held = error.data.at_mut(0)
+    let held = error.data.at_mut()
     held.cause.push(cause)
     error
 }
@@ -84,7 +83,7 @@ fn main_exit(outcome: Outcome<()>) -> i32 = match outcome {
 impl Error {
     /// The whole story, as it's shown.
     fn text(&self) -> string {
-        let data = .data.at(0)
+        let data = .data.at()
         let mut text = data.what.to_string()
         for i in 0..data.cause.len {
             text = "{text}: {data.cause[i]}"
@@ -99,5 +98,5 @@ impl Error {
 
 impl Display for Error {
     prop display_len: usize = .text().len
-    fn display(&self, to: *u8) = .text().display(to)
+    fn display(&self, to: *[u8]) = .text().display(to)
 }

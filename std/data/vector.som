@@ -135,19 +135,13 @@ impl<N: usize, T: Display> Display for Vector<N, T> {
         len
     }
 
-    fn display(&self, to: *u8) {
-        to.put(0, 40)
-        let mut at: usize = 1
+    fn display(&self, to: *[u8]) {
+        let mut at = "(".display_at(to, 0)
         for i in 0..N {
-            if i > 0 {
-                to.put(at, 44)
-                to.put(at + 1, 32)
-                at += 2
-            }
-            Display::display(&.components[i], to.at(at) as *u8)
-            at += .components[i].display_len
+            if i > 0 { at = ", ".display_at(to, at) }
+            at = .components[i].display_at(to, at)
         }
-        to.put(at, 41)
+        ")".display_at(to, at)
     }
 }
 

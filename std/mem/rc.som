@@ -9,22 +9,20 @@ pub struct Rc<T> {
 
 impl<T> Rc<T> {
     pub fn new(value: T) -> Self {
-        let mut ptr = null<RcBox<T>>()
-
-        ptr.resize(1)
-        ptr.put(0, RcBox { count: 1, value })
+        let ptr = alloc<RcBox<T>>()
+        ptr.put(RcBox { count: 1, value })
 
         Rc { ptr }
     }
 
-    pub fn get(&self) -> &T = &.ptr.at(0).value
+    pub fn get(&self) -> &T = &.ptr.at().value
 
-    pub prop count = .ptr.at(0).count
+    pub prop count = .ptr.at().count
 }
 
 impl<T> Share for Rc<T> {
     fn share(&self) -> Self {
-        let shared = .ptr.at_mut(0)
+        let shared = .ptr.at_mut()
 
         // increase reference count
         shared.count = shared.count + 1
@@ -35,12 +33,12 @@ impl<T> Share for Rc<T> {
 
 impl<T> Drop for Rc<T> {
     fn drop(&mut self) {
-        let shared = .ptr.at_mut(0)
+        let shared = .ptr.at_mut()
         shared.count = shared.count - 1
 
         if shared.count <= 0 {
             // last reference got dropped, free
-            let _last = .ptr.take(0)
+            let _last = .ptr.take()
             .ptr.free()
         }
     }

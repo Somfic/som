@@ -140,7 +140,7 @@ impl f64 {
         let mut end: * = null()
         let value = c::strtod(start, &mut end)
         // All of it read, up to the zero byte after it.
-        let after = (start as *u8).at(text.len) as *
+        let after = start as * + text.len
         if end != after return none
         value
     }

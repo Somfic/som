@@ -11,7 +11,7 @@ extern {
 struct Changed<T, F> { items: *[T], each: F }
 
 fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
-    let work = (with as *Changed<T, F>).at(0)
+    let work = (with as *Changed<T, F>).at()
     let each = work.each
     let items = work.items
     // The threads are given parts of the length `som_threads_run` is.
@@ -39,7 +39,7 @@ pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut List<T
 struct Made<T, F> { into: *[T], make: F }
 
 fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
-    let work = (with as *Made<T, F>).at(0)
+    let work = (with as *Made<T, F>).at()
     let make = work.make
     let into = work.into
     if to > into.capacity @impossible

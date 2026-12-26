@@ -5,14 +5,13 @@
 use som::mem
 
 fn counted() -> i32 {
-    let mut count = mem::null<usize>()
-    count.resize(1)
-    count.put(0, 1)
+    let count = mem::alloc<usize>()
+    count.put(1)
     count.retain()
     let shared = count.owners()
     let first = count.release()
     let last = count.release()
-    count.put(0, usize::MAX)
+    count.put(usize::MAX)
     count.retain()
     let literal = count.release()
     let kept = count.owners() == usize::MAX

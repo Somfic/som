@@ -1,15 +1,15 @@
 // expect: exit 12
 
+/// A `*T` points to one `T`: made, moved in and out, and given back by hand.
 use som::mem;
 
 fn main() -> i32 {
-    let mut p: *i32 = null() as *i32;
-    let was_null = p.is_null();
-    p.resize(3);
-    p.put(0, 3);
-    p.put(1, 4);
-    p.put(2, 5);
-    let sum = p.take(0) + p.take(1) + *p.at(2);
+    let nothing = mem::null<i32>();
+    let p = mem::alloc<i32>();
+    if !nothing.is_null() || p.is_null() { return 1; }
+    p.put(5);
+    *p.at_mut() = *p.at() + 1;
+    let sum = p.take() + *p.at();
     p.free();
     sum
 }

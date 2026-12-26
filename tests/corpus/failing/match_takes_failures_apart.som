@@ -6,14 +6,14 @@ struct NotFound { path: string }
 
 impl Display for NotFound {
     prop display_len: usize = "{self.path} not found".len;
-    fn display(&self, to: *u8) { "{self.path} not found".display(to); }
+    fn display(&self, to: *[u8]) { "{self.path} not found".display(to); }
 }
 
 enum ParseError { Empty, BadDigit { at: usize } }
 
 impl Display for ParseError {
     prop display_len: usize = 9;
-    fn display(&self, to: *u8) { "bad input".display(to); }
+    fn display(&self, to: *[u8]) { "bad input".display(to); }
 }
 
 fn load(what: i32) -> i32! {

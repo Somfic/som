@@ -264,6 +264,12 @@ named_enum! {
         TypeId = "type_id",
         /// `mem::type_name<T>()`: `T` as it is written.
         TypeName = "type_name",
+        /// `mem::reallocate(start, count)`: room for `count` `T`s, those at `start` moved there.
+        Reallocate = "reallocate",
+        /// `mem::slice_at(start, count)`: the `count` `T`s at `start`, lent.
+        SliceAt = "slice_at",
+        /// `mem::slice_at_mut(start, count)`: the same, to change them.
+        SliceAtMut = "slice_at_mut",
         /// `gpu::compute(f)`: a compute kernel's source in WGSL, made while compiling.
         Compute = "compute",
         /// `gpu::fragment_with_ray_queries(f)`: `fragment(f)` for a GPU with ray queries, its

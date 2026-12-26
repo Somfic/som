@@ -29,7 +29,7 @@ enum Problem { Odd, Big }
 
 impl Display for Problem {
     prop display_len: usize = 4;
-    fn display(&self, to: *u8) { "oops".display(to); }
+    fn display(&self, to: *[u8]) { "oops".display(to); }
 }
 
 fn half(n: i32) -> i32! {

@@ -9,7 +9,7 @@ struct Ground { heights: List<i32>, drops: *i32 }
 impl Parallel for Ground {}
 
 impl Drop for Ground {
-    fn drop(&mut self) { .drops.put(0, *.drops.at(0) + 1) }
+    fn drop(&mut self) { .drops.put(*.drops.at() + 1) }
 }
 
 struct Tile { ground: Arc<Ground>, height: i32 }

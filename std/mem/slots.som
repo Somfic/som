@@ -10,9 +10,7 @@ impl<T> *[T] {
     /// pointer from before aren't valid any more.
     @effect .capacity = capacity
     pub fn resize(&mut self, capacity: usize) {
-        let mut start = *self as *T
-        start.resize(capacity)
-        *self = start.many(capacity)
+        *self = reallocate(*self as *T, capacity).many(capacity)
     }
 
     /// Doubles how many slots it has, to at least 4.
@@ -24,25 +22,30 @@ impl<T> *[T] {
 
     /// Copies or moves out the value at `index`, leaving the slot empty.
     @require index < .capacity, "a slot in it"
-    pub fn take(self, index: usize) -> T = (self as *T).take(index)
+    pub fn take(self, index: usize) -> T = offset(self as *T, index).take()
 
     /// Moves `value` into an empty slot. Whatever was there isn't dropped.
     @require index < .capacity, "a slot in it"
-    pub fn put(self, index: usize, value: T) = (self as *T).put(index, value)
+    pub fn put(self, index: usize, value: T) = offset(self as *T, index).put(value)
 
     /// Borrows the value at `index`, which stays in its slot.
     @require index < .capacity, "a slot in it"
-    pub fn at(self, index: usize) -> &T = (self as *T).at(index)
+    pub fn at(self, index: usize) -> &T = offset(self as *T, index).at()
 
     @require index < .capacity, "a slot in it"
-    pub fn at_mut(self, index: usize) -> &mut T = (self as *T).at_mut(index)
+    pub fn at_mut(self, index: usize) -> &mut T = offset(self as *T, index).at_mut()
+
+    /// The `count` slots from `start` on.
+    @require start + count <= .capacity, "slots in it"
+    @contract result.capacity == count
+    pub fn part(self, start: usize, count: usize) -> *[T] = offset(self as *T, start).many(count)
 
     /// The first `count` slots, which must all hold values.
     @require count <= .capacity, "slots in it"
     @contract result.len == count
-    pub fn view(self, count: usize) -> &[T] = (self as *T).view(count)
+    pub fn view(self, count: usize) -> &[T] = slice_at(self as *T, count)
 
     @require count <= .capacity, "slots in it"
     @contract result.len == count
-    pub fn view_mut(self, count: usize) -> &mut [T] = (self as *T).view_mut(count)
+    pub fn view_mut(self, count: usize) -> &mut [T] = slice_at_mut(self as *T, count)
 }

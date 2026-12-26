@@ -163,15 +163,13 @@ impl Machine<'_, '_> {
                 Value::Unit
             }
             Intrinsic::Take => {
-                let loc = at(self, count(&args[1], span)?)?;
-                self.read(&loc, element, span)?
+                self.read(&at(self, 0)?, element, span)?
             }
             Intrinsic::Put => {
-                let loc = at(self, count(&args[1], span)?)?;
-                self.write(&loc, element, args[2].clone(), span)?;
+                self.write(&at(self, 0)?, element, args[1].clone(), span)?;
                 Value::Unit
             }
-            Intrinsic::Offset => Value::Ref(at(self, count(&args[1], span)?)?),
+            Intrinsic::At => Value::Ref(at(self, 0)?),
             Intrinsic::View => Value::Slice {
                 start: p.clone(),
                 len: count(&args[1], span)?,
@@ -428,7 +426,7 @@ impl Machine<'_, '_> {
                     Root::Heap { offset, .. } | Root::Foreign { address: offset } => {
                         *offset = offset.wrapping_add(n as usize)
                     }
-                    Root::Local { .. } => return unsupported("bytes on from a local", span),
+                    Root::Local { .. } => loc = self.bytes_on(&loc, n, span)?,
                 }
                 Value::Ref(loc)
             }

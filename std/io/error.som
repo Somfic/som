@@ -56,13 +56,13 @@ impl IoError {
 
 impl Display for IoError {
     prop display_len: usize = .text().len
-    fn display(&self, to: *u8) = .text().display(to)
+    fn display(&self, to: *[u8]) = .text().display(to)
 }
 
 /// C's `errno`: why the last call into the C library failed.
 mod fn errno() -> i32 {
     @if WINDOWS {
-        return (c::_errno() as *i32).take(0)
+        return (c::_errno() as *i32).take()
     } else {
         return posix_errno()
     }
@@ -70,12 +70,12 @@ mod fn errno() -> i32 {
 
 fn posix_errno() -> i32 {
     @if MACOS {
-        return (c::__error() as *i32).take(0)
+        return (c::__error() as *i32).take()
     } else {
         @if WEB {
-            return (__errno_location() as *i32).take(0)
+            return (__errno_location() as *i32).take()
         } else {
-            return (c::__errno_location() as *i32).take(0)
+            return (c::__errno_location() as *i32).take()
         }
     }
 }

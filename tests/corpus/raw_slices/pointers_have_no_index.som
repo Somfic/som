@@ -1,0 +1,9 @@
+// expect: error WrongArgCount
+
+/// A `*T` points to one `T`, so there is no second.
+use som::mem
+
+fn main() -> i32 {
+    let p = mem::alloc<i32>()
+    p.take(1)
+}

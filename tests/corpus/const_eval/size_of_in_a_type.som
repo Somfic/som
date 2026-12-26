@@ -1,0 +1,17 @@
+// expect: exit 28
+
+/// How many bytes a type takes is known where a type's length is worked out.
+use som::mem
+
+struct Header { count: u32, at: i64 }
+
+fn header_bytes() -> usize = mem::size_of<Header>() + mem::align_of<u32>()
+
+fn number_bytes() -> usize = mem::size_of<i64>()
+
+struct Room { header: [u8; @header_bytes()], numbers: [i32; @number_bytes()] }
+
+fn main() -> i32 {
+    let room = Room { header: [0; @header_bytes()], numbers: [1; 8] }
+    (room.header.len + room.numbers.len) as i32
+}

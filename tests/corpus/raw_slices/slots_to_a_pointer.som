@@ -6,7 +6,7 @@ fn main() -> i32 {
     let slots = (&mut numbers as *i32).many(3)
     let start = slots as *i32
     let untyped = slots as *
-    if (untyped as *i32).take(1) != 20 { return 1 }
+    if (untyped as *i32).take() != 10 { return 1 }
     let again = start.many(slots.capacity)
     again.take(2)
 }

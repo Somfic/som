@@ -7,7 +7,7 @@ struct Bad { why: Rc<i32> }
 
 impl Display for Bad {
     prop display_len = 3
-    fn display(self: &Self, _to: *u8) {}
+    fn display(self: &Self, _to: *[u8]) {}
 }
 
 fn check(n: i32) -> i32!{

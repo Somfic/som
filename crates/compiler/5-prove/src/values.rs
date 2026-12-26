@@ -2,7 +2,7 @@
 
 use som_ast::{BinOp, Expr, Id, Ident, Stmt};
 use som_resolve::{DefId, DefKind};
-use som_typeck::Ty;
+use som_typeck::{PointerMethod, Ty};
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, Prover, Subst, as_is};
@@ -349,6 +349,7 @@ impl Prover<'_> {
         let (root, mut path) = base.into_path()?;
         path.push(field.name.clone());
         let place = Place::Path { root, path };
+        self.learn_slots(expr, object, &place, subst);
         // A slice's length is never below 0, whatever integer type it's read as.
         if is_len {
             let mut ty = self.typed.expr(object);
@@ -360,6 +361,41 @@ impl Prover<'_> {
             }
         }
         Some(Value::place(place))
+    }
+
+    /// `expr`, `object.slots` at `place`, of `prop slots: *[T] = p.many(n)`: it has `n` slots, each time
+    /// it's read, whatever `n` was before.
+    fn learn_slots(&mut self, expr: Id<Expr>, object: Id<Expr>, place: &Place, subst: Subst) {
+        let Some(&DefKind::Func(prop)) = self.typed.method(expr).map(|def| &self.names.def(def).kind) else {
+            return;
+        };
+        let (Some(body), Some(&this)) = (self.ast.funcs[prop].body, self.names.params(prop).first()) else {
+            return;
+        };
+        if self.typed.pointer_method(body) != Some(PointerMethod::Many) {
+            return;
+        }
+        let Expr::MethodCall { ref args, .. } = self.ast.exprs[body] else {
+            return;
+        };
+        let count = args[0];
+        let value = match self.type_arg_number(count, this, object) {
+            Some(value) => Some(value),
+            None => self.value_of(object, subst).and_then(|(base, _)| {
+                let through = move |def: DefId| (def == this).then(|| base.clone());
+                self.value_of(count, &through).filter(|(_, needs)| needs.is_empty())
+            }).map(|(value, _)| value),
+        };
+        let Place::Path { root, mut path } = place.clone() else {
+            return;
+        };
+        path.push(som_lang::CAPACITY.into());
+        let capacity = Place::Path { root, path };
+        self.facts.forget(|p| *p == capacity);
+        self.facts.unsigned(capacity.clone());
+        if let Some(value) = value {
+            self.facts.assume(&Cond::compare(&Value::place(capacity), Compare::Equal, &value));
+        }
     }
 
     /// `object.name` of a property whose body is a value of what it's read on: `3` of `prop

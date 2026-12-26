@@ -135,9 +135,19 @@ pub trait Display {
     /// How many bytes its text takes.
     prop display_len: usize
 
-    /// Writes its text at `to`, which has room for `display_len` bytes. It may write a zero
-    /// byte after them, which what's written next covers.
-    fn display(self: &Self, to: *u8)
+    /// Writes its text in `to`, which has `display_len` slots. A zero byte may go after them, as C
+    /// puts one: what's written next covers it.
+    fn display(self: &Self, to: *[u8])
+
+    /// Writes its text in `to` from slot `at` on, and gives the slot after it: for one part of a
+    /// longer text, `at = self.x.display_at(to, at)`.
+    fn display_at(self: &Self, to: *[u8], at: usize) -> usize {
+        let len = .display_len
+        let end = at + len
+        if end > to.capacity @impossible
+        .display(to.part(at, len))
+        end
+    }
 
     /// Its text, as a `string` of its own: `"{self}"`.
     pub fn to_string(self: &Self) -> string = "{self}"
@@ -230,7 +240,7 @@ impl<T: Integer> One for T {
 /// that implements `Display` itself is shown its own way.
 impl<T: enum> Display for T {
     prop display_len: usize = match self { @for v in T { v => @name(v).len, } }
-    fn display(&self, to: *u8) = match self { @for v in T { v => @name(v).display(to), } }
+    fn display(&self, to: *[u8]) = match self { @for v in T { v => @name(v).display(to), } }
 }
 
 /// Two arrays are equal if each item is.

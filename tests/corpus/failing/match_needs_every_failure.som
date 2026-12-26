@@ -6,7 +6,7 @@ enum Bad { Early, Late }
 
 impl Display for Bad {
     prop display_len: usize = 3;
-    fn display(&self, to: *u8) { "bad".display(to); }
+    fn display(&self, to: *[u8]) { "bad".display(to); }
 }
 
 fn go(n: i32) -> i32! {

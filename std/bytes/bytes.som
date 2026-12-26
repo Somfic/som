@@ -64,7 +64,7 @@ impl Reader {
 
     pub fn read_f32(&mut self) -> f32! {
         let mut bits = .read_u32()?
-        (&mut bits as *f32).take(0)
+        (&mut bits as *f32).take()
     }
 
     /// A count of things each at least `least` bytes long, which the bytes after it must be able to hold: one that couldn't be fails, naming `what`, so a count that is wrong can't

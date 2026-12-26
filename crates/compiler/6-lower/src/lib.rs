@@ -21,6 +21,7 @@ mod instances;
 mod interp;
 mod loops;
 mod matching;
+mod memory;
 mod optional;
 mod place;
 mod rvalue;

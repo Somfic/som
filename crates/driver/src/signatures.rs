@@ -766,7 +766,6 @@ fn method_changes(tree: &Tree, call: Id<Expr>, receiver: Id<Expr>) -> bool {
         return !matches!(
             method,
             PointerMethod::At
-                | PointerMethod::View
                 | PointerMethod::IsNull
                 | PointerMethod::Many
                 | PointerMethod::Capacity

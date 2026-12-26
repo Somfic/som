@@ -177,6 +177,13 @@ impl Machine<'_, '_> {
         if let Some(&shader) = self.mir().wgsl.get(&func) {
             return self.shader_source(shader, dest, span);
         }
+        // Run for a type, `[u8; @size()]`, it has no body that says so yet.
+        if let Some(kind) = measured(self.mir(), func) {
+            let ty = self.mir().funcs[func].ret;
+            let value = self.operand(&Operand::Const(Const { kind, ty }), span)?;
+            let (dest, ty) = dest;
+            return self.write(&dest, ty, value, span);
+        }
         let function = &self.mir().funcs[func];
         if function.body.is_none() {
             // One of C's done here; any other, called for real.

@@ -153,14 +153,14 @@ fn value_at<C: IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else 
 fn take_place<C: IndexMut>(values: &mut C, i: usize) -> C::Item {
     let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
-    at.take(0)
+    at.take()
 }
 
 /// Moves `value` into the empty place `i` of `values`.
 fn put_place<C: IndexMut>(values: &mut C, i: usize, value: C::Item) {
     let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
-    at.put(0, value)
+    at.put(value)
 }
 
 /// Swaps the values at places `i` and `j` of `values`, if both are in it.
@@ -170,9 +170,9 @@ fn swap_places<C: IndexMut>(values: &mut C, i: usize, j: usize) {
     let a = a as *C::Item
     let b = values.get_mut(j) else return
     let b = b as *C::Item
-    let held = a.take(0)
-    a.put(0, b.take(0))
-    b.put(0, held)
+    let held = a.take()
+    a.put(b.take())
+    b.put(held)
 }
 
 /// The place `i` of `places` holds, `0` past its end.

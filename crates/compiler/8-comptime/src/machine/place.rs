@@ -261,6 +261,88 @@ impl Machine<'_, '_> {
         })
     }
 
+    /// `n` bytes on from `loc`, in a local, which has no bytes of its own: the part of it that starts
+    /// there. `n` is a `usize`, so what's before `loc` is past half of them.
+    pub(crate) fn bytes_on(&self, loc: &Loc, n: i128, span: &Span) -> Result<Loc, Stop> {
+        const WITHIN: &str = "a pointer to part of a value in a local";
+        let Root::Local { frame, local } = loc.root else {
+            return unsupported("this pointer", span);
+        };
+        let bits = 8 * self.pointer();
+        let mut n = if n >= 1 << (bits - 1) { n - (1 << bits) } else { n };
+        if n == 0 {
+            return Ok(loc.clone());
+        }
+        let body = self.mir().funcs[self.frames[frame].func].body.as_ref().expect("a body");
+        // Each part on the way to it: its type, and where it starts in the one it's in.
+        let mut ty = body.locals[local].ty;
+        let mut within = Vec::new();
+        for &i in &loc.path {
+            let Some((part, offset)) = self.part_at(ty, i) else {
+                return unsupported(WITHIN, span);
+            };
+            within.push((ty, offset));
+            ty = part;
+        }
+        let mut path = loc.path.clone();
+        // Out to what the byte is in; or, if nothing is, an array that ends there.
+        let mut ends = None;
+        loop {
+            let size = self.size(ty, span)?;
+            if n >= 0 && n < size {
+                break;
+            }
+            if n == size && ends.is_none() && matches!(self.mir().types.get(ty), Ty::Array { .. }) {
+                ends = Some((path.clone(), ty, n));
+            }
+            if let Some((whole, offset)) = within.pop() {
+                path.pop();
+                n += offset;
+                ty = whole;
+            } else if let Some(end) = ends {
+                (path, ty, n) = end;
+                break;
+            } else {
+                return out_of_bounds(span);
+            }
+        }
+        // And in to what starts there.
+        while n > 0 {
+            let i = match *self.mir().types.get(ty) {
+                Ty::Array { element, .. } => usize::try_from(n / self.size(element, span)?).ok(),
+                _ => layout(self.mir(), ty).and_then(|l| {
+                    l.parts.iter().rposition(|&(part, at)| {
+                        at as i128 <= n && !matches!(self.mir().types.get(part), Ty::Unit | Ty::FnItem(..))
+                    })
+                }),
+            };
+            let Some((i, (part, offset))) = i.and_then(|i| Some((i, self.part_at(ty, i)?))) else {
+                return unsupported(WITHIN, span);
+            };
+            path.push(i);
+            n -= offset;
+            ty = part;
+        }
+        Ok(Loc { root: loc.root.clone(), path })
+    }
+
+    /// Part `i` of a `ty`, and the byte it starts at.
+    fn part_at(&self, ty: TypeId, i: usize) -> Option<(TypeId, i128)> {
+        match *self.mir().types.get(ty) {
+            Ty::Array { element, .. } => {
+                Some((element, i as i128 * layout(self.mir(), element)?.size as i128))
+            }
+            _ => layout(self.mir(), ty)?.parts.get(i).map(|&(part, at)| (part, at as i128)),
+        }
+    }
+
+    fn size(&self, ty: TypeId, span: &Span) -> Result<i128, Stop> {
+        match layout(self.mir(), ty) {
+            Some(layout) => Ok(layout.size as i128),
+            None => unsupported("memory holding a value of this type", span),
+        }
+    }
+
     /// The type of part `path` of a local, where it's a struct's field or an array's
     /// element all the way down.
     fn local_part_ty(&self, frame: usize, local: Local, path: &[usize]) -> Option<TypeId> {

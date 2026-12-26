@@ -813,12 +813,12 @@ pub enum Intrinsic {
     Resize,
     /// `p`: gives back what `p` points to.
     Free,
-    /// `p, i`: the `T` at `i`, moved or copied out.
+    /// `p`: the `T` there, moved or copied out.
     Take,
-    /// `p, i, value`: stores `value` at `i`, without reading what was there.
+    /// `p, value`: stores `value` there, without reading what was there.
     Put,
-    /// `p, i`: where the `T` at `i` is, as a reference.
-    Offset,
+    /// `p`, as a reference to the `T` there.
+    At,
     /// `p, len`: a slice of the `len` `T`s starting at `p`.
     View,
     /// `p`: whether it's null.

@@ -411,42 +411,22 @@ fn array_method(method: ArrayMethod) -> BuiltinMethod {
 
 fn pointer_method(method: PointerMethod) -> BuiltinMethod {
     let (params, returns, doc): (&'static [_], _, _) = match method {
-        PointerMethod::Resize => (
-            &[("count", "usize")],
-            "",
-            "Makes it room for `count` values, keeping the ones there (as many as fit). A null \
-             one starts empty; copies of the old pointer aren't valid any more.",
-        ),
         PointerMethod::Free => (&[], "", "Gives the memory back."),
         PointerMethod::Take => (
-            &[("index", "usize")],
+            &[],
             "T",
-            "The value at `index`, copied or moved out. Nothing checks it's there.",
+            "The value it points to, copied or moved out. Nothing checks it's there.",
         ),
         PointerMethod::Put => (
-            &[("index", "usize"), ("value", "T")],
+            &[("value", "T")],
             "",
-            "Stores `value` at `index`, without reading or freeing what was there.",
+            "Stores `value` where it points, without reading or freeing what was there.",
         ),
-        PointerMethod::At => (
-            &[("index", "usize")],
-            "&T",
-            "A reference to the value at `index`.",
-        ),
+        PointerMethod::At => (&[], "&T", "A reference to the value it points to."),
         PointerMethod::AtMut => (
-            &[("index", "usize")],
+            &[],
             "&mut T",
-            "A reference to the value at `index`, to change it.",
-        ),
-        PointerMethod::View => (
-            &[("len", "usize")],
-            "&[T]",
-            "The `len` values starting here, as a slice.",
-        ),
-        PointerMethod::ViewMut => (
-            &[("len", "usize")],
-            "&mut [T]",
-            "The `len` values starting here, as a slice that can change them.",
+            "A reference to the value it points to, to change it.",
         ),
         PointerMethod::IsNull => (&[], "bool", "Whether it points to nothing."),
         PointerMethod::Many => (

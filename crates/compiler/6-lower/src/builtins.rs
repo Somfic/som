@@ -22,8 +22,8 @@ pub(super) enum Length {
 }
 
 impl FnBuilder<'_, '_> {
-    /// `p.resize(n)` assigns `p = realloc(p, …)`, and `p.many(n)` puts a count beside `p`; the others
-    /// are intrinsics of their own.
+    /// `p.many(n)` puts a count beside `p`, which `.capacity` reads; the others are intrinsics of their
+    /// own.
     pub(super) fn pointer_method(
         &mut self,
         expr: Id<Expr>,
@@ -31,19 +31,6 @@ impl FnBuilder<'_, '_> {
         receiver: Id<Expr>,
         args: &[Id<Expr>],
     ) -> Rvalue {
-        if method == PointerMethod::Resize {
-            let place = self.place(receiver);
-            let ty = self.place_ty(&place);
-            let count = self.operand(args[0]);
-            let resized = Rvalue::Intrinsic {
-                intrinsic: Intrinsic::Resize,
-                args: vec![Operand::Copy(place.clone()), count],
-                ty,
-            };
-            self.assign(place, resized, self.span(expr));
-            let unit = self.l.mir.types.unit;
-            return Rvalue::Use(self.constant(ConstKind::Unit, unit));
-        }
         if method == PointerMethod::Many {
             let start = self.operand(receiver);
             let len = self.operand(args[0]);
@@ -58,12 +45,10 @@ impl FnBuilder<'_, '_> {
             return Rvalue::Use(Operand::Copy(slots.project(Projection::Field(1))));
         }
         let intrinsic = match method {
-            PointerMethod::Resize => Intrinsic::Resize,
             PointerMethod::Free => Intrinsic::Free,
             PointerMethod::Take => Intrinsic::Take,
             PointerMethod::Put => Intrinsic::Put,
-            PointerMethod::At | PointerMethod::AtMut => Intrinsic::Offset,
-            PointerMethod::View | PointerMethod::ViewMut => Intrinsic::View,
+            PointerMethod::At | PointerMethod::AtMut => Intrinsic::At,
             PointerMethod::IsNull => Intrinsic::IsNull,
             PointerMethod::Owners => Intrinsic::Owners,
             PointerMethod::Retain => Intrinsic::Retain,

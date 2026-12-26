@@ -5,7 +5,7 @@ struct Point { x: i32, y: i32 }
 
 impl Display for Point {
     prop display_len: usize = "({self.x}, {self.y})".len;
-    fn display(&self, to: *u8) { "({self.x}, {self.y})".display(to); }
+    fn display(&self, to: *[u8]) { "({self.x}, {self.y})".display(to); }
 }
 
 fn main() -> i32 {

@@ -5,13 +5,13 @@
 struct A { n: i32 }
 impl Display for A {
     prop display_len: usize = 1;
-    fn display(&self, to: *u8) { "a".display(to); }
+    fn display(&self, to: *[u8]) { "a".display(to); }
 }
 
 struct B { n: i32 }
 impl Display for B {
     prop display_len: usize = 1;
-    fn display(&self, to: *u8) { "b".display(to); }
+    fn display(&self, to: *[u8]) { "b".display(to); }
 }
 
 fn pick(n: i32) -> i32!(A, B) {
