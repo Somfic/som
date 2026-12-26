@@ -598,7 +598,7 @@ extern "c" from "c.h" {
     @c_type("int (unsigned int *)")
     pub fn rand_r(seed: &mut u32) -> i32
     @c_type("char * (const char *, char *)")
-    pub fn realpath(pathname: cstr, resolved_path: &mut i8) -> *
+    pub fn realpath(file_name: cstr, resolved_name: &mut i8) -> *
     @c_type("long (void)")
     pub fn random() -> i32
     @c_type("void (unsigned int)")
