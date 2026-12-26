@@ -184,9 +184,13 @@ impl<'a> Emitter<'a> {
         }
 
         let value = self.rvalue(f, rvalue);
+        // Whether working it out does anything, by itself or by a temporary folded into it.
+        let effect = f.folded.borrow().2
+            || rvalue.is_call()
+            || matches!(rvalue, Rvalue::Intrinsic { intrinsic, .. } if intrinsic.has_effect());
         // A `()` in a field has nowhere to go: only what working it out does is kept.
         if self.is_absent(f, dest) {
-            if rvalue.is_call() {
+            if effect {
                 code.push(format!("    {};", value.text));
             }
             *returned = None;
@@ -215,13 +219,8 @@ impl<'a> Emitter<'a> {
                 f.pending.borrow_mut().insert(local, pending);
                 return;
             }
-            // Nothing reads it: a call is kept for what it does, anything else dropped.
+            // Nothing reads it: it's kept for what it does, or dropped.
             if reads == 0 {
-                let effect = match rvalue {
-                    Rvalue::Call { .. } | Rvalue::CallIndirect { .. } => true,
-                    Rvalue::Intrinsic { intrinsic, .. } => intrinsic.has_effect(),
-                    _ => false,
-                };
                 if effect {
                     code.push(format!("    {};", value.text));
                 }

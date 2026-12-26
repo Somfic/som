@@ -339,3 +339,13 @@ fn owners_are_counted_atomically_only_with_threads() {
     let across = emit_c(&mir).unwrap();
     assert!(across.contains("__atomic_fetch_add") && across.contains("__atomic_fetch_sub"), "{across}");
 }
+
+/// A block with locals has its value taken out before they die, into a temporary of its own.
+#[test]
+fn a_call_whose_value_goes_unread_is_still_made() {
+    let c = c("fn count(n: i32) -> i32 { n }
+               fn quiet() { let n = 4; count(n) }
+               fn main() { quiet() }")
+    .unwrap();
+    assert!(c.contains("\n    count(n);\n"), "{c}");
+}
