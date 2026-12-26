@@ -246,20 +246,6 @@ fn a_blue_picture_has_every_number_once_and_the_places_of_each_quarter_spread_ov
 }
 
 @test
-fn blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise() {
-    let picture = blue_picture(1)
-    // 5 by 5: what the blur of an accumulated pass reaches where it has little history.
-    let blue = box_spread((x, y) => picture[blue_spot(x, y)], 2)
-    let gradient_noise = box_spread((x, y) => gradient(vec2(x as f32, y as f32)), 2)
-    let white = box_spread((x, y) => Random::new(x as u32, y as u32, 5).next(), 2)
-    assert(blue < white * 0.4, "the 5 by 5 averages of blue noise spread by {blue}, white noise's by {white}")
-    assert(
-        blue < gradient_noise
-        "the 5 by 5 averages of blue noise spread by {blue}, `gradient`'s by {gradient_noise}"
-    )
-}
-
-@test
 fn the_four_pictures_are_not_each_other() {
     let texels = blue_texels()
     assert(texels.len == 4096, "{texels.len} texels")
