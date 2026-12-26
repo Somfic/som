@@ -1,6 +1,5 @@
 //! How the program's tests did when they last ran, shown where they failed: an error on the
-//! line that failed (so the scrollbar and the Problems panel have it), and why, at the end
-//! of that line.
+//! line that failed.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -10,8 +9,7 @@ use som_ast::{Func, Id};
 use som_base::Source;
 use som_driver::{Analysis, Outcome, TestResult};
 use tower_lsp::lsp_types::{
-    Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, InlayHint, InlayHintLabel,
-    InlayHintTooltip, Position, Range,
+    Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Position, Range,
 };
 
 use crate::convert;
@@ -42,7 +40,6 @@ pub(crate) struct Mark {
     pub range: Range,
     pub on_line: bool,
     pub why: String,
-    pub printed: String,
 }
 
 /// Where each failed test of the program failed.
@@ -85,7 +82,6 @@ pub(crate) fn failures(a: &Analysis, status: &TestStatus) -> Vec<Mark> {
             range,
             on_line,
             why: failure.why.clone(),
-            printed: failure.printed.clone(),
         });
     }
     marks
@@ -114,24 +110,6 @@ pub(crate) fn diagnostics(a: &Analysis, status: &TestStatus) -> HashMap<String, 
         });
     }
     by_file
-}
-
-/// Why each test that failed in `file` failed, at the end of the line it failed on.
-pub(crate) fn hints(a: &Analysis, status: &TestStatus, file: &str) -> Vec<InlayHint> {
-    (failures(a, status).into_iter())
-        .filter(|mark| mark.on_line && mark.file == file)
-        .map(|mark| InlayHint {
-            position: mark.range.end,
-            label: InlayHintLabel::String(format!("✗ {}", mark.why)),
-            kind: None,
-            text_edits: None,
-            tooltip: (!mark.printed.is_empty())
-                .then(|| InlayHintTooltip::String(mark.printed.clone())),
-            padding_left: Some(true),
-            padding_right: None,
-            data: None,
-        })
-        .collect()
 }
 
 /// The program's file named `name` (`main.som`), as a failure says it: `preferred` if
@@ -189,7 +167,7 @@ mod test {
     }
 
     #[test]
-    fn a_failure_is_an_error_on_the_line_that_failed_and_why_at_its_end() {
+    fn a_failure_is_an_error_on_the_line_that_failed() {
         let (_dir, main, a) = analyzed(SOURCE);
         let at = FailedAt {
             file: "main.som".into(),
@@ -205,12 +183,6 @@ mod test {
         assert_eq!(error.range.start, Position::new(7, 4));
         assert_eq!(error.range.end, Position::new(7, 37));
         assert_eq!(error.message, "test `subtracts` failed: off by one");
-        let hints = hints(&a, &status, &main);
-        let [hint] = &hints[..] else {
-            panic!("one hint");
-        };
-        assert_eq!(hint.position, Position::new(7, 37));
-        assert!(matches!(&hint.label, InlayHintLabel::String(l) if l == "✗ off by one"));
     }
 
     #[test]
@@ -223,6 +195,5 @@ mod test {
         };
         // `subtracts`, on line 7.
         assert_eq!(error.range.start, Position::new(6, 3));
-        assert!(hints(&a, &status, &main).is_empty());
     }
 }

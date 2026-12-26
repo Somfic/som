@@ -349,7 +349,7 @@ async fn run_tests(client: &Client, state: &State, root: PathBuf) {
                 let gone = tests::diagnostics(&project.analysis, &before);
                 publish(client, &project.diagnostics, &HashMap::new(), gone.keys()).await;
             }
-            refresh(client, state, true);
+            refresh(client, state, false);
         }
         return;
     }
@@ -391,7 +391,7 @@ async fn run_tests(client: &Client, state: &State, root: PathBuf) {
         let files = failed.keys().chain(gone.keys());
         publish(client, &project.diagnostics, &failed, files).await;
     }
-    refresh(client, state, true);
+    refresh(client, state, false);
 }
 
 /// Every file the program was loaded from, and the opened one.
@@ -851,18 +851,8 @@ impl LanguageServer for SomLanguageServer {
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
         let uri = &params.text_document.uri;
-        let tests = match uri.to_file_path() {
-            Ok(path) => self.state.tests.read().await.get(&root_of(&path)).cloned(),
-            Err(_) => None,
-        };
         Ok(self
-            .in_file(uri, |a, file| {
-                let mut hints = inlay::inlay_hints(a, file);
-                if let Some(tests) = &tests {
-                    hints.extend(tests::hints(a, tests, file));
-                }
-                Some(hints)
-            })
+            .in_file(uri, |a, file| Some(inlay::inlay_hints(a, file)))
             .await)
     }
 

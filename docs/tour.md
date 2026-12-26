@@ -1035,7 +1035,7 @@ println(kind(&[1, 2, 3]))
 
 ## 22. Tests
 
-`som test folder` runs each `@test` in it and in the modules inside it, used or not, and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs, and with `--exact` only the one called that. In VS Code, Run above a test runs it alone. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead. A test can use `?` and `fail` without a `-> !`: it fails if they do, saying why.
+`som test folder` runs each `@test` in it and in the modules inside it, used or not, and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs, and with `--exact` only the one called that. In VS Code, `run` above a test runs it alone. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead. A test can use `?` and `fail` without a `-> !`: it fails if they do, saying why.
 
 ```som
 /// `som test` runs each `@test` function, each in a process of its own; `som run` leaves
