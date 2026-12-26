@@ -378,8 +378,8 @@ impl<'a> Emitter<'a> {
             macros::constants(preprocessed, &wanted, &record, &taken, &c.target);
         if library == Some(LIBC) {
             let values = enum_values(self.decls);
-            for (name, file) in macros::of_themselves(preprocessed) {
-                let value = values.get(name.as_str()).filter(|_| {
+            for (name, constant, file) in macros::of_names(preprocessed) {
+                let value = values.get(constant.as_str()).filter(|_| {
                     wanted(&file, &name) && !taken.contains(&name) && !som_lexer::is_reserved(&name)
                 });
                 if let Some(value) = value.and_then(|v| i32::try_from(*v).ok())

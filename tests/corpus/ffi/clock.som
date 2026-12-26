@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// The clocks are constants on every system: macOS' `time.h` defines each as an enum's constant.
+use som::c
+
+@if !WINDOWS {
+    fn read(clock: i32) -> i64 {
+        let mut t = c::Timespec { tv_sec: 0, tv_nsec: 0 }
+        if c::clock_gettime(clock, &mut t) != 0 return -1
+        t.tv_sec
+    }
+}
+
+fn main() -> i32 {
+    @if !WINDOWS {
+        if read(c::CLOCK_MONOTONIC) < 0 return 1
+        // Counted from 1970.
+        if read(c::CLOCK_REALTIME) < 1_000_000_000 return 2
+    }
+    0
+}

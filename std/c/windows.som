@@ -1663,6 +1663,9 @@ pub @const SOCKET_INFO_CONNECTION_ENCRYPTED: i32 = 2
 pub @const SOCKET_INFO_CONNECTION_IMPERSONATED: i32 = 4
 pub @const SOCKET_SETTINGS_IPSEC_SKIP_FILTER_INSTANTIATION: i32 = 1
 
+pub @const CONTROL_CHANNEL_TRIGGER_STATUS_MAX: i32 = 4
+pub @const RCVALL_MAX: i32 = 3
+
 pub extern struct DIR
 
 pub extern struct Threadlocaleinfostruct

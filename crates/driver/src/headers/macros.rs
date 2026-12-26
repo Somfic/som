@@ -213,12 +213,14 @@ pub(super) fn files_read(preprocessed: &str) -> HashSet<String> {
         .collect()
 }
 
-/// The definitions that stand for themselves, by name and file: `#define SOCK_STREAM SOCK_STREAM`,
-/// which is how glibc says an enum's constant is there.
-pub(super) fn of_themselves(preprocessed: &str) -> Vec<(String, String)> {
+/// The definitions that stand for another name, or their own, each with that and its file:
+/// `#define SOCK_STREAM SOCK_STREAM` is how glibc says an enum's constant is there, and macOS has
+/// `#define CLOCK_MONOTONIC _CLOCK_MONOTONIC`.
+pub(super) fn of_names(preprocessed: &str) -> Vec<(String, String, String)> {
+    let word = |text: &str| text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     (defines(preprocessed).into_iter())
-        .filter(|d| d.name == d.body)
-        .map(|d| (d.name, d.file))
+        .filter(|d| word(&d.body))
+        .map(|d| (d.name, d.body, d.file))
         .collect()
 }
 
