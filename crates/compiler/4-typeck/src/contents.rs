@@ -165,7 +165,7 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     let pointer = match self.table.get(field) {
-                        Ty::Ptr(_) | Ty::Pointer | Ty::CStr => true,
+                        Ty::Ptr(_) | Ty::PtrSlice(_) | Ty::Pointer | Ty::CStr => true,
                         Ty::Struct(def, _) => impls.handles.contains(def),
                         _ => false,
                     };
@@ -205,9 +205,9 @@ impl<'a> Search<'a> {
                 }
             }
             // What it points to is the type's own to look after: `List<&i32>` holds references.
-            Ty::Ptr(to) if self.owned() => self.obstacle_within(to, depth + 1),
+            Ty::Ptr(to) | Ty::PtrSlice(to) if self.owned() => self.obstacle_within(to, depth + 1),
             Ty::Pointer | Ty::CStr if self.owned() => None,
-            Ty::Ptr(_) | Ty::Pointer | Ty::CStr => stop(Why::RawPointer),
+            Ty::Ptr(_) | Ty::PtrSlice(_) | Ty::Pointer | Ty::CStr => stop(Why::RawPointer),
             Ty::Any(..) => stop(Why::Any),
             Ty::Add(..) | Ty::Mul(..) | Ty::Call(..) | Ty::Var(_) => stop(Why::Unknown),
         }
@@ -227,7 +227,7 @@ impl<'a> Search<'a> {
         match self.table.get(field).clone() {
             Ty::Pointer | Ty::CStr => None,
             Ty::Struct(def, _) if self.impls.handles.contains(&def) => None,
-            Ty::Ptr(to) | Ty::Optional(to) | Ty::Array { element: to, .. } => {
+            Ty::Ptr(to) | Ty::PtrSlice(to) | Ty::Optional(to) | Ty::Array { element: to, .. } => {
                 self.obstacle_besides_pointers(to, depth + 1)
             }
             _ => self.obstacle_within(field, depth),

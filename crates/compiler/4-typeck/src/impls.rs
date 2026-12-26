@@ -517,7 +517,7 @@ fn field_has(
     match table.get(resolve(ty)) {
         // A function's address is all there is of a function: it is copied, as the type checker's `is_copy` has it, and what holds one can be `@Copy`.
         Ty::Fn { .. } | Ty::FnItem(..) if lang == Some(LangTrait::Copy) => true,
-        Ty::Pointer | Ty::Ptr(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
+        Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
         Ty::Unit | Ty::Error => true,
         // A type parameter, `T` where the function says `T: Eq`.
         Ty::Param(p) => impls

@@ -1,0 +1,28 @@
+// expect: exit 9
+
+/// Slots in structs, optionals, arrays and generic functions, of what has to be moved.
+use som::mem
+
+struct Held<T> { slots: *[T], used: usize }
+
+@contract result.slots.capacity == 4
+fn held<T>(value: T) -> Held<T> {
+    let mut slots = mem::null<T>().many(0)
+    slots.resize(4)
+    slots.put(0, value)
+    Held { slots, used: 1 }
+}
+
+fn given(slots: *[string]?) -> usize {
+    if slots { slots.capacity } else { 0 }
+}
+
+fn main() -> i32 {
+    let mut of_text = held("hello")
+    let two = [of_text.slots, of_text.slots]
+    let text = of_text.slots.take(0)
+    let total = given(of_text.slots) + given(none) + text.len
+    let same = two[0].capacity == two[1].capacity
+    of_text.slots.free()
+    if same { total as i32 } else { 0 }
+}

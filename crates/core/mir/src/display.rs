@@ -72,6 +72,7 @@ impl Mir {
             Ty::Float(float) => float.name().to_string(),
             Ty::Pointer => "*".into(),
             Ty::Ptr(to) => format!("*{}", self.show_ty(*to, unique)),
+            Ty::PtrSlice(element) => format!("*[{}]", self.show_ty(*element, unique)),
             // Only where a generic function is lowered with stand-ins for the borrow checker:
             // `I::Item` of `I`'s stand-in, which implements nothing.
             Ty::Assoc { base, index, .. } => format!("{}::{index}", self.show_ty(*base, unique)),

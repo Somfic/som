@@ -1,0 +1,20 @@
+// expect: exit 15
+
+/// Slots are made, grown and read while compiling too.
+use som::mem
+
+fn summed() -> i32 {
+    let mut slots = mem::null<i32>().many(0)
+    slots.resize(2)
+    slots.put(0, 1)
+    slots.put(1, 5)
+    slots.resize(3)
+    slots.put(2, slots.capacity as i32 * 3)
+    let start = slots as *i32
+    let sum = start.take(0) + slots.take(1) + slots.take(2)
+    slots.free()
+    sum
+}
+@const SUM = summed()
+
+fn main() -> i32 = SUM

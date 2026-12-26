@@ -72,6 +72,9 @@ Each point has its section in `docs/tour.md`.
   installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.
 - `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`
   across threads.
+- Raw pointers: `*` to anything, `*T` to `T`s nothing says the number of, and `*[T]` to a number of slots, which it
+  holds as `.capacity`: `mem::null<T>().many(0)`, then `slots.resize(8)`. Its `put`, `take`, `at` and `view` need the
+  index proven, and are in `std/mem/slots.som`. `p.many(n)` says how many a `*T` points to. `Alloc<T>` owns such slots and frees them.
 - `@parallel for x in &mut xs { *x = … }` (or `for x, i in`) runs on every core and is done when it ends; no
   `use` needed. `use som::parallel`: `parallel::map(count, i => …)` makes a list in order. Such a loop can't
   change anything but `x`, nor `break`, `return` or `fail`. What it reads and makes has to be `Parallel` (no `Rc`,

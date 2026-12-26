@@ -203,7 +203,7 @@ fn ffi_type(mir: &Mir, ty: TypeId) -> Option<Type> {
         Ty::Float(FloatTy::F32) => Type::f32(),
         Ty::Float(FloatTy::F64) => Type::f64(),
         // A slice's reference is two words, not a C pointer.
-        Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Slice(_) | Ty::Str) => return None,
+        _ if types.has_len(ty) => return None,
         Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } => Type::pointer(),
         // A struct by value: its fields, as C lays them out.
         Ty::Struct(..) => {

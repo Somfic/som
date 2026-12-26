@@ -22,7 +22,8 @@ pub(super) enum Length {
 }
 
 impl FnBuilder<'_, '_> {
-    /// `p.resize(n)` assigns `p = realloc(p, …)`; the others are intrinsics of their own.
+    /// `p.resize(n)` assigns `p = realloc(p, …)`, and `p.many(n)` puts a count beside `p`; the others
+    /// are intrinsics of their own.
     pub(super) fn pointer_method(
         &mut self,
         expr: Id<Expr>,
@@ -43,6 +44,19 @@ impl FnBuilder<'_, '_> {
             let unit = self.l.mir.types.unit;
             return Rvalue::Use(self.constant(ConstKind::Unit, unit));
         }
+        if method == PointerMethod::Many {
+            let start = self.operand(receiver);
+            let len = self.operand(args[0]);
+            return Rvalue::MakeSlice { ty: self.expr_ty(expr), start, len };
+        }
+        if method == PointerMethod::Capacity {
+            let mut slots = self.place(receiver);
+            let receiver_ty = self.expr_ty(receiver);
+            if matches!(self.l.mir.types.get(receiver_ty), Ty::Ref { .. }) {
+                slots = slots.project(Projection::Deref);
+            }
+            return Rvalue::Use(Operand::Copy(slots.project(Projection::Field(1))));
+        }
         let intrinsic = match method {
             PointerMethod::Resize => Intrinsic::Resize,
             PointerMethod::Free => Intrinsic::Free,
@@ -54,6 +68,7 @@ impl FnBuilder<'_, '_> {
             PointerMethod::Owners => Intrinsic::Owners,
             PointerMethod::Retain => Intrinsic::Retain,
             PointerMethod::Release => Intrinsic::Release,
+            PointerMethod::Many | PointerMethod::Capacity => unreachable!("made above"),
         };
         let args = std::iter::once(receiver)
             .chain(args.iter().copied())

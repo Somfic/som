@@ -1,0 +1,39 @@
+// expect: exit 7
+
+/// What `resize` makes `capacity` is known after, so an `@effect` can say it.
+use som::mem
+
+struct Room { slots: *[i32] }
+impl Room {
+    prop size = .slots.capacity
+
+    @effect .size = 0
+    fn empty() -> Self = Room { slots: mem::null<i32>().many(0) }
+
+    @effect .size = size
+    fn of(size: usize) -> Self {
+        let mut slots = mem::null<i32>().many(0)
+        slots.resize(size)
+        Room { slots }
+    }
+
+    @effect .size = size
+    fn resize(&mut self, size: usize) = .slots.resize(size)
+
+    @require i < .size, "a slot in it"
+    @unchanged .size
+    fn put(&mut self, i: usize, value: i32) = .slots.put(i, value)
+
+    @require i < .size, "a slot in it"
+    fn at(&self, i: usize) -> i32 = .slots.take(i)
+}
+
+fn main() -> i32 {
+    let mut room = Room::of(2)
+    room.put(1, 3)
+    room.resize(5)
+    room.put(4, 4)
+    let sum = room.at(1) + room.at(4)
+    room.slots.free()
+    sum
+}

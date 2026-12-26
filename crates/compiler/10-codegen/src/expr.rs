@@ -590,8 +590,8 @@ impl Emitter<'_> {
             Ty::Struct(def, _) => &self.names.fields[def][index],
             Ty::Optional(_) if index == 0 => "some",
             Ty::Optional(_) => "value",
-            Ty::Ref { .. } if index == 0 => "ptr",
-            Ty::Ref { .. } => "len",
+            Ty::Ref { .. } | Ty::PtrSlice(_) if index == 0 => "ptr",
+            Ty::Ref { .. } | Ty::PtrSlice(_) => "len",
             _ => unreachable!("fields belong to structs and optionals"),
         }
     }

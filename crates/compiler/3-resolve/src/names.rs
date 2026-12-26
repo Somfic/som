@@ -15,6 +15,8 @@ pub enum DefKind {
     Func(Id<Func>),
     /// A built-in type with methods of its own: `i32` in `impl i32 { … }`.
     Primitive(som_ast::Primitive),
+    /// `*[T]`, whose methods are in the standard library: `impl<T> *[T] { … }`.
+    PtrSlice,
     /// A struct, or an enum.
     Struct(Id<Struct>),
     /// The `index`th variant of enum `strukt`: `Shape::Circle`.
@@ -179,6 +181,14 @@ struct LangItems {
     funcs: HashMap<LangFunc, DefId>,
 }
 
+/// A built-in type that can have methods of its own.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+enum BuiltIn {
+    Primitive(som_ast::Primitive),
+    /// `*[T]`, whatever the `T`.
+    PtrSlice,
+}
+
 /// The result of name resolution: what every name in the program refers to.
 ///
 /// Side tables are indexed by the AST's own ids, so the AST itself stays untouched.
@@ -277,7 +287,7 @@ pub struct Names {
     patterns: PerId<Pattern, Option<DefId>>,
     /// Built-in types with methods of their own, from `impl i32 { … }`.
     #[units(by_value)]
-    primitives: HashMap<som_ast::Primitive, DefId>,
+    built_in: HashMap<BuiltIn, DefId>,
     /// Each `@for` over a generic `T`, with what's seen where it's written: a unit loaded
     /// later resolves the copies for its structs there.
     pub(crate) sites: Vec<crate::Site>,
@@ -434,7 +444,7 @@ impl Names {
             lang: LangItems::default(),
             tests: Vec::new(),
             patterns: PerId::default(),
-            primitives: HashMap::new(),
+            built_in: HashMap::new(),
             sites: Vec::new(),
             qualifiers: Vec::new(),
             used_imports: HashSet::new(),
@@ -1142,14 +1152,27 @@ impl Names {
     /// The definition built-in type `primitive`'s own methods are attached to, if an
     /// `impl` gives it any.
     pub fn primitive(&self, primitive: som_ast::Primitive) -> Option<DefId> {
-        self.primitives.get(&primitive).copied()
+        self.built_in.get(&BuiltIn::Primitive(primitive)).copied()
     }
 
     /// The definition of the built-in type called `name` (`i32`), if it has methods.
     pub fn primitives_named(&self, name: &str) -> Option<DefId> {
-        self.primitives
-            .get(&som_ast::Primitive::from_name(name)?)
-            .copied()
+        self.primitive(som_ast::Primitive::from_name(name)?)
+    }
+
+    /// The definition `*[T]`'s own methods are attached to, if an `impl` gives it any.
+    pub fn ptr_slice(&self) -> Option<DefId> {
+        self.built_in.get(&BuiltIn::PtrSlice).copied()
+    }
+
+    /// The definition for `*[T]`'s methods, made the first time.
+    pub(crate) fn ptr_slice_or_define(&mut self, span: som_base::Span, module: ModuleId) -> DefId {
+        if let Some(def) = self.ptr_slice() {
+            return def;
+        }
+        let def = self.define("*[T]", DefKind::PtrSlice, span, module);
+        self.built_in.insert(BuiltIn::PtrSlice, def);
+        def
     }
 
     /// The definition for built-in type `primitive`'s methods, made the first time.
@@ -1159,7 +1182,7 @@ impl Names {
         span: som_base::Span,
         module: ModuleId,
     ) -> DefId {
-        if let Some(&def) = self.primitives.get(&primitive) {
+        if let Some(def) = self.primitive(primitive) {
             return def;
         }
         let def = self.define(
@@ -1168,7 +1191,7 @@ impl Names {
             span,
             module,
         );
-        self.primitives.insert(primitive, def);
+        self.built_in.insert(BuiltIn::Primitive(primitive), def);
         def
     }
 }

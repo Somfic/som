@@ -3,7 +3,7 @@ use som_lang::LangTrait;
 use som_resolve::{DefId, DefKind};
 
 use super::Checker;
-use crate::{AliasStep, ArrayMethod};
+use crate::{AliasStep, ArrayMethod, PointerMethod};
 use crate::error::TypeError;
 use crate::impls::find_impl;
 use crate::ty::{Ty, TypeId, Value};
@@ -23,6 +23,15 @@ impl Checker<'_> {
         let object_ty = self.through_shared(object, object_ty, &field.name);
         // `"abc".len`: text in quotes is a `string`, with its props.
         self.text_as_string(object_ty);
+        // Built in: `*[T]`'s declared prop is this one.
+        let slots = match *self.u.shallow_ty(object_ty) {
+            Ty::Ref { to, .. } => matches!(self.u.shallow_ty(to), Ty::PtrSlice(_)),
+            ref ty => matches!(ty, Ty::PtrSlice(_)),
+        };
+        if slots && *field.name == *som_lang::CAPACITY {
+            self.records.pointer_methods.insert(id, PointerMethod::Capacity);
+            return self.u.table.usize;
+        }
         // `list.len`, with a private field and a `pub prop` both called `len`: the
         // field where it's seen, so its own code can change it, the prop elsewhere.
         if !self.field_seen(object_ty, field)
@@ -34,6 +43,21 @@ impl Checker<'_> {
             && let Some(ty) = self.array_method(id, object, object_ty, field, &[], true)
         {
             return ty;
+        }
+        if slots {
+            let (available, props, methods) = match self.names.ptr_slice() {
+                Some(owner) => self.members(owner, object_ty, &field.span),
+                None => Default::default(),
+            };
+            self.errors.push(TypeError::UnknownField {
+                ty: self.u.display(self.u.shallow(object_ty), self.names),
+                field: field.name.to_string(),
+                available,
+                props,
+                methods,
+                span: field.span.clone(),
+            });
+            return error;
         }
         // `xs.length`: an array or slice has `len` and its methods, nothing else.
         if self.is_collection(object_ty) {

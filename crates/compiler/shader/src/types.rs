@@ -290,7 +290,7 @@ impl Translator<'_> {
             }
             Ty::Str | Ty::CStr => Err(NoGpu::new("text", None)),
             Ty::Char => Err(NoGpu::new(code("char"), None)),
-            Ty::Pointer | Ty::Ptr(_) => Err(NoGpu::new("pointers", None)),
+            Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_) => Err(NoGpu::new("pointers", None)),
             Ty::Slice(_) => Err(NoGpu::new(
                 "slices",
                 Some("use an array, whose length is known while compiling".into()),

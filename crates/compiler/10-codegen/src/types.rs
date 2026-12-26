@@ -44,7 +44,7 @@ impl Emitter<'_> {
                 format!("{}*", self.struct_name(*def, args))
             }
             Ty::Struct(def, args) => self.struct_name(*def, args),
-            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) => {
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::PtrSlice(_) => {
                 format!("struct {}", self.names.generated[&ty])
             }
             Ty::Error
@@ -148,7 +148,7 @@ impl Emitter<'_> {
         let name = match self.mir.types.get(ty) {
             Ty::Struct(def, args) if self.mir.struct_def(*def, args).handle => return None,
             Ty::Struct(def, args) => self.struct_name(*def, args),
-            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Str => self.ty(ty),
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::PtrSlice(_) | Ty::Str => self.ty(ty),
             _ => return None,
         };
         Some(name.strip_prefix("struct ").unwrap_or(&name).to_string())
@@ -176,7 +176,7 @@ impl Emitter<'_> {
                 vec![*inner]
             }
             // Its elements are behind a pointer, so they don't have to come first.
-            Ty::Slice(_) | Ty::Str => Vec::new(),
+            Ty::Slice(_) | Ty::PtrSlice(_) | Ty::Str => Vec::new(),
             _ => return,
         };
         visiting.push(ty);
@@ -202,7 +202,7 @@ impl Emitter<'_> {
         let members = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => return self.define_struct(def, &args),
             Ty::Optional(inner) => format!("bool some; {} value;", self.ty(inner)),
-            Ty::Slice(element) => format!("{}* ptr; uintptr_t len;", self.ty(element)),
+            Ty::Slice(element) | Ty::PtrSlice(element) => format!("{}* ptr; uintptr_t len;", self.ty(element)),
             Ty::Str => "uint8_t* ptr; uintptr_t len;".to_string(),
             // C has no empty arrays; one that's never read stands in.
             Ty::Array { element, len } => {

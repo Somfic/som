@@ -4,7 +4,7 @@ use som_ast::{BinOp, Child, Expr, Func, Id, Stmt};
 use som_base::{Fix, Message, Span};
 use som_lang::LangTrait;
 use som_resolve::DefId;
-use som_typeck::{Loop, Start, Ty};
+use som_typeck::{Loop, PointerMethod, Start, Ty};
 
 use crate::facts::{Compare, Cond, Facts, Term, Value};
 use crate::{Place, Prover, Within, as_is};
@@ -241,6 +241,17 @@ impl Prover<'_> {
     /// or `let list: List<i32> = [1, 2, 3]` through `From`'s `@effect .len = N`: what it says
     /// of what it makes is known of `list`.
     fn learn_made(&mut self, def: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
+        // `p.many(4)` and `p.view(4)`: as many as it says.
+        if let Some(name) = match self.typed.pointer_method(value) {
+            Some(PointerMethod::Many) => Some(som_lang::CAPACITY),
+            Some(PointerMethod::View | PointerMethod::ViewMut) => Some(som_lang::LEN),
+            _ => None,
+        } && let Expr::MethodCall { args, .. } = &self.ast.exprs[value]
+        {
+            let mut path = path;
+            path.push(name.into());
+            return self.learn_count(Place::Path { root: def, path }, args[0]);
+        }
         let Some((func, given, type_args)) = self.maker(value) else {
             return;
         };
@@ -268,6 +279,18 @@ impl Prover<'_> {
             ) {
                 self.apply(place, change);
             }
+        }
+    }
+
+    /// `place`, how many there are of something, is what `count` is.
+    fn learn_count(&mut self, place: Place, count: Id<Expr>) {
+        // `slots = p.many(slots.capacity * 2)`: in terms of what it was, which nothing is known of after.
+        let count = if self.reads_place(count, &place) { None } else { self.known_value(count) };
+        self.forget_worked_out_of(&place);
+        self.facts.forget(|p| *p == place);
+        self.facts.unsigned(place.clone());
+        if let Some(count) = count {
+            self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &count));
         }
     }
 

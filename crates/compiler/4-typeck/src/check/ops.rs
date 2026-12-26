@@ -88,7 +88,9 @@ impl Checker<'_> {
         // A function's address, for C to call: `on_done as *`, a callback.
         let function =
             |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Fn { .. } | Ty::FnItem(..));
-        let pointers = (pointer(self, found) || reference(self, found) || function(self, found))
+        // Where its slots start, without how many there are.
+        let slots = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::PtrSlice(_));
+        let pointers = (pointer(self, found) || slots(self, found) || reference(self, found) || function(self, found))
             && pointer(self, target);
         // An address C gave, as the function that's there: `dlsym(…) as fn(i32) -> i32`.
         let called = pointer(self, found) && matches!(self.u.shallow_ty(target), Ty::Fn { .. });

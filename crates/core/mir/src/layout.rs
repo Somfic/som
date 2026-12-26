@@ -56,8 +56,8 @@ pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
         Ty::Int(int) => scalar(int.storage().bits() as usize / 8),
         Ty::Float(FloatTy::F32) => scalar(4),
         Ty::Float(FloatTy::F64) => scalar(8),
-        // A slice's reference: where its elements start, and how many.
-        Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Slice(_) | Ty::Str) => {
+        // A slice's reference, or a `*[T]`: where its elements start, and how many.
+        _ if types.has_len(ty) => {
             let usize = types.usize;
             Some(Layout {
                 size: 2 * mir.pointer_bytes,

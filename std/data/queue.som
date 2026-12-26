@@ -24,7 +24,7 @@ impl<T> Queue {
 
         let index = .slot(.len)
         .len = .len + 1
-        .mem.put_at(index, value)
+        .mem.slots.put(index, value)
     }
 
     @effect .len -= 1
@@ -36,7 +36,7 @@ impl<T> Queue {
         .head = (.head + 1) % .mem.capacity
         .len = .len - 1
 
-        .mem.take_at(index)
+        .mem.slots.take(index)
     }
 
     /// More room. The values from the head to the end of the old room are moved to the end
@@ -45,7 +45,7 @@ impl<T> Queue {
     @effect .capacity += 1 or more
     fn grow(&mut self) {
         let old = .mem.capacity
-        .mem.grow()
+        .mem.slots.grow()
         let new = .mem.capacity
         return if .head == 0 || .head >= old
         let moved = old - .head
@@ -54,8 +54,8 @@ impl<T> Queue {
             let from = old - 1 - k
             let to = new - 1 - k
             if from >= .mem.capacity || to >= .mem.capacity @impossible
-            let value = .mem.take_at(from)
-            .mem.put_at(to, value)
+            let value = .mem.slots.take(from)
+            .mem.slots.put(to, value)
         }
         .head = new - moved
     }
@@ -77,14 +77,14 @@ impl<T> Index for Queue<T> {
 
     fn at(&self, index: usize) -> &T {
         let slot = .slot(index)
-        .mem.at(slot)
+        .mem.slots.at(slot)
     }
 }
 
 impl<T> IndexMut for Queue<T> {
     fn at_mut(&mut self, i: usize) -> &mut T {
         let slot = .slot(i)
-        .mem.at_mut(slot)
+        .mem.slots.at_mut(slot)
     }
 }
 
@@ -109,7 +109,7 @@ impl<T> Drop for Queue<T> {
     fn drop(&mut self) {
         for i in 0..self.len {
             let slot = .slot(i)
-            drop(.mem.take_at(slot))
+            drop(.mem.slots.take(slot))
         }
     }
 }

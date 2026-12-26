@@ -1,0 +1,21 @@
+// expect: error Unproven
+
+/// What was known of `capacity` before a loop that resizes isn't known in it.
+use som::mem
+
+struct Room { slots: *[i32] }
+impl Room {
+    prop size = .slots.capacity
+
+    @require i < .size, "a slot in it"
+    @unchanged .size
+    fn put(&mut self, i: usize, value: i32) = .slots.put(i, value)
+}
+
+fn main() {
+    let mut room = Room { slots: mem::null<i32>().many(4) }
+    for i in 0..3 {
+        room.put(3, 1)
+        room.slots.resize(i)
+    }
+}

@@ -269,9 +269,11 @@ impl Validator<'_> {
     fn make_slice_ty(&mut self, ty: TypeId, start: &Operand, len: &Operand) -> Option<TypeId> {
         let viewed = match self.mir.types.get(ty) {
             Ty::Ref { to, .. } => self.mir.types.get(*to).clone(),
+            slots @ Ty::PtrSlice(_) => slots.clone(),
             _ => Ty::Error,
         };
         let element = match viewed {
+            Ty::PtrSlice(element) => element,
             Ty::Slice(element) => element,
             Ty::Str => self.mir.types.u8,
             _ => {
@@ -280,9 +282,9 @@ impl Validator<'_> {
             }
         };
         if let Some(start_ty) = self.operand_ty(start)
-            && !matches!(self.mir.types.get(start_ty), Ty::Ref { to, .. } if *to == element)
+            && !matches!(self.mir.types.get(start_ty), Ty::Ref { to, .. } | Ty::Ptr(to) if *to == element)
         {
-            self.problem("slice made from something other than a reference to an element".into());
+            self.problem("slice made from something other than where an element is".into());
         }
         if let Some(len_ty) = self.operand_ty(len)
             && !matches!(self.mir.types.get(len_ty), Ty::Int(IntTy::USize))

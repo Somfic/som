@@ -26,6 +26,9 @@ pub enum Ty {
     Pointer,
     /// Nothing checks what it points to.
     Ptr(TypeId),
+    /// `*[T]`: a raw pointer to a number of slots for `T`s, known at run time and held beside it.
+    /// Which of them hold a value, nothing says.
+    PtrSlice(TypeId),
     Ref {
         mutable: bool,
         to: TypeId,
@@ -142,6 +145,7 @@ impl Ty {
             Ty::Ref { to: inner, .. }
             | Ty::Assoc { base: inner, .. }
             | Ty::Ptr(inner)
+            | Ty::PtrSlice(inner)
             | Ty::Optional(inner)
             | Ty::Slice(inner) => vec![*inner],
             Ty::Array { element, len } => vec![*element, *len],
@@ -175,6 +179,7 @@ impl Ty {
             },
             Ty::Optional(inner) => Ty::Optional(f(*inner)),
             Ty::Ptr(to) => Ty::Ptr(f(*to)),
+            Ty::PtrSlice(element) => Ty::PtrSlice(f(*element)),
             Ty::Assoc {
                 base,
                 trait_,
@@ -319,6 +324,16 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    /// Whether a `ty` is two words, where its elements start and how many there are: `&[T]`, `str`
+    /// and `*[T]`.
+    pub fn has_len(&self, ty: TypeId) -> bool {
+        match self.get(ty) {
+            Ty::PtrSlice(_) => true,
+            Ty::Ref { to, .. } => matches!(self.get(*to), Ty::Slice(_) | Ty::Str),
+            _ => false,
+        }
+    }
+
     /// `other`'s types made here too, and the calls it worked out: each of its types' ids and
     /// the id it has here. A unit's, read into a session that numbers its types otherwise. Its
     /// first `same`, which both began with, are the same here.
@@ -670,6 +685,7 @@ impl TypeTable {
             Ty::Float(float) => float.name().to_string(),
             Ty::Pointer => "*".into(),
             Ty::Ptr(to) => format!("*{}", show(*to)),
+            Ty::PtrSlice(element) => format!("*[{}]", show(*element)),
             Ty::Assoc {
                 base,
                 trait_,

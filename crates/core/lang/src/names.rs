@@ -69,6 +69,8 @@ pub fn is_default_name(name: &str) -> bool {
 }
 
 pub const LEN: &str = "len";
+/// How many slots a `*[T]` has.
+pub const CAPACITY: &str = "capacity";
 pub const BYTES: &str = "bytes";
 
 pub fn is_std_module(name: &str) -> bool {

@@ -67,7 +67,7 @@ fn type_of(a: &Analysis, symbol: Symbol) -> Option<TypeId> {
 /// Where the type `ty` is of is named: `Point`, for a `&Point`, a `Point?` or a `[Point; 4]` too; the trait, for an `any Show`.
 fn defined(a: &Analysis, ty: TypeId) -> Option<Span> {
     match a.typed.ty(ty) {
-        Ty::Ref { to, .. } | Ty::Ptr(to) | Ty::Optional(to) | Ty::Slice(to) => defined(a, *to),
+        Ty::Ref { to, .. } | Ty::Ptr(to) | Ty::PtrSlice(to) | Ty::Optional(to) | Ty::Slice(to) => defined(a, *to),
         Ty::Array { element, .. } => defined(a, *element),
         Ty::Struct(def, _) | Ty::Any(def, _) | Ty::Param(def) => {
             Some(a.names.def(*def).span.clone())

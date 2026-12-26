@@ -1,0 +1,16 @@
+// expect: exit 8
+
+/// What `view` gives is known to have as many as asked for, so its elements can be indexed.
+use som::mem
+
+fn main() -> i32 {
+    let mut slots = mem::null<i32>().many(0)
+    slots.resize(4)
+    for i in 0..slots.capacity { slots.put(i, i as i32) }
+    let first = slots.view_mut(3)
+    first[2] = 7
+    let seen = slots.view(4)
+    let sum = seen[1] + seen[2]
+    slots.free()
+    sum
+}

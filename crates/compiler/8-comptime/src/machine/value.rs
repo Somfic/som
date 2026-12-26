@@ -70,7 +70,7 @@ impl Machine<'_, '_> {
             Ty::Struct(def, args) => (*def, args),
             _ => return Ok(None),
         };
-        // `List { mem: Alloc { ptr, capacity }, len }`.
+        // `List { mem: Alloc { slots }, len }`.
         let (Some(name), [element]) = (mir.struct_def(def, args).name.split('<').next(), &args[..])
         else {
             return Ok(None);
@@ -85,7 +85,10 @@ impl Machine<'_, '_> {
             Value::Uninit => 0,
             len => count(len, span)?,
         };
-        let start = pointer(&mem[0], span)?;
+        let start = match &mem[0] {
+            Value::Slice { start, .. } => start.clone(),
+            slots => pointer(slots, span)?,
+        };
         let values = (0..len)
             .map(|i| match &start {
                 Some(start) => self.read(&self.step(start, i, *element, span)?, *element, span),
@@ -277,7 +280,7 @@ impl Machine<'_, '_> {
             Ty::Bool => Value::Bool(false),
             Ty::Char | Ty::Int(_) => Value::Int(0),
             Ty::Float(_) => Value::Float(0.0),
-            Ty::Ref { to, .. } if matches!(mir.types.get(*to), Ty::Slice(_) | Ty::Str) => {
+            _ if mir.types.has_len(ty) => {
                 Value::Slice {
                     start: None,
                     len: 0,

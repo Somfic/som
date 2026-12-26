@@ -122,16 +122,16 @@ fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
     if left > aside.capacity @impossible
     for i in 0..left {
         let moved = take_place(values, start + i)
-        aside.put_at(i, moved)
+        aside.slots.put(i, moved)
     }
     let (mut i, mut right, mut next) = (0, middle, start)
     while i < left && right < end {
-        if less(value_at(values, right), aside.at(i)) {
+        if less(value_at(values, right), aside.slots.at(i)) {
             let moved = take_place(values, right)
             put_place(values, next, moved)
             right = right + 1
         } else {
-            let moved = aside.take_at(i)
+            let moved = aside.slots.take(i)
             put_place(values, next, moved)
             i = i + 1
         }
@@ -139,7 +139,7 @@ fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
     }
     // What's left of the right run is already where it goes.
     while i < left {
-        let moved = aside.take_at(i)
+        let moved = aside.slots.take(i)
         put_place(values, next, moved)
         i = i + 1
         next = next + 1

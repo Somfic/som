@@ -27,7 +27,7 @@ pub(crate) fn implementations(a: &Analysis, cursor: &Cursor) -> Option<Vec<Locat
         DefKind::Struct(s) if a.ast.structs[s].attribute_on.is_some() => {
             blocks(&|block| block.owner == Some(def) || block.attribute == Some(def))
         }
-        DefKind::Struct(_) | DefKind::Primitive(_) | DefKind::Distinct { .. } => {
+        DefKind::Struct(_) | DefKind::Primitive(_) | DefKind::PtrSlice | DefKind::Distinct { .. } => {
             blocks(&|block| block.owner == Some(def))
         }
         // The trait's own is what they implement.

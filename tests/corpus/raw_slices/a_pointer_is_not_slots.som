@@ -1,0 +1,6 @@
+// expect: error Mismatch
+
+/// A `*T` doesn't say how many there are: `p.many(n)` does.
+fn first(slots: *[i32]) -> i32 = slots.take(0)
+
+fn main() -> i32 = first(som::mem::null<i32>())

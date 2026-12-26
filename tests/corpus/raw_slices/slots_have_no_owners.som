@@ -1,0 +1,7 @@
+// expect: error UnknownMethod
+
+/// Counting owners is a `*usize`'s, which points to one count.
+fn main() {
+    let slots = som::mem::null<usize>().many(1)
+    slots.retain()
+}

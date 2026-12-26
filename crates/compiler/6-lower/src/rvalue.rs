@@ -150,6 +150,9 @@ impl FnBuilder<'_, '_> {
                 };
                 self.call(expr, func, Some(*receiver), args)
             }
+            Expr::Field { object, .. } if let Some(method) = self.typed.pointer_method(expr) => {
+                self.pointer_method(expr, method, *object, &[])
+            }
             Expr::Field { object, .. } if let Some(method) = self.typed.array_method(expr) => {
                 Rvalue::Use(self.array_method(expr, method, *object, &[]))
             }
@@ -499,10 +502,8 @@ impl FnBuilder<'_, '_> {
         {
             return self.variant_from_number(s, ty, value, self.span(expr));
         }
-        // A slice as a pointer: where its elements start.
-        if let Ty::Ref { to, .. } = *self.l.mir.types.get(from)
-            && matches!(self.l.mir.types.get(to), Ty::Slice(_) | Ty::Str)
-        {
+        // A slice, or a `*[T]`, as a pointer: where its elements start.
+        if self.l.mir.types.has_len(from) {
             let start = self.place(value).project(Projection::Field(0));
             return Rvalue::Cast {
                 operand: Operand::Copy(start),
@@ -614,12 +615,13 @@ impl FnBuilder<'_, '_> {
     }
 
     /// Whether `expr` reads a property, `list.len`, which is a call, rather than a field; or
-    /// an array's length, `items.len`.
+    /// an array's length, `items.len`, or a `*[T]`'s `capacity`.
     pub(super) fn is_prop(&self, expr: Id<Expr>) -> bool {
         match self.l.ast.exprs[expr] {
             Expr::Field { .. } => {
                 (self.typed.method(expr).is_some() && self.typed.alias(expr).is_none())
                     || self.typed.array_method(expr).is_some()
+                    || self.typed.pointer_method(expr).is_some()
             }
             _ => false,
         }

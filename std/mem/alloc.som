@@ -1,84 +1,40 @@
-/// Room for `capacity` `T`s. It doesn't know which slots hold a value: its owner does, and
-/// drops them before it goes, since dropping an `Alloc` only gives the memory back.
+/// Owns the memory `slots` points to: gives it back once it's dropped, and isn't copied. It doesn't
+/// know which slots hold a value: its owner does, and drops those before it goes.
 ///
-/// The memory is its own, and changes only through a `&mut` of it.
+/// The memory is its own. Change what's in it only through a `&mut` of it, as what's `Parallel` is
+/// read by several threads.
 @Parallel
 pub struct Alloc<T> {
-    ptr: *T
-    capacity: usize
+    pub slots: *[T]
 }
 impl<T> Alloc<T> {
-    pub prop capacity = .capacity
-    pub prop is_empty = .capacity == 0
+    pub prop capacity = .slots.capacity
 
     @effect .capacity = 0
-    pub fn empty() -> Self = Alloc { ptr: null<T>(), capacity: 0 }
+    pub fn empty() -> Self = Alloc { slots: null<T>().many(0) }
 
     @effect .capacity = capacity
     pub fn with_capacity(capacity: usize) -> Self {
-        let mut ptr = null<T>()
-        ptr.resize(capacity)
-        Alloc { ptr, capacity }
+        let mut slots = null<T>().many(0)
+        slots.resize(capacity)
+        Alloc { slots }
     }
 
-    /// What `ptr` points to, room for `capacity` `T`s that `resize` made, now this one's to give back.
-    @effect .capacity = capacity
-    pkg fn owning(ptr: *T, capacity: usize) -> Self = Alloc { ptr, capacity }
-
-    /// Doubles its capacity, to at least 4.
-    @effect .capacity += 1 or more
-    pub fn grow(&mut self) = .resize(usize::max(4, .capacity * 2))
-
-    /// Room for `capacity` `T`s, what was in the first of them kept.
-    @effect .capacity = capacity
-    pub fn resize(&mut self, capacity: usize) {
-        .ptr.resize(capacity)
-        .capacity = capacity
-    }
-
-    /// Moves `value` into an empty slot. Whatever was there isn't dropped.
-    @require index < .capacity, "a slot in it"
-    @unchanged .capacity
-    pub fn put_at(&mut self, index: usize, value: T) = .ptr.put(index, value)
-
-    /// Moves the value out, leaving the slot empty.
-    @require index < .capacity, "a slot in it"
-    @unchanged .capacity
-    pub fn take_at(&mut self, index: usize) -> T = .ptr.take(index)
-
-    /// Borrows the value, which stays in its slot.
-    @require index < .capacity, "a slot in it"
-    pub fn at(&self, index: usize) -> &T = .ptr.at(index)
-
-    @require index < .capacity, "a slot in it"
-    @unchanged .capacity
-    pub fn at_mut(&mut self, index: usize) -> &mut T = .ptr.at_mut(index)
-
-    /// The first `len` slots, which must all hold values.
-    @require len <= .capacity, "slots in it"
-    pub fn slice(&self, len: usize) -> &[T] = .ptr.view(len)
-
-    @require len <= .capacity, "slots in it"
-    @unchanged .capacity
-    pub fn slice_mut(&mut self, len: usize) -> &mut [T] = .ptr.view_mut(len)
-}
-
-impl<T> Drop for Alloc<T> {
-    fn drop(self: &mut Alloc<T>) = .ptr.free()
+    /// `slots`, which `resize` made, now this one's to give back.
+    @effect .capacity = slots.capacity
+    pkg fn owning(slots: *[T]) -> Self = Alloc { slots }
 }
 
 impl<T: Copy> Alloc<T> {
+    /// Room for `capacity` `T`s, a copy of `value` in each.
     @effect .capacity = capacity
     pub fn filled(capacity: usize, value: T) -> Self {
-        let mut alloc = Alloc::with_capacity(capacity)
-        alloc.fill(value)
+        let alloc = Alloc::with_capacity(capacity)
+        for i in 0..capacity { alloc.slots.put(i, value) }
         alloc
     }
+}
 
-    @unchanged .capacity
-    pub fn fill(&mut self, value: T) {
-        for i in 0..self.capacity {
-            .put_at(i, value)
-        }
-    }
+impl<T> Drop for Alloc<T> {
+    fn drop(self: &mut Alloc<T>) = .slots.free()
 }

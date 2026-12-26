@@ -1716,3 +1716,14 @@ False errors (safe, but rejected):
 - [ ] **What an attribute is given isn't worked out while compiling**: `@Label(name())` calls `name` each time an `@for`'s code reads it. It could be a constant, once a constant can hold a `string`, or be refused where it isn't one.
 - [ ] **A method, a variant or a variant's field can't have an attribute.** Nothing goes through a type's methods; `@for m in @methods(T)` would, and `Method` in `@attribute(…)` with it.
 - [ ] **`wgpu` and `ecs` declare attributes the old way** (`pub attribute Room`, `@annotation(f, Range)`, an `of` on each) and need `@attribute(…)`. `@Range(0..100)` of `ecs` is `@Range(0, 100)`.
+
+### Found making `*[T]` (2026-12-26)
+
+- [ ] **`mem::size_of<T>()` is 0 in a type's constant**, without an error: `struct A { xs: [i32; @size()] }` of
+  `fn size() -> usize = mem::size_of<i32>()` is a `[i32; 0]`. `align_of`, `type_id` and `type_name` are given after types
+  are too. Expected its size, or an error that it isn't known there. `string`'s `HEADER` is written out for it.
+- [ ] **A pointer into a local can't be moved by bytes while compiling**: `(&mut made as * + 4)` is "can't use bytes on
+  from a local yet". With this and the one above, `*T`'s built-in `at`, `take` and `put` can't be som code built on `* + n`.
+- [ ] **`*T` still has an index and `resize`**, which are `*[T]`'s to have: `Rc`, `Arc`, `Error`, `task` hold one `T` and write
+  `.at(0)`, `.resize(1)`. `string` and `Display::display`'s `to: *u8` index a `*u8` nothing says the size of, and would need
+  their bounds proven as a `*[u8]`.

@@ -99,7 +99,9 @@ impl Checker<'_> {
         // A built-in type's own method, from `impl i32 { … }`.
         let primitive = self
             .primitive_owner(receiver_ty)
-            .filter(|&owner| self.names.method(owner, &method.name).is_some());
+            .filter(|&owner| {
+                self.names.method(owner, &method.name).is_some() || !self.names.props(owner, &method.name).is_empty()
+            });
         if primitive.is_none() {
             if let Some(ty) = self.array_method(id, receiver, receiver_ty, method, args, false) {
                 return ty;
@@ -896,10 +898,10 @@ impl Checker<'_> {
         };
         let (error, unit, bool) = (self.u.table.error, self.u.table.unit, self.u.table.bool);
         let counts = self.u.shallow(element) == self.u.table.usize;
-        let kind = PointerMethod::from_name(&method.name).filter(|m| counts || !m.counts());
+        let kind = PointerMethod::from_name(&method.name).filter(|m| !m.is_prop() && (counts || !m.counts()));
         let Some(kind) = kind else {
             let methods = (PointerMethod::ALL.iter())
-                .filter(|m| counts || !m.counts())
+                .filter(|m| !m.is_prop() && (counts || !m.counts()))
                 .map(|m| m.name().to_string())
                 .collect();
             self.errors.push(TypeError::UnknownMethod {
@@ -957,6 +959,8 @@ impl Checker<'_> {
             }
             PointerMethod::IsNull | PointerMethod::Release => bool,
             PointerMethod::Owners => element,
+            PointerMethod::Capacity => unreachable!("a `*[T]`'s, read as a field"),
+            PointerMethod::Many => self.u.intern(Ty::PtrSlice(element)),
             PointerMethod::Retain => unit,
         })
     }
@@ -985,6 +989,9 @@ impl Checker<'_> {
         let mut ty = self.u.shallow(ty);
         if let Ty::Ref { to, .. } = self.u.get(ty) {
             ty = self.u.shallow(*to);
+        }
+        if matches!(self.u.get(ty), Ty::PtrSlice(_)) {
+            return self.names.ptr_slice();
         }
         let primitive = match self.u.var_kind(ty) {
             Some(VarKind::Int | VarKind::Integer) => som_ast::Primitive::I32,

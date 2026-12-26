@@ -1,0 +1,22 @@
+// expect: exit 14
+
+/// `*[T]` is a pointer to slots, which holds how many there are: `resize` changes both.
+use som::mem
+
+fn main() -> i32 {
+    let mut slots: *[i32] = mem::null<i32>().many(0)
+    if !slots.is_null() || slots.capacity != 0 { return 1 }
+    slots.resize(3)
+    if slots.capacity != 3 { return 2 }
+    slots.put(0, 3)
+    slots.put(1, 4)
+    slots.put(2, 5)
+    *slots.at_mut(1) = 6
+    slots.resize(slots.capacity * 2)
+    if slots.capacity != 6 { return 3 }
+    let sum = slots.take(0) + slots.take(1) + *slots.at(2)
+    let first = slots.view(2)
+    if first.len != 2 { return 4 }
+    slots.free()
+    sum
+}

@@ -768,6 +768,8 @@ fn method_changes(tree: &Tree, call: Id<Expr>, receiver: Id<Expr>) -> bool {
             PointerMethod::At
                 | PointerMethod::View
                 | PointerMethod::IsNull
+                | PointerMethod::Many
+                | PointerMethod::Capacity
                 | PointerMethod::Owners
         );
     }

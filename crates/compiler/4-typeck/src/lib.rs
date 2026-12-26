@@ -524,7 +524,8 @@ som_lang::named_enum! {
 }
 
 som_lang::named_enum! {
-    /// Raw memory operations that nothing checks, for building types like `List` in som.
+    /// Raw memory operations that nothing checks: what the standard library's `impl<T> *[T]`,
+    /// whose `@require`s do, is built on.
     pub enum PointerMethod {
         /// `p` becomes room for `count` `T`s, keeping what fits. A null `p` starts empty.
         /// Copies of the old pointer aren't valid any more.
@@ -539,6 +540,10 @@ som_lang::named_enum! {
         View = "view",
         ViewMut = "view_mut",
         IsNull = "is_null",
+        /// Of a `*T`, to the first of a number of `T`s: that many, as a `*[T]`.
+        Many = "many",
+        /// A `*[T]`'s own, how many slots it has: read as a property, `slots.capacity`.
+        Capacity = "capacity",
         /// Of a `*usize`, a count of what owns something together, right on every thread.
         Owners = "owners",
         /// One more owner.
@@ -552,11 +557,16 @@ impl PointerMethod {
     /// Arguments after the pointer.
     pub fn arity(self) -> usize {
         match self {
-            PointerMethod::Free | PointerMethod::IsNull => 0,
+            PointerMethod::Free | PointerMethod::IsNull | PointerMethod::Capacity => 0,
             PointerMethod::Put => 2,
             _ if self.counts() => 0,
             _ => 1,
         }
+    }
+
+    /// Read as a property, `slots.capacity`, rather than called.
+    pub fn is_prop(self) -> bool {
+        self == PointerMethod::Capacity
     }
 
     /// Only a `*usize` has it.

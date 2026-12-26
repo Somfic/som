@@ -248,6 +248,8 @@ impl Mir {
                 Some(*element)
             }
             (Projection::Index(_), Ty::Str) => Some(self.types.u8),
+            (Projection::Field(0), Ty::PtrSlice(element)) => self.types.lookup(&Ty::Ptr(*element)),
+            (Projection::Field(1), Ty::PtrSlice(_)) => Some(self.types.usize),
             (Projection::Field(0), Ty::Ref { to, .. })
                 if matches!(self.types.get(*to), Ty::Slice(_) | Ty::Str) =>
             {

@@ -104,7 +104,7 @@ fn pointer_methods(request: &Request, element: TypeId) -> Vec<CompletionItem> {
     let counts = matches!(request.a.typed.ty(element), Ty::Int(som_lang::IntTy::USize));
     let element = ty(request.a, element);
     (PointerMethod::ALL.iter())
-        .filter(|m| counts || !m.counts())
+        .filter(|m| !m.is_prop() && (counts || !m.counts()))
         .map(|&method| {
             let doc = pointer_method_doc(method, &element);
             let snippet = (!request.insert.call_follows).then(|| {
@@ -232,8 +232,10 @@ fn struct_members(
 fn other_members(request: &Request, t: TypeId) -> Vec<CompletionItem> {
     let a = request.a;
     let mut items = Vec::new();
-    let owner = som_typeck::traits::primitive_of(a.typed.ty(unref(a, t)))
-        .and_then(|p| a.names.primitive(p));
+    let owner = match a.typed.ty(unref(a, t)) {
+        Ty::PtrSlice(_) => a.names.ptr_slice(),
+        ty => som_typeck::traits::primitive_of(ty).and_then(|p| a.names.primitive(p)),
+    };
     if let Some(owner) = owner {
         prop_items(a, owner, t, request.viewer, &mut items);
     }

@@ -8,12 +8,14 @@ extern {
     fn som_threads_run(len: usize, work: fn(*, usize, usize), with: *)
 }
 
-struct Changed<T, F> { items: *T, each: F }
+struct Changed<T, F> { items: *[T], each: F }
 
 fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
     let work = (with as *Changed<T, F>).at(0)
     let each = work.each
     let items = work.items
+    // The threads are given parts of the length `som_threads_run` is.
+    if to > items.capacity @impossible
     for i in from..to {
         each(i, items.at_mut(i))
     }
@@ -23,7 +25,7 @@ fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
 @contract each(i, _item) => i < items.len
 pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut [T], each: F) {
     if items.len == 0 return
-    let mut work = Changed { items: &mut items[0] as *T, each }
+    let mut work = Changed { items: (items as *T).many(items.len), each }
     som_threads_run(items.len, change<T, F>, &mut work as *)
 }
 
@@ -34,12 +36,13 @@ pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut List<T
     each
 )
 
-struct Made<T, F> { into: *T, make: F }
+struct Made<T, F> { into: *[T], make: F }
 
 fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
     let work = (with as *Made<T, F>).at(0)
     let make = work.make
     let into = work.into
+    if to > into.capacity @impossible
     for i in from..to {
         into.put(i, make(i))
     }
@@ -49,9 +52,9 @@ fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
 @effect .len = count
 @contract make(i) => i < count
 pub fn map<T: Parallel, F: fn(usize) -> T + Parallel>(count: usize, make: F) -> List<T> {
-    let mut into = mem::null<T>()
+    let mut into = mem::null<T>().many(0)
     into.resize(count)
     let mut work = Made { into, make }
     som_threads_run(count, fill<T, F>, &mut work as *)
-    List::owning(into, count)
+    List::owning(into)
 }

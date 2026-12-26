@@ -1,0 +1,48 @@
+/// `*[T]` points to a number of slots for `T`s and holds how many there are. Nothing says which of
+/// them hold a value, nor frees them: [`Alloc`] does that.
+impl<T> *[T] {
+    /// How many slots it has.
+    pub prop capacity: usize = .capacity
+
+    pub fn is_null(self) -> bool = (self as *T).is_null()
+
+    /// Room for `capacity` `T`s, what was in the first of them kept. It may move: copies of the
+    /// pointer from before aren't valid any more.
+    @effect .capacity = capacity
+    pub fn resize(&mut self, capacity: usize) {
+        let mut start = *self as *T
+        start.resize(capacity)
+        *self = start.many(capacity)
+    }
+
+    /// Doubles how many slots it has, to at least 4.
+    @effect .capacity += 1 or more
+    pub fn grow(&mut self) = .resize(usize::max(4, .capacity * 2))
+
+    /// Gives the memory back. What's in the slots isn't dropped.
+    pub fn free(self) = (self as *T).free()
+
+    /// Copies or moves out the value at `index`, leaving the slot empty.
+    @require index < .capacity, "a slot in it"
+    pub fn take(self, index: usize) -> T = (self as *T).take(index)
+
+    /// Moves `value` into an empty slot. Whatever was there isn't dropped.
+    @require index < .capacity, "a slot in it"
+    pub fn put(self, index: usize, value: T) = (self as *T).put(index, value)
+
+    /// Borrows the value at `index`, which stays in its slot.
+    @require index < .capacity, "a slot in it"
+    pub fn at(self, index: usize) -> &T = (self as *T).at(index)
+
+    @require index < .capacity, "a slot in it"
+    pub fn at_mut(self, index: usize) -> &mut T = (self as *T).at_mut(index)
+
+    /// The first `count` slots, which must all hold values.
+    @require count <= .capacity, "slots in it"
+    @contract result.len == count
+    pub fn view(self, count: usize) -> &[T] = (self as *T).view(count)
+
+    @require count <= .capacity, "slots in it"
+    @contract result.len == count
+    pub fn view_mut(self, count: usize) -> &mut [T] = (self as *T).view_mut(count)
+}

@@ -10,6 +10,6 @@ impl S {
         let shared = mem::Alloc::with_capacity(1);
         S { shared }
     }
-    fn first(&mut self) -> &mut i32 = self.shared.at_mut(0);
+    fn first(&mut self) -> &mut i32 = self.shared.slots.at_mut(0);
 }
 fn main() -> i32 { let mut s = S::make(); *s.first() = 2; 0 }

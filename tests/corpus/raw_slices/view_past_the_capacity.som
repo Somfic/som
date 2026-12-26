@@ -1,0 +1,10 @@
+// expect: error Unproven
+
+/// A view is of slots that are there.
+use som::mem
+
+fn main() {
+    let mut slots = mem::null<i32>().many(0)
+    slots.resize(4)
+    let _all = slots.view(5)
+}

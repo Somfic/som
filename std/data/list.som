@@ -17,15 +17,15 @@ impl<T> List<T> {
     @effect .len = 0
     pub fn with_capacity(capacity: usize) -> Self = List { mem: Alloc::with_capacity(capacity), len: 0 }
 
-    /// The `len` values `ptr` points to, in room for that many that `resize` made.
-    @effect .len = len
-    pkg fn owning(ptr: *T, len: usize) -> Self = List { mem: Alloc::owning(ptr, len), len }
+    /// The values in `slots`, which `resize` made: there's one in each.
+    @effect .len = slots.capacity
+    pkg fn owning(slots: *[T]) -> Self = List { mem: Alloc::owning(slots), len: slots.capacity }
 
     @effect .len += 1
     @unchanged each
     pub fn push(&mut self, value: T) {
-        if .is_full self.mem.grow()
-        .mem.put_at(.len, value)
+        if .is_full self.mem.slots.grow()
+        .mem.slots.put(.len, value)
         .len = .len + 1
     }
 
@@ -34,7 +34,7 @@ impl<T> List<T> {
     pub fn pop(&mut self) -> T? {
         return none if .len == 0
         .len = .len - 1
-        .mem.take_at(.len)
+        .mem.slots.take(.len)
     }
 
     /// Puts `value` at `i`, the ones from there on each moving up a place: the order is kept. An `i` past the end puts it at the end.
@@ -44,10 +44,10 @@ impl<T> List<T> {
         .push(value)
         let mut k = .len - 1
         while k > at {
-            let below = .mem.take_at(k - 1)
-            let above = .mem.take_at(k)
-            .mem.put_at(k - 1, above)
-            .mem.put_at(k, below)
+            let below = .mem.slots.take(k - 1)
+            let above = .mem.slots.take(k)
+            .mem.slots.put(k - 1, above)
+            .mem.slots.put(k, below)
             k = k - 1
         }
     }
@@ -56,10 +56,10 @@ impl<T> List<T> {
     /// order is kept. `none` if there's no `i`th.
     pub fn remove(&mut self, i: usize) -> T? {
         return none if i >= .len
-        let out = .mem.take_at(i)
+        let out = .mem.slots.take(i)
         for k in i..(.len - 1) {
-            let next = .mem.take_at(k + 1)
-            .mem.put_at(k, next)
+            let next = .mem.slots.take(k + 1)
+            .mem.slots.put(k, next)
         }
         .len = .len - 1
         out
@@ -70,10 +70,10 @@ impl<T> List<T> {
     pub fn swap_remove(&mut self, i: usize) -> T? {
         return none if i >= .len
         let last = .len - 1
-        let out = .mem.take_at(i)
+        let out = .mem.slots.take(i)
         if i != last {
-            let moved = .mem.take_at(last)
-            .mem.put_at(i, moved)
+            let moved = .mem.slots.take(last)
+            .mem.slots.put(i, moved)
         }
         .len = last
         out
@@ -83,9 +83,9 @@ impl<T> List<T> {
     pub fn retain<F: fn(&T) -> bool>(&mut self, keep: F) {
         let mut kept: usize = 0
         for i in 0..self.len {
-            let value = .mem.take_at(i)
+            let value = .mem.slots.take(i)
             if keep(&value) {
-                .mem.put_at(kept, value)
+                .mem.slots.put(kept, value)
                 kept += 1
             } else {
                 drop(value)
@@ -99,18 +99,18 @@ impl<T> List<T> {
         while .len > len { drop(.pop()) }
     }
 
-    pub prop slice = .mem.slice(.len)
+    pub prop slice = .mem.slots.view(.len)
 
-    pub fn as_slice(&self) -> &[T] = .mem.slice(.len)
+    pub fn as_slice(&self) -> &[T] = .mem.slots.view(.len)
 
     @unchanged .len
-    pub fn as_slice_mut(&mut self) -> &mut [T] = .mem.slice_mut(.len)
+    pub fn as_slice_mut(&mut self) -> &mut [T] = .mem.slots.view_mut(.len)
 
     @effect .len = 0
     @unchanged each
     pub fn clear(&mut self) {
         for i in 0..self.len {
-            drop(.mem.take_at(i))
+            drop(.mem.slots.take(i))
         }
         .len = 0
     }
@@ -125,7 +125,7 @@ impl<T: Copy> List<T> {
 impl<T: Eq> Eq for List<T> {
     fn eq(&self, other: &Self) -> bool {
         return false if .len != other.len
-        for i in 0..self.len if *.mem.at(i) != *other.mem.at(i) { return false }
+        for i in 0..self.len if *.mem.slots.at(i) != *other.mem.slots.at(i) { return false }
         true
     }
 }
@@ -137,11 +137,11 @@ impl<T> Sized for List<T> {
 impl<T> Index for List<T> {
     type Item = T
 
-    fn at(&self, index: usize) -> &T = .mem.at(index)
+    fn at(&self, index: usize) -> &T = .mem.slots.at(index)
 }
 
 impl<T> IndexMut for List<T> {
-    fn at_mut(&mut self, i: usize) -> &mut T = .mem.at_mut(i)
+    fn at_mut(&mut self, i: usize) -> &mut T = .mem.slots.at_mut(i)
 }
 
 impl<T> Default for List<T> {
@@ -177,7 +177,7 @@ impl<T> Iterator for ListIntoIter<T> {
 
     fn next(&mut self) -> T? {
         return none if .next == .list.len
-        let value = .list.mem.take_at(.next)
+        let value = .list.mem.slots.take(.next)
         .next = .next + 1
         value
     }
@@ -187,7 +187,7 @@ impl<T> Drop for ListIntoIter<T> {
     /// Drops the values it hasn't given away; the list then has none left to drop.
     fn drop(&mut self) {
         for i in .next..self.list.len {
-            drop(.list.mem.take_at(i))
+            drop(.list.mem.slots.take(i))
         }
         .list.len = 0
         .next = 0

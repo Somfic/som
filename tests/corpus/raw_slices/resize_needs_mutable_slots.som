@@ -1,0 +1,7 @@
+// expect: error NotMutable
+
+/// `resize` changes the pointer it's called on, and how many slots it has.
+fn main() {
+    let slots = som::mem::null<i32>().many(0)
+    slots.resize(3)
+}

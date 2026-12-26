@@ -24,7 +24,10 @@ impl Checker<'_> {
             TypeExpr::Pointer => Ty::Pointer,
             TypeExpr::Infer => return self.u.fresh(VarKind::Any),
             TypeExpr::Any { path, args } => self.lower_any(id, path, args),
-            TypeExpr::PointerTo(to) => Ty::Ptr(self.lower(*to)),
+            TypeExpr::PointerTo(to) => match self.ast.types[*to] {
+                TypeExpr::Elements(element) => Ty::PtrSlice(self.lower(element)),
+                _ => Ty::Ptr(self.lower(*to)),
+            },
             TypeExpr::Named { args, .. } => match self
                 .names
                 .ty(id)

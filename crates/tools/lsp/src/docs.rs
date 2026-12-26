@@ -19,7 +19,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
     match &d.kind {
         DefKind::Func(f) => signature(a, *f),
         DefKind::Struct(s) => struct_text(a, *s),
-        DefKind::Primitive(_) => d.name.to_string(),
+        DefKind::Primitive(_) | DefKind::PtrSlice => d.name.to_string(),
         DefKind::Param { func, index } if a.ast.funcs[*func].params[*index].out => {
             let param = &a.ast.funcs[*func].params[*index];
             match a.typed.try_local(def) {
@@ -449,6 +449,16 @@ fn pointer_method(method: PointerMethod) -> BuiltinMethod {
             "The `len` values starting here, as a slice that can change them.",
         ),
         PointerMethod::IsNull => (&[], "bool", "Whether it points to nothing."),
+        PointerMethod::Many => (
+            &[("capacity", "usize")],
+            "*[T]",
+            "A pointer to the `capacity` slots starting here, which it holds the number of.",
+        ),
+        PointerMethod::Capacity => (
+            &[],
+            "usize",
+            "How many slots it has. Nothing says which of them hold a value.",
+        ),
         PointerMethod::Owners => (
             &[],
             "usize",

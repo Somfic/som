@@ -77,7 +77,7 @@ pub(crate) fn highlights(a: &Analysis, cursor: &Cursor) -> Option<Vec<DocumentHi
 pub(crate) fn renamable(a: &Analysis, uses: &Uses) -> Result<(), String> {
     if let Symbol::Def(def) = uses.at.symbol {
         match a.names.def(def).kind {
-            DefKind::Primitive(_) => return Err("a built-in type can't be renamed".into()),
+            DefKind::Primitive(_) | DefKind::PtrSlice => return Err("a built-in type can't be renamed".into()),
             DefKind::SelfType { .. } => {
                 return Err("`Self` can't be renamed: rename the type itself".into());
             }

@@ -406,6 +406,9 @@ impl<'a> Resolver<'a> {
                 block.target.span(),
                 self.cx.module,
             )),
+            TypeExpr::PointerTo(to) if matches!(self.ast.types[to], TypeExpr::Elements(_)) => {
+                Some(self.names.ptr_slice_or_define(block.target.span(), self.cx.module))
+            }
             _ if block.trait_.is_some() => None,
             _ => {
                 self.errors.push(ResolveError::MethodsOnType {

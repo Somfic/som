@@ -144,7 +144,7 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
             }),
             None => Value::Uninit,
         },
-        Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Slice(_) | Ty::Str) => {
+        _ if types.has_len(ty) => {
             let start = match decode(mir, &bytes[..mir.pointer_bytes], types.pointer)? {
                 Value::Ref(loc) => Some(loc),
                 Value::Null => None,
@@ -243,9 +243,7 @@ pub fn struct_layouts(mir: &Mir) -> String {
             Ty::Float(float) => float.name().to_string(),
             Ty::Bool => "bool".into(),
             Ty::Char => "u32".into(),
-            Ty::Ref { to, .. } if matches!(mir.types.get(*to), Ty::Slice(_) | Ty::Str) => {
-                "?".into()
-            }
+            _ if mir.types.has_len(ty) => "?".into(),
             Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => "ptr".into(),
             Ty::Struct(def, args) => {
                 let s = mir.struct_def(*def, args);

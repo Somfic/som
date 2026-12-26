@@ -1,0 +1,6 @@
+// expect: error MethodIsProp
+
+fn main() -> i32 {
+    let slots = som::mem::null<i32>().many(3)
+    slots.capacity() as i32
+}

@@ -1,0 +1,11 @@
+// expect: error Unproven
+
+/// `at`, `take` and `put` need a slot that's there.
+use som::mem
+
+fn main() {
+    let mut slots = mem::null<i32>().many(0)
+    slots.resize(4)
+    slots.put(4, 1)
+    slots.free()
+}

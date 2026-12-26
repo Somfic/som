@@ -1,0 +1,8 @@
+// expect: error NotParallel
+
+/// As with a `*T`, nothing says what other threads may do with what's in them.
+struct Pool { at: *[u8] }
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() { both(Pool { at: som::mem::null<u8>().many(0) }) }

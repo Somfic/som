@@ -406,7 +406,7 @@ impl Parser<'_> {
         Some(TypeExpr::Fn { params, returns })
     }
 
-    /// `*`, or `*T` when a type follows on the same line: `x as *` at the end of one is the
+    /// `*`, `*[T]`, or `*T` when a type follows on the same line: `x as *` at the end of one is the
     /// untyped `*`, not a pointer to what starts the next.
     fn parse_pointer_type(&mut self) -> Option<TypeExpr> {
         self.advance();
@@ -421,6 +421,18 @@ impl Parser<'_> {
                 | TokenKind::OpenBracket
                 | TokenKind::Primitive(_)
         );
+        if pointee && self.at(TokenKind::OpenBracket) && self.slice_ahead() {
+            let start = self.current_span();
+            self.advance();
+            let element = self.parse_type()?;
+            self.expect(
+                TokenKind::CloseBracket,
+                "a closing bracket after what the pointer's slots hold",
+            )?;
+            let span = self.span_from(&start);
+            let slots = self.ast.types.alloc(TypeExpr::Elements(element), span);
+            return Some(TypeExpr::PointerTo(slots));
+        }
         match pointee {
             true => Some(TypeExpr::PointerTo(self.parse_type_without_optional()?)),
             false => Some(TypeExpr::Pointer),

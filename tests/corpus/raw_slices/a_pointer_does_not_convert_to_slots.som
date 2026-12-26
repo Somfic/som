@@ -1,0 +1,6 @@
+// expect: error InvalidCast
+
+fn main() {
+    let p = som::mem::null<i32>()
+    let _slots = p as *[i32]
+}

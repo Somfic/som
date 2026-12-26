@@ -125,7 +125,7 @@ impl Checker<'_> {
         }
         // `fflush(none)`: a null pointer is `mem::null()`; `none` is an optional's.
         if matches!(self.ast.exprs[expr], Expr::None)
-            && matches!(self.u.shallow_ty(expected), Ty::Pointer | Ty::Ptr(_))
+            && matches!(self.u.shallow_ty(expected), Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_))
         {
             self.errors.push(TypeError::NoneAsPointer {
                 ty: self.describe(expected),

@@ -380,6 +380,7 @@ pub(crate) fn def_items(a: &Analysis, def: DefId, label: String, insert: Insert)
         // Not among a module's items: built in, inside a function, type or trait, or reached
         // through a type, `Shape::Circle`.
         DefKind::Primitive(_)
+        | DefKind::PtrSlice
         | DefKind::Variant { .. }
         | DefKind::Binding(_)
         | DefKind::AliasParam { .. }

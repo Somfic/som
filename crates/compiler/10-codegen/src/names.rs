@@ -257,6 +257,7 @@ fn erased(mir: &Mir, ty: TypeId) -> TypeId {
         },
         Ty::Slice(element) => Ty::Slice(erased(mir, element)),
         Ty::Ptr(to) => Ty::Ptr(erased(mir, to)),
+        Ty::PtrSlice(element) => Ty::PtrSlice(erased(mir, element)),
         Ty::Ref { mutable, to } => Ty::Ref {
             mutable,
             to: erased(mir, to),
@@ -276,8 +277,9 @@ fn generated_name(mir: &Mir, ty: TypeId) -> String {
             mir.types.len(*len)
         ),
         Ty::Slice(element) => format!("som_slice_{}", identifier(&mir.display_ty(*element))),
+        Ty::PtrSlice(element) => format!("som_slots_{}", identifier(&mir.display_ty(*element))),
         Ty::Str => "som_str".to_string(),
-        _ => unreachable!("used_generated returns optionals, arrays, slices and text"),
+        _ => unreachable!("used_generated returns optionals, arrays, slices, slots and text"),
     }
 }
 
@@ -304,7 +306,7 @@ fn used_generated(mir: &Mir, known: usize) -> Vec<TypeId> {
         let t = mir.types.get(ty);
         if matches!(
             t,
-            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Str
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::PtrSlice(_) | Ty::Str
         ) {
             found.push(ty);
         }

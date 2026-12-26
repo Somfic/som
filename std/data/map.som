@@ -17,7 +17,7 @@ impl<K, V> Pair<K, V> {
 /// Keys to values, in the order they were first given. The entries are in a list; an open
 /// table of slots, a power of two of them, finds one by its key's hash.
 pub struct Map<K, V> {
-    slots: Alloc<u64>
+    table: Alloc<u64>
     entries: List<Pair<K, V>>
 }
 
@@ -31,19 +31,19 @@ impl<K: Eq + Hash, V> Map<K, V> {
         while slots - slots / 4 < size {
             slots = slots * 2
         }
-        Self { slots: Alloc::filled(slots, 0), entries: List::with_capacity(size) }
+        Self { table: Alloc::filled(slots, 0), entries: List::with_capacity(size) }
     }
 
     pub fn get_pair(&self, key: &K) -> &Pair<K, V>? {
         let slot = .find_slot(key, hash_of(key))
-        let held = *.slots.at(slot) & INDEX
+        let held = *.table.slots.at(slot) & INDEX
         return none if held == 0
         .entries.get(held - 1)
     }
 
     pub fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>? {
         let slot = .find_slot(key, hash_of(key))
-        let held = *.slots.at(slot) & INDEX
+        let held = *.table.slots.at(slot) & INDEX
         return none if held == 0
         .entries.get_mut(held - 1)
     }
@@ -68,31 +68,31 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
     /// `size` slots, a power of two, each entry put back in one.
     fn grow(&mut self, size: usize) {
-        .slots = Alloc::filled(size, 0)
+        .table = Alloc::filled(size, 0)
         for i in 0..self.entries.len {
             let hash = {
                 let entry = &.entries[i]
                 hash_of(&entry.key)
             }
             let slot = .empty_slot(hash)
-            .slots.put_at(slot, hash & TAG | i + 1)
+            .table.slots.put(slot, hash & TAG | i + 1)
         }
     }
 
     pub fn insert(&mut self, key: K, value: V) {
-        if .entries.len >= .slots.capacity - .slots.capacity / 4 {
-            .grow(.slots.capacity * 2)
+        if .entries.len >= .table.capacity - .table.capacity / 4 {
+            .grow(.table.capacity * 2)
         }
         let hash = hash_of(&key)
         let slot = .find_slot(&key, hash)
-        let held = *.slots.at(slot) & INDEX
+        let held = *.table.slots.at(slot) & INDEX
         if held != 0 {
             // Overwrite the existing entry.
             let entry = .entries.get_mut(held - 1) else @impossible
             entry.value = value
         } else {
             .entries.push(Pair { key, value })
-            .slots.put_at(slot, hash & TAG | .entries.len)
+            .table.slots.put(slot, hash & TAG | .entries.len)
         }
     }
 
@@ -101,9 +101,9 @@ impl<K: Eq + Hash, V> Map<K, V> {
     pub fn remove(&mut self, key: &K) -> V? {
         let i = .free_slot(key)?
         let mut slot = 0
-        while slot < .slots.capacity {
-            let held = *.slots.at(slot)
-            if (held & INDEX) as usize > i + 1 { .slots.put_at(slot, held - 1) }
+        while slot < .table.capacity {
+            let held = *.table.slots.at(slot)
+            if (held & INDEX) as usize > i + 1 { .table.slots.put(slot, held - 1) }
             slot += 1
         }
         let pair = .entries.remove(i) else @impossible
@@ -120,11 +120,11 @@ impl<K: Eq + Hash, V> Map<K, V> {
                 let entry = &.entries[last - 1]
                 hash_of(&entry.key)
             }
-            if .slots.capacity == 0 @impossible
-            let mask = .slots.capacity - 1
+            if .table.capacity == 0 @impossible
+            let mask = .table.capacity - 1
             let mut slot = hash as usize & mask
-            while (*.slots.at(slot) & INDEX) as usize != last { slot = slot + 1 & mask }
-            .slots.put_at(slot, hash & TAG | i + 1)
+            while (*.table.slots.at(slot) & INDEX) as usize != last { slot = slot + 1 & mask }
+            .table.slots.put(slot, hash & TAG | i + 1)
         }
         let pair = .entries.swap_remove(i) else @impossible
         pair.value
@@ -133,40 +133,40 @@ impl<K: Eq + Hash, V> Map<K, V> {
     /// Empties the slot `key` is in: which entry it's for, still there, or `none` if it isn't in it.
     fn free_slot(&mut self, key: &K) -> usize? {
         let mut free = .find_slot(key, hash_of(key))
-        let held = *.slots.at(free) & INDEX
+        let held = *.table.slots.at(free) & INDEX
         return none if held == 0
         // A key further on that was put there as this slot was taken is only found if none before it is empty: it
         // moves here, and leaves its own to fill.
-        if .slots.capacity == 0 @impossible
-        let mask = .slots.capacity - 1
+        if .table.capacity == 0 @impossible
+        let mask = .table.capacity - 1
         let mut slot = free
         loop {
             slot = slot + 1 & mask
-            let next = *.slots.at(slot)
+            let next = *.table.slots.at(slot)
             break if next == 0
             let first = {
                 let entry = .entries.get((next & INDEX) as usize - 1) else @impossible
                 hash_of(&entry.key) as usize & mask
             }
             if slot -% first & mask >= slot -% free & mask {
-                .slots.put_at(free, next)
+                .table.slots.put(free, next)
                 free = slot
             }
         }
-        .slots.put_at(free, 0)
+        .table.slots.put(free, 0)
         (held - 1) as usize
     }
 
     /// The slot `key` is in, or the empty one it goes in: from where its hash says, on to
     /// the next while another key's there.
-    @contract result < .slots.capacity, "a slot in it"
+    @contract result < .table.capacity, "a slot in it"
     fn find_slot(&self, key: &K, hash: u64) -> usize {
         // with_capacity makes at least 16 slots
-        if .slots.capacity == 0 @impossible
-        let mask = .slots.capacity - 1
+        if .table.capacity == 0 @impossible
+        let mask = .table.capacity - 1
         let mut slot = hash as usize & mask
         loop {
-            let held = *.slots.at(slot)
+            let held = *.table.slots.at(slot)
             return slot if held == 0
             if held & TAG == hash & TAG {
                 let entry = .entries.get((held & INDEX) as usize - 1) else @impossible
@@ -177,12 +177,12 @@ impl<K: Eq + Hash, V> Map<K, V> {
     }
 
     /// The first empty slot from where `hash` says: where a key not in it goes.
-    @contract result < .slots.capacity, "a slot in it"
+    @contract result < .table.capacity, "a slot in it"
     fn empty_slot(&self, hash: u64) -> usize {
-        if .slots.capacity == 0 @impossible
-        let mask = .slots.capacity - 1
+        if .table.capacity == 0 @impossible
+        let mask = .table.capacity - 1
         let mut slot = hash as usize & mask
-        while *.slots.at(slot) != 0 {
+        while *.table.slots.at(slot) != 0 {
             slot = slot + 1 & mask
         }
         slot

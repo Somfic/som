@@ -1,0 +1,7 @@
+// expect: error UnknownField
+
+/// Some slots can be empty, so how many there are is `capacity`: `len` counts values.
+fn main() -> i32 {
+    let slots = som::mem::null<i32>().many(3)
+    slots.len as i32
+}

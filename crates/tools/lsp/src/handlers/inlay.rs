@@ -371,6 +371,11 @@ fn alias_params_in(
         | (TypeExpr::PointerTo(inner), Ty::Ptr(actual)) => {
             alias_params_in(a, *inner, *actual, bound);
         }
+        (TypeExpr::PointerTo(slots), Ty::PtrSlice(actual)) => {
+            if let TypeExpr::Elements(element) = a.ast.types[*slots] {
+                alias_params_in(a, element, *actual, bound);
+            }
+        }
         _ => {}
     }
 }
