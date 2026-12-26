@@ -1753,7 +1753,3 @@ False errors (safe, but rejected):
 ### Found checking an `@if` among an impl block's members for every system (2026-12-26)
 
 - [ ] `@if WEB { pub fn new() -> Self { … } } else { pub fn new() -> Self { … } }` in an `impl` is "duplicate overload", and calling it is ambiguous: `check_overloads` doesn't ask whether the two `@if`s can both hold. Expected it to work as it does around items. Until then the `@if` goes around the whole `impl`, or inside the function's body.
-
-### Found letting a `@test` use `?` (2026-12-26)
-
-- [ ] **A mistake in a member under an `@if` of a struct that isn't generic is never reported, and calling the member panics the compiler.** `impl Http { @if !WEB { fn new() -> Self! { Self { socket: Socket::open() } } } }`, where `Socket::open` takes two arguments: `som check` stops at "checked: no missing arguments" (`6-lower/src/call.rs`). `check_func` leaves what's wrong in it to be said per instance (`quiet`), and with no type parameters there's no instance to say it. Expected the error for the missing arguments. Until then, the `@if` goes around the whole `impl`.

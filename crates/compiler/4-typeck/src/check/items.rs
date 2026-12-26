@@ -374,16 +374,22 @@ impl Checker<'_> {
             self.take_hints(),
         );
         // A member only some instances have (`@if N >= 3 { prop z … }`), checked generically:
-        // for its type, which its body can decide. What's wrong in it is said per instance.
-        let quiet = !func.when.is_empty()
-            && !(self.names.type_params(id).iter()).any(|p| self.bound.contains_key(p));
-        // Its conditions, each once: a `bool` worked out while compiling, `N >= 3` or `T == f32`.
-        if quiet {
+        // for its type, which its body can decide. What's wrong in it is said per instance. One
+        // whose conditions hold and say nothing of an instance (`@if !WEB { … }`) is checked as any other.
+        let mut quiet = false;
+        if !(self.names.type_params(id).iter()).any(|p| self.bound.contains_key(p)) {
             for &condition in &func.when {
+                // Each once: a `bool` worked out while compiling, `N >= 3` or `T == f32`.
                 if self.exprs[condition].is_none() {
                     let bool = self.u.table.bool;
                     self.expect(condition, bool, None);
                 }
+                let holds = self.settled_bool(condition);
+                // Of a constant worked out by running code: checked again once it is.
+                if holds.is_none() {
+                    self.needs_unknown(condition);
+                }
+                quiet |= holds != Some(true) || self.over_params(condition);
             }
         }
         let before = self.errors.len();

@@ -1,0 +1,15 @@
+// expect: exit 42
+
+struct Held<T> { it: T }
+
+impl Held where T is Copy {
+    @if !SHOUTING {
+        fn get(&self) -> T = .it
+    } else {
+        fn shout(&self) -> T = .missing
+    }
+}
+
+@const SHOUTING = false
+
+fn main() -> i32 = Held { it: 42 }.get()

@@ -1,0 +1,17 @@
+// expect: error Mismatch
+
+struct Held<T> { it: T }
+
+/// Of a generic struct too, and called by nothing.
+impl Held {
+    @if !SHOUTING {
+        fn count(&self) -> i32 = "one"
+    }
+}
+
+/// Worked out by running code.
+@const SHOUTING = shouting(1)
+
+fn shouting(n: i32) -> bool = n > 1
+
+fn main() -> i32 = Held { it: 0 }.it

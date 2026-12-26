@@ -1,0 +1,20 @@
+// expect: error WrongArgCount
+
+struct Socket { port: i32 }
+
+impl Socket {
+    fn open(host: string, port: i32) -> Self = Self { port }
+}
+
+struct Http { socket: Socket }
+
+/// Whether `open` is there is no instance's to say: what's wrong in it is said here.
+impl Http {
+    @if !SHOUTING {
+        fn open() -> Self = Self { socket: Socket::open() }
+    }
+}
+
+@const SHOUTING = false
+
+fn main() -> i32 = Http::open().socket.port
