@@ -30,7 +30,8 @@ fn main() -> ! {
 ```
 
 When `main` fails, the program prints `error: reading the port: not a digit at 3` and
-exits with 1.
+exits with 1. A `@test` can fail without a `-> !`: a `?` or `fail` that fails in it fails the
+test, reported at that line.
 
 ## What's what
 

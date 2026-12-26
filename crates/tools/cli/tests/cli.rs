@@ -56,6 +56,21 @@ fn a_failure_in_a_closure_names_the_function_its_written_in() {
     );
 }
 
+/// A `?` or `fail` that fails a test is reported where it is; what it returns, at the test.
+#[test]
+fn a_test_fails_where_its_question_mark_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "fn save() -> ! { fail \"full\" }\n\n\
+                  @test\nfn saves() {\n    let x = 1\n    save()?\n}\n\n\
+                  @test\nfn returns_it() {\n    return save()\n}\n";
+    std::fs::write(dir.path().join("main.som"), source).unwrap();
+    let out = som(dir.path(), &["test", "main.som"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("failed at main.som:6:5 in saves: full"), "{stdout}");
+    assert!(stdout.contains("failed at main.som:10:4 in returns_it: full"), "{stdout}");
+}
+
 #[test]
 fn test_runs_each_test_and_fails_if_one_does() {
     let dir = tempfile::tempdir().unwrap();

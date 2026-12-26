@@ -65,6 +65,8 @@ impl Parser<'_> {
         let body = self.parse_body(if prop { "property" } else { "function" })?;
         if returns.is_some() {
             self.settled_tail_returns(body);
+        } else if test {
+            self.drop_tail(body);
         }
         let mut body = Some(body);
         if let Some(task) = task {
@@ -310,6 +312,20 @@ impl Parser<'_> {
         let value = self.parse_expr()?;
         self.expect_terminator(format!("a semicolon after the {what}'s value"))?;
         Some(value)
+    }
+
+    /// The last line of a `@test` is a statement like those before it: it gives a `!` without
+    /// saying so, and that isn't its last line's to give.
+    fn drop_tail(&mut self, body: Id<Expr>) {
+        let Expr::Block { value: Some(value), .. } = self.ast.exprs[body] else {
+            return;
+        };
+        let span = self.ast.exprs.span(value).clone();
+        let last = self.ast.stmts.alloc(Stmt::Expr(value), span);
+        if let Expr::Block { stmts, value } = self.ast.exprs.get_mut(body) {
+            stmts.push(last);
+            *value = None;
+        }
     }
 
     /// `fn f() -> bool { @if WEB { true } else { false } }`: a body ending in an `@if` with an

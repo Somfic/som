@@ -1,0 +1,34 @@
+// expect: exit 0
+// run: tests
+
+fn half(n: i32) -> i32! {
+    if n % 2 != 0 { fail "{n} is odd" }
+    n / 2
+}
+
+/// A test can use `?` without saying it gives a `!`.
+@test
+fn halves() {
+    let two = half(4)?
+    assert(two == 2)
+}
+
+@test
+fn returns_early() {
+    if half(2)? == 1 { return }
+    @impossible
+}
+
+/// What the last line gives is dropped, as any line's is.
+@test
+fn ends_in_a_value() {
+    let mut xs: List<i32> = [1, 2]
+    xs.pop()
+}
+
+/// Saying so is fine too.
+@test
+fn says_it_can_fail() -> ! {
+    half(4)?
+    return
+}

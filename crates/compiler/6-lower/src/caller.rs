@@ -132,10 +132,12 @@ impl Lowerer<'_> {
                     && !self.ast.funcs[func].test
             })
         };
-        // Called by C's `main`, which has no location to give.
-        let main_exit = self.names.lang_func(som_lang::LangFunc::MainExit);
-        let from_c = |id: &FuncId| {
-            origin.get(id).is_some_and(|&func| Some(self.names.func(func)) == main_exit)
+        // Called by C's `main`, which has no location to give, and by the test runner, which
+        // gives `test_outcome` the test's.
+        let untracked = [som_lang::LangFunc::MainExit, som_lang::LangFunc::TestOutcome]
+            .map(|lang| self.names.lang_func(lang));
+        let from_outside = |id: &FuncId| {
+            origin.get(id).is_some_and(|&func| untracked.contains(&Some(self.names.func(func))))
         };
         let callees = |body: &Body| -> Vec<FuncId> {
             (body.blocks.iter())
@@ -147,7 +149,7 @@ impl Lowerer<'_> {
                 .collect()
         };
         let calls: Vec<(FuncId, Vec<FuncId>)> = (self.mir.funcs.own_with_ids())
-            .filter(|(id, _)| in_std(id) && !from_c(id))
+            .filter(|(id, _)| in_std(id) && !from_outside(id))
             .filter_map(|(id, f)| Some((id, callees(f.body.as_ref()?))))
             .collect();
         // A base's are as they were made.

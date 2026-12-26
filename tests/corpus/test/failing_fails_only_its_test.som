@@ -1,0 +1,22 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+fn half(n: i32) -> i32! {
+    if n % 2 != 0 { fail "{n} is odd" }
+    n / 2
+}
+
+@test
+fn halves_an_odd_one() {
+    let one = half(3)?
+    assert(one == 1)
+}
+
+@test
+fn gives_up() {
+    fail "not today"
+}
+
+@test
+fn passes() {}

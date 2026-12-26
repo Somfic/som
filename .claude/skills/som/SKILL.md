@@ -47,7 +47,7 @@ Each point has its section in `docs/tour.md`.
   inside the `if` is the value itself. `?` passes `none` on.
 - `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,
   `x else fail "doing what"`, `x else e => …` and `?`. There's no `Result`, `Ok` or `Err` to
-  write, and a `T!` can't be dropped without being handled.
+  write, and a `T!` can't be dropped without being handled. A `@test` can use `?` without a `-> !`: a failure fails it.
 - `@fail "message"` stops the program, and `@impossible` marks a place that can't be reached.
   Both stand for a value of whatever type is expected there.
 - Plain `+ - *` stop the program when they go past the end of the type. `+% -% *%` wrap and

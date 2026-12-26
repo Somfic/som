@@ -244,6 +244,8 @@ named_enum! {
         ShareOptional = "share_optional",
         TestStart = "test_start",
         TestPassed = "test_passed",
+        /// What a test gave, a `!`: it fails the test if it failed.
+        TestOutcome = "test_outcome",
         TestSummary = "test_summary",
         /// What `let all: List<i32> = numbers.where(…)` calls to collect the values.
         CollectInto = "collect_into",

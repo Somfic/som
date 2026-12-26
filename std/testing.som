@@ -2,7 +2,7 @@ use som::c
 use som::mem
 
 // What `som test` runs. The compiler writes the loop: for each `@test`, `test_start`, and
-// where that's true, the test, then `test_passed`; then `test_summary` is the exit code.
+// where that's true, the test, `test_outcome` if it gives a `!`, then `test_passed`; then `test_summary` is the exit code.
 
 /// Starts the test `name`, at `at`, in a child process of its own, so a failure ends only
 /// that test. True in the child, which runs it. Here it's false, once the child is done,
@@ -103,6 +103,19 @@ fn finished(failed: &mut i32, name: string, at: Location, status: i32) -> bool {
         c::printf("%s\n", line.c_str)
     }
     false
+}
+
+/// What the test at `at` gave. If it's a failure, says why, and stops as `@fail` does: a `?` or
+/// `fail` in the test has stopped it already, but not `return save()`.
+fn test_outcome(outcome: Outcome<()>, at: Location) {
+    match outcome {
+        Outcome::Ok(_done) => {}
+        Outcome::Failed(error) => {
+            print_failure(&Failure { message: "{error}", at, impossible: false })
+            c::fflush(null())
+            c::abort()
+        }
+    }
 }
 
 /// The test returned: it passed. The child it ran in is done.

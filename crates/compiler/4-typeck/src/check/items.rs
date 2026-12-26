@@ -166,6 +166,11 @@ impl Checker<'_> {
             }
             (Some(ty), _) => self.lower(ty),
             (None, None) => self.u.table.unit,
+            // A `@test` gives a `!` without saying so: `?` in it fails it.
+            (None, Some(body)) if func.test && matches!(self.ast.exprs[body], Expr::Block { .. }) => {
+                let unit = self.u.table.unit;
+                self.outcome_of(unit)
+            }
             // `fn draw() { line(a, b) }`: a block gives nothing without a `->`, whatever its
             // last line gives. Only `= value` decides the type.
             (None, Some(body)) if !func.prop && matches!(self.ast.exprs[body], Expr::Block { .. }) => {
@@ -399,14 +404,15 @@ impl Checker<'_> {
         (self.current_func, self.loop_depth, self.hints) = outer;
     }
 
-    /// Each `@test` takes nothing and gives nothing back: the runner calls it with nothing,
-    /// and a failure is what fails it.
+    /// Each `@test` takes nothing and gives nothing back, or a `!`: the runner calls it with
+    /// nothing, and a failure is what fails it.
     fn check_tests(&mut self) {
         for &id in self.names.tests() {
             let sig = &self.sigs[id];
             let ret = self.u.shallow(sig.ret);
             // Still unknown: its body never gets to the end, like `@impossible;`.
-            let gives = matches!(self.u.table.get(ret), Ty::Unit | Ty::Var(_));
+            let given = self.outcome_inner(ret).map_or(ret, |ok| self.u.shallow(ok));
+            let gives = matches!(self.u.table.get(given), Ty::Unit | Ty::Var(_));
             let func = &self.ast.funcs[id];
             if !sig.params.is_empty() || !gives || !func.generics.is_empty() {
                 self.errors.push(TypeError::TestSignature {

@@ -8,6 +8,9 @@
 //! …
 //! return test_summary(failed, count)
 //! ```
+//!
+//! What a test that gives a `!` came to goes to `test_outcome(parses_hex(), Location { … })`
+//! before `test_passed()`.
 
 use som_ast::Span;
 use som_lang::{LangFunc, LangStruct, LocationField};
@@ -53,6 +56,12 @@ impl Lowerer<'_> {
             })
             .collect();
 
+        // Made only for a program with a test that gives a `!`.
+        let unit = self.mir.types.unit;
+        let outcome = (tests.iter().any(|(test, ..)| self.mir.funcs[*test].ret != unit))
+            .then(|| self.lang_instance(LangFunc::TestOutcome))
+            .flatten();
+
         let span = self.names.def(location).span.clone();
         let mut b = Body {
             locals: Arena::new(),
@@ -79,7 +88,6 @@ impl Lowerer<'_> {
             reads: Vec::new(),
         };
         let call = |func, args| Rvalue::Call { func, args };
-        let unit = self.mir.types.unit;
 
         let mut stmts = vec![statement(
             StatementKind::Assign(
@@ -130,19 +138,40 @@ impl Lowerer<'_> {
             });
             // The child runs the test, and leaves in `test_passed` if it returns. Where tests
             // run in the one process (Windows, which can't `fork`), it goes on to the next.
-            let ran = local(&mut b, unit, None, false);
+            let gives = self.mir.funcs[*test].ret;
+            let ran = local(&mut b, gives, None, false);
             let left = local(&mut b, unit, None, false);
+            let mut run = vec![statement(
+                StatementKind::Assign(Place::local(ran), call(*test, Vec::new())),
+                at,
+            )];
+            if gives != unit
+                && let Some(outcome) = outcome
+            {
+                let place = local(&mut b, location_ty, None, false);
+                run.push(statement(
+                    StatementKind::Assign(
+                        Place::local(place),
+                        location_value(location_ty, &fields, name, at),
+                    ),
+                    at,
+                ));
+                let checked = local(&mut b, unit, None, false);
+                let args = vec![
+                    Operand::Move(Place::local(ran)),
+                    Operand::Move(Place::local(place)),
+                ];
+                run.push(statement(
+                    StatementKind::Assign(Place::local(checked), call(outcome, args)),
+                    at,
+                ));
+            }
+            run.push(statement(
+                StatementKind::Assign(Place::local(left), call(passed, Vec::new())),
+                at,
+            ));
             let in_child = b.blocks.alloc(Block {
-                stmts: vec![
-                    statement(
-                        StatementKind::Assign(Place::local(ran), call(*test, Vec::new())),
-                        at,
-                    ),
-                    statement(
-                        StatementKind::Assign(Place::local(left), call(passed, Vec::new())),
-                        at,
-                    ),
-                ],
+                stmts: run,
                 terminator: Terminator {
                     kind: TerminatorKind::Unreachable,
                     span: at.clone(),
@@ -182,25 +211,20 @@ impl Lowerer<'_> {
 
     /// `test_start`, `test_passed` and `test_summary`, from the standard library.
     fn test_runner_funcs(&mut self) -> Option<[FuncId; 3]> {
-        let mut found = [
-            LangFunc::TestStart,
-            LangFunc::TestPassed,
-            LangFunc::TestSummary,
-        ]
-        .map(|lang| {
-            let def = self.names.lang_func(lang)?;
-            match self.names.def(def).kind {
-                DefKind::Func(func) => Some(func),
-                _ => None,
-            }
-        })
-        .into_iter();
-        let [Some(start), Some(passed), Some(summary)] =
-            [found.next()?, found.next()?, found.next()?]
-        else {
-            return None;
-        };
-        Some([start, passed, summary].map(|func| self.instance(func, Vec::new())))
+        Some([
+            self.lang_instance(LangFunc::TestStart)?,
+            self.lang_instance(LangFunc::TestPassed)?,
+            self.lang_instance(LangFunc::TestSummary)?,
+        ])
+    }
+
+    /// The standard library's `lang`, which takes no type arguments.
+    fn lang_instance(&mut self, lang: LangFunc) -> Option<FuncId> {
+        let def = self.names.lang_func(lang)?;
+        match self.names.def(def).kind {
+            DefKind::Func(func) => Some(self.instance(func, Vec::new())),
+            _ => None,
+        }
     }
 }
 

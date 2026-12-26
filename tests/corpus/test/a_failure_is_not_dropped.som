@@ -1,0 +1,10 @@
+// expect: error UnusedValue
+
+fn save() -> ! { fail "full" }
+
+@test
+fn saves() {
+    save()
+}
+
+fn main() -> i32 = 0

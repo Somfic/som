@@ -401,7 +401,8 @@ fn return_type_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
             continue;
         }
         let ret = a.typed.func(id).ret;
-        if matches!(a.typed.ty(ret), Ty::Unit | Ty::Error) {
+        // Every test gives a `!`, and none has to say so.
+        if func.test || matches!(a.typed.ty(ret), Ty::Unit | Ty::Error) {
             continue;
         }
         // With no return type written, only space, or the `=` of `fn f(x: i32) = value;`,
