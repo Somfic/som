@@ -175,22 +175,25 @@ jobs:
       - run: cargo build -p som-cli
 
       - name: Package
+        id: package
         run: |
           mkdir "$RUNNER_TEMP/som"
           cp target/debug/som.exe "$RUNNER_TEMP/som/"
-          git archive HEAD std | tar -x -C "$RUNNER_TEMP/som"
+          # From in the folder: tar takes the `D:` of a path for another machine's name.
+          git archive HEAD std | (cd "$RUNNER_TEMP/som" && tar -x)
           "$RUNNER_TEMP/som/som.exe" --version
 
-      # Each is run even if one before it failed, to see all that's wrong at once.
+      # Each is run even if one before it failed, to see all that's wrong at once. Not without the
+      # package: som would find the checkout's std instead.
       - name: Check
         run: '"$RUNNER_TEMP/som/som.exe" check --trust .github/smoke'
 
       - name: Run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: '"$RUNNER_TEMP/som/som.exe" run --trust .github/smoke'
 
       - name: Test
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: '"$RUNNER_TEMP/som/som.exe" test --trust .github/smoke'
 
       - name: Test the links to C libraries
