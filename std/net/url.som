@@ -43,7 +43,7 @@ impl Url {
 
     /// What a request to its host asks for: its path and query, `/a?x=1`, or `/` if it has neither.
     pub fn target(&self) -> string {
-        let mut target = if .path { "{.path}" } else { "/" }
+        let mut target = if .path { .path } else { "/" }
         let mut before = "?"
         for (key: name, value: value) in &.query {
             target += "{before}{Self::encode(*name)}={Self::encode(value)}"
@@ -61,8 +61,8 @@ impl Url {
                 encoded.push(byte)
             } else {
                 encoded.push('%' as u8)
-                encoded.push(char::from_hex((byte >> 4) as u4) as u8)
-                encoded.push(char::from_hex((byte & 15) as u4) as u8)
+                encoded.push(char::from_hex((byte >> 4)) as u8)
+                encoded.push(char::from_hex((byte & 15)) as u8)
             }
         }
         string::from_bytes(&encoded)
@@ -123,7 +123,7 @@ fn parse_query(query: string) -> Map<string, string> {
 }
 
 /// The byte the two hex digits at `at` are.
-fn hex_byte(text: &string, at: usize) -> u8? = text.get(at)?.to_hex()? as u8 * 16 + text.get(at + 1)?.to_hex()? as u8
+fn hex_byte(text: &string, at: usize) -> u8? = text.get(at)?.to_hex()? as u8 * 16 + text.get(at + 1)?.to_hex()?
 
 @test
 fn a_url_is_taken_apart() {

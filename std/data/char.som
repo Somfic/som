@@ -16,9 +16,9 @@
         /// way around, it's `char::from_hex`.
         pub fn to_hex(self) -> u4? {
             let code = self as u32
-            if self >= '0' && self <= '9' { return (code - 48) as u4 }
-            if self >= 'a' && self <= 'f' { return (code - 87) as u4 }
-            if self >= 'A' && self <= 'F' { return (code - 55) as u4 }
+            return (code - 48) as u4 if self >= '0' && self <= '9'
+            return (code - 87) as u4 if self >= 'a' && self <= 'f'
+            return (code - 55) as u4 if self >= 'A' && self <= 'F'
             none
         }
     }
@@ -100,7 +100,5 @@ fn hex_digits_there_and_back() {
         assert_eq(char::from_hex(digit).to_lower().to_hex() else @fail "no digit", digit)
     }
     assert_eq(('f' as u8).to_hex() else @fail "no digit", 15)
-    for c in ['g', 'G', '/', ':', '@', '`', 'é'] {
-        if c.to_hex() { @fail "{c} is no digit" }
-    }
+    for c in ['g', 'G', '/', ':', '@', '`', 'é'] if c.to_hex() { @fail "{c} is no digit" }
 }

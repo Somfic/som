@@ -27,9 +27,7 @@ struct Address {
     }
 
     impl Socket {
-        pub fn open(address: &Address) -> Self! {
-            Self::open(address.host, address.port)
-        }
+        pub fn open(address: &Address) -> Self! = Self::open(address.host, address.port)
 
         pub fn open(host: string, port: u16) -> Self! {
             let mut hints: c::Addrinfo = mem::zeroed()
@@ -54,7 +52,7 @@ struct Address {
                     continue
                 }
 
-                let socket = Self { descriptor: descriptor }
+                let socket = Self { descriptor }
                 if c::connect(descriptor, info.ai_addr, info.ai_addrlen) == 0 {
                     c::freeaddrinfo(found)
                     return socket

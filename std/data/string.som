@@ -53,9 +53,7 @@ impl string {
     }
 
     /// A copy of `bytes`, as text.
-    pub fn from_bytes(bytes: &List<u8>) -> Self {
-        Self::from_bytes(bytes.as_slice())
-    }
+    pub fn from_bytes(bytes: &List<u8>) -> Self = Self::from_bytes(bytes.as_slice())
 
     /// A copy of the bytes C's `text` has, up to its zero byte.
     pub fn from_c(text: cstr) -> Self {
