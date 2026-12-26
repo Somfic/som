@@ -80,6 +80,9 @@ enum Command {
         /// Run only the tests whose name has this in it
         #[arg(short, long, value_name = "NAME")]
         filter: Option<String>,
+        /// Run only the test with exactly the `--filter`'s name, `som::net::connects`
+        #[arg(long, requires = "filter")]
+        exact: bool,
     },
     /// Compile a program to an executable
     Build {
@@ -585,10 +588,15 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             build.check.hot = hot;
             run(&path, &build, &args, false)
         }
-        Command::Test { path, build, filter } => {
-            if let Some(filter) = filter {
-                // SAFETY: nothing else runs yet; the program started reads it from its environment.
-                unsafe { std::env::set_var(som_driver::TEST_FILTER_VAR, filter) };
+        Command::Test { path, build, filter, exact } => {
+            // SAFETY: nothing else runs yet; the program started reads them from its environment.
+            unsafe {
+                if let Some(filter) = filter {
+                    std::env::set_var(som_driver::TEST_FILTER_VAR, filter);
+                }
+                if exact {
+                    std::env::set_var(som_driver::TEST_EXACT_VAR, "1");
+                }
             }
             run(&path, &build, &[], true)
         }

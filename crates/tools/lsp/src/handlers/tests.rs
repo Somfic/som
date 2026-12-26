@@ -24,6 +24,8 @@ const SOURCE: &str = "som test";
 pub(crate) struct TestStatus {
     /// Running again: the results are of what was saved before.
     pub running: bool,
+    /// They didn't build, so none ran.
+    pub unbuilt: bool,
     pub results: Vec<TestResult>,
     /// They were stopped after this long: the test after the last result didn't finish.
     pub timed_out: Option<std::time::Duration>,
@@ -171,6 +173,7 @@ mod test {
         };
         TestStatus {
             running: false,
+            unbuilt: false,
             results: vec![
                 TestResult {
                     name: "adds".into(),

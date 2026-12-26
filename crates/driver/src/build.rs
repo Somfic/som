@@ -370,6 +370,9 @@ pub const WASM_RUNNER: &str = "node";
 /// The environment variable `som test --filter` sets: the tests run are those with it in their name (`std/testing.som`).
 pub const TEST_FILTER_VAR: &str = "SOM_TEST_FILTER";
 
+/// The environment variable `som test --exact` sets: only the test with all of that as its name is run.
+pub const TEST_EXACT_VAR: &str = "SOM_TEST_EXACT";
+
 /// The environment variable that says which program to start for each test (`std/testing.som`), rather than fork.
 const TEST_PROGRAM_VAR: &str = "SOM_TEST_PROGRAM";
 

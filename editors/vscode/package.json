@@ -94,6 +94,13 @@
           "program": {
             "type": "string",
             "description": "The program: a .som file, or a directory of them."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments after the program, like `--filter`."
           }
         }
       }

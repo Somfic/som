@@ -367,11 +367,14 @@ async fn run_tests(client: &Client, state: &State, root: PathBuf) {
     let status = match ran {
         Ok(Ok(run)) => TestStatus {
             running: false,
+            unbuilt: false,
             results: run.results,
             timed_out: run.timed_out.then_some(TEST_LIMIT),
         },
-        // It didn't build: nothing's known about its tests.
-        _ => TestStatus::default(),
+        _ => TestStatus {
+            unbuilt: true,
+            ..Default::default()
+        },
     };
     let before = state
         .tests
@@ -779,13 +782,14 @@ impl LanguageServer for SomLanguageServer {
 
     async fn code_lens(&self, params: CodeLensParams) -> Result<Option<Vec<CodeLens>>> {
         let uri = &params.text_document.uri;
-        let tests = match uri.to_file_path() {
-            Ok(path) => self.state.tests.read().await.get(&root_of(&path)).cloned(),
-            Err(_) => None,
+        let root = uri.to_file_path().ok().map(|path| root_of(&path));
+        let tests = match &root {
+            Some(root) => self.state.tests.read().await.get(root).cloned(),
+            None => None,
         };
         Ok(self
             .in_file(uri, |a, file| {
-                Some(lens::code_lenses(a, file, uri, tests.as_ref()))
+                Some(lens::code_lenses(a, file, uri, root.as_deref(), tests.as_ref()))
             })
             .await)
     }

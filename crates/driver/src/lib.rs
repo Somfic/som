@@ -44,7 +44,7 @@ pub mod unused;
 mod unseen;
 
 pub use build::{
-    BuildError, BuildOptions, TEST_FILTER_VAR, WASM_RUNNER, build, build_c, build_units, command, emit_c,
+    BuildError, BuildOptions, TEST_EXACT_VAR, TEST_FILTER_VAR, WASM_RUNNER, build, build_c, build_units, command, emit_c,
     profile_report, run, web_page,
 };
 pub use error::{Error, Warning};

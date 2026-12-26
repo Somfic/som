@@ -32,12 +32,14 @@ fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
     }
 }
 
-/// Whether `name` has in it what `som test --filter` asked for: every test, where it asked for
-/// nothing.
+/// Whether `name` has in it what `som test --filter` asked for, or with `--exact` is it: every
+/// test, where it asked for nothing.
 fn wanted(name: &string) -> bool {
     let filter = c::getenv("SOM_TEST_FILTER")
     return true if filter == mem::null()
-    name.contains(&string::from_c(filter as cstr))
+    let asked = string::from_c(filter as cstr)
+    return *name == asked if c::getenv("SOM_TEST_EXACT") != mem::null()
+    name.contains(&asked)
 }
 
 /// What a test left out adds to `failed`, which counts those that failed below it.

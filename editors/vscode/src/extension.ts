@@ -89,20 +89,30 @@ async function startClient(): Promise<LanguageClient | undefined> {
   }
 }
 
-/** Compiles and runs a program as a task, so its output and exit code show in the terminal. */
+/** Compiles and runs a program. */
 async function run(fileUri: vscode.Uri) {
+  const program = programFor(fileUri.fsPath);
+  await runTask("run", program, [], path.dirname(program), `run ${path.basename(program)}`);
+}
+
+/** Runs the test `name` alone, of the program in folder `root`. */
+async function runTest(root: string, name: string) {
+  await runTask("test", root, ["--filter", name, "--exact"], root, `test ${name}`);
+}
+
+/** Runs `som command program` as a task, so its output and exit code show in the terminal. */
+async function runTask(command: string, program: string, args: string[], cwd: string, title: string) {
   await vscode.workspace.saveAll(false);
 
-  const program = programFor(fileUri.fsPath);
   const binary = som();
   const task = new vscode.Task(
-    { type: "som", command: "run", program },
-    vscode.workspace.getWorkspaceFolder(fileUri) ?? vscode.TaskScope.Workspace,
-    `run ${path.basename(program)}`,
+    { type: "som", command, program, args },
+    vscode.workspace.getWorkspaceFolder(vscode.Uri.file(program)) ?? vscode.TaskScope.Workspace,
+    title,
     "som",
     // Run the binary directly rather than through a shell: no quoting, and nothing gets
     // typed into a program that's still running.
-    new vscode.ProcessExecution(binary, ["run", program], { cwd: path.dirname(program) })
+    new vscode.ProcessExecution(binary, [command, program, ...args], { cwd })
   );
   task.presentationOptions = {
     reveal: vscode.TaskRevealKind.Always,
@@ -139,6 +149,9 @@ export async function activate(context: vscode.ExtensionContext) {
       }
       await run(fileUri);
     }),
+
+    // The Run lens above a test.
+    vscode.commands.registerCommand("som.runTest", runTest),
 
     // The "N references" lens: the references of what's at `line`:`character`, in a peek.
     vscode.commands.registerCommand(

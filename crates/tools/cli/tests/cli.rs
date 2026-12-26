@@ -56,6 +56,21 @@ fn a_failure_in_a_closure_names_the_function_its_written_in() {
     );
 }
 
+#[test]
+fn an_exact_filter_runs_only_the_test_called_that() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "@test\nfn adds() {}\n\n@test\nfn adds_twice() {}\n";
+    std::fs::write(dir.path().join("main.som"), source).unwrap();
+    let ran = |args: &[&str]| {
+        let out = som(dir.path(), &[&["test", ".", "--filter", "adds"], args].concat());
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(ran(&[]).contains("2 passed, 0 failed"), "{}", ran(&[]));
+    let exact = ran(&["--exact"]);
+    assert!(exact.contains("ok      adds\n"), "{exact}");
+    assert!(exact.contains("1 passed, 0 failed, 1 left out"), "{exact}");
+}
+
 /// A `?` or `fail` that fails a test is reported where it is; what it returns, at the test.
 #[test]
 fn a_test_fails_where_its_question_mark_is() {
