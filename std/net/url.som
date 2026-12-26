@@ -1,0 +1,188 @@
+/// `https://user@example.com:8080/a/b?x=1&y=2#top`, taken apart.
+pub struct Url {
+    @Eq
+    pub scheme: enum { Http, Https }
+    pub userinfo: string?
+    pub host: string
+    pub port: u16
+    /// With the `/` it starts with.
+    pub path: string?
+    pub query: Map<string, string>
+    pub fragment: string?
+}
+
+impl Url {
+    /// Fails with what's wrong with it if it isn't an `http` or `https` URL with a host.
+    pub fn parse(url: string) -> Self! {
+        // A line break in it would end the line of the request it's sent in.
+        for byte in url.bytes if byte <= ' ' || byte == 127 { fail "a url can't have a space or a line break in it" }
+        let (name, rest) = url.split_once("://") else fail "`{url}` has no scheme, like `http://`"
+        let scheme = match name {
+            "http" | "HTTP" => Http
+            "https" | "HTTPS" => Https
+            _ => fail "`{name}` in `{url}` isn't a scheme it can be: `http` or `https`"
+        }
+
+        // From the end: a fragment can have a `?` or `/` in it, and a query a `/`.
+        let (rest, fragment) = rest.cut("#")
+        let (rest, query) = rest.cut("?")
+        let (authority, path) = match rest.find("/") {
+            none => (rest, none)
+            at => (rest.slice(0, at) else "", rest.slice(at, rest.len))
+        }
+
+        // Without an `@`, all of it is the host and port.
+        let (before, after) = authority.cut("@")
+        let userinfo: string? = if after { before } else { none }
+        let address = after else before
+        let (host, port) = host_and_port(address, scheme.port())?
+        if host.len == 0 { fail "`{url}` has no host" }
+
+        Self { scheme, userinfo, host, port, path, query: parse_query(query else ""), fragment }
+    }
+
+    /// What a request to its host asks for: its path and query, `/a?x=1`, or `/` if it has neither.
+    pub fn target(&self) -> string {
+        let mut target = if .path { "{.path}" } else { "/" }
+        let mut before = "?"
+        for (key: name, value: value) in &.query {
+            target += "{before}{Self::encode(*name)}={Self::encode(value)}"
+            before = "&"
+        }
+        target
+    }
+
+    /// `text` as a name or value in a query: each byte but a letter's, a digit's and `-`, `.`, `_` and `~` as its hex
+    /// number, `%20`. `Url::decode` is the other way around.
+    pub fn encode(text: string) -> string {
+        let mut encoded: List<u8> = List::empty()
+        for byte in text.bytes {
+            if byte.is_alphanumeric() || byte == '-' || byte == '.' || byte == '_' || byte == '~' {
+                encoded.push(byte)
+            } else {
+                encoded.push('%' as u8)
+                encoded.push(char::from_hex((byte >> 4) as u4) as u8)
+                encoded.push(char::from_hex((byte & 15) as u4) as u8)
+            }
+        }
+        string::from_bytes(&encoded)
+    }
+
+    /// A name or value from a query as the text it stands for: each `%20` the byte with that hex number, and each `+`
+    /// a space. A `%` without two hex digits after it stays. `Url::decode("a%20b+c")` is `"a b c"`; `parse` has done it
+    /// for `query`.
+    pub fn decode(text: string) -> string {
+        let mut bytes: List<u8> = List::empty()
+        let mut at: usize = 0
+        while at < text.len {
+            let byte = text.get(at) else 0
+            let escaped = if byte == '%' as u8 { hex_byte(&text, at + 1) } else { none }
+            if escaped {
+                bytes.push(escaped)
+                at += 3
+            } else {
+                bytes.push(if byte == '+' as u8 { ' ' as u8 } else { byte })
+                at += 1
+            }
+        }
+        string::from_bytes(&bytes)
+    }
+}
+
+impl Url::Scheme {
+    /// The port where a URL doesn't say one.
+    pub fn port(self) -> u16 = match self {
+        Http => 80
+        Https => 443
+    }
+}
+
+/// `example.com:8080` or `[::1]:8080`, whose host has `:`s of its own. `default` if it
+/// says no port.
+fn host_and_port(address: string, default: u16) -> (string, u16)! {
+    let end = if address.starts_with("[") {
+        (address.find("]") else fail "`{address}` has no `]` after its host") + 1
+    } else { address.find(":") else address.len }
+    let host = address.slice(0, end) else ""
+    let after = address.slice(end, address.len) else ""
+    // `example.com:` says no port, as `example.com` does.
+    return (host, default) if after == "" || after == ":"
+    let (_, port) = after.split_once(":") else fail "`{after}` after the host `{host}` isn't a port"
+    (host, u16::parse(port) else fail "`{port}` isn't a port: a number up to 65535")
+}
+
+/// `x=1&y=2`. A name without a `=` has an empty value, and of one given twice the last counts.
+fn parse_query(query: string) -> Map<string, string> {
+    let mut values: Map<string, string> = Map::empty()
+    for pair in query.split("&") {
+        continue if pair.len == 0
+        let (name, value) = pair.cut("=")
+        values.insert(Url::decode(name), Url::decode(value else ""))
+    }
+    values
+}
+
+/// The byte the two hex digits at `at` are.
+fn hex_byte(text: &string, at: usize) -> u8? = text.get(at)?.to_hex()? as u8 * 16 + text.get(at + 1)?.to_hex()? as u8
+
+@test
+fn a_url_is_taken_apart() {
+    let url = Url::parse("https://me:pw@example.com:8080/a/b?x=1&q=a%20b+c&flag#top/?")?
+    assert(url.scheme == Https)
+    assert_eq(url.userinfo else "", "me:pw")
+    assert_eq(url.host, "example.com")
+    assert_eq(url.port, 8080)
+    assert_eq(url.path else "", "/a/b")
+    assert_eq(*(url.query.get("x") else @fail "no x"), "1")
+    assert_eq(*(url.query.get("q") else @fail "no q"), "a b c")
+    assert_eq(*(url.query.get("flag") else @fail "no flag"), "")
+    assert_eq(url.fragment else "", "top/?")
+}
+
+@test
+fn what_a_url_leaves_out() {
+    let url = Url::parse("http://example.com")?
+    assert_eq(url.port, 80)
+    assert(url.userinfo == none && url.path == none && url.fragment == none)
+    let query = Url::parse("https://example.com?next=/home")?
+    assert_eq(query.host, "example.com")
+    assert_eq(query.port, 443)
+    let six = Url::parse("http://[::1]:81/")?
+    assert_eq(six.host, "[::1]")
+    assert_eq(six.port, 81)
+}
+
+@test
+fn what_is_no_url_says_why() {
+    let wrong: [(string, string); 7] = [
+        ("example.com", "has no scheme")
+        ("ftp://example.com", "`ftp`")
+        ("http://", "has no host")
+        ("http://a:b", "`b` isn't a port")
+        ("http://a:70000", "`70000` isn't a port")
+        ("http://[::1", "has no `]`")
+        ("http://a.b/ HTTP/1.0\r\nX: y", "line break")
+    ]
+    for (text, why) in wrong {
+        Url::parse(text) else e => {
+            assert("{e}".contains(&why))
+            continue
+        }
+        @fail "{text} is no url"
+    }
+}
+
+@test
+fn what_a_request_asks_for() {
+    assert_eq(Url::parse("http://a.b")?.target(), "/")
+    assert_eq(Url::parse("http://a.b/c?x=1&q=a+b%26#d")?.target(), "/c?x=1&q=a%20b%26")
+    assert_eq(Url::encode("café ~/"), "caf%C3%A9%20~%2F")
+}
+
+@test
+fn a_querys_text_is_decoded() {
+    assert_eq(Url::decode("a%20b+c"), "a b c")
+    assert_eq(Url::decode("caf%C3%a9"), "café")
+    assert_eq(Url::decode("100%, 5%2"), "100%, 5%2")
+    assert_eq(Url::decode("%zz"), "%zz")
+}

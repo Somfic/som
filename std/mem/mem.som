@@ -1,8 +1,10 @@
+/// A null pointer
 pub fn null() -> *{
     leave(out p)
     p
 }
 
+/// A null pointer to `T`
 pub fn null<T>() -> *T = null() as *T
 
 /// Room for one `T`, which it doesn't hold yet: `put` moves one in, and `free` gives it back.

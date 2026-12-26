@@ -11,6 +11,16 @@
         pub fn is_digit(self) -> bool = self >= '0' && self <= '9'
 
         pub fn is_alphanumeric(self) -> bool = .is_alpha() || .is_digit()
+
+        /// The number it is as a hex digit, `'7'` is `7`, `'a'` and `'A'` are `10`; `none` if it isn't one. The other
+        /// way around, it's `char::from_hex`.
+        pub fn to_hex(self) -> u4? {
+            let code = self as u32
+            if self >= '0' && self <= '9' { return (code - 48) as u4 }
+            if self >= 'a' && self <= 'f' { return (code - 87) as u4 }
+            if self >= 'A' && self <= 'F' { return (code - 55) as u4 }
+            none
+        }
     }
 }
 
@@ -79,5 +89,18 @@ impl Display for char {
         for i in 1..len {
             to.put(i, (0x80 | code >> 6 * (len - 1 - i) as u32 & 0x3F) as u8)
         }
+    }
+}
+
+@test
+fn hex_digits_there_and_back() {
+    for n in 0..16 {
+        let digit = n as u4
+        assert_eq(char::from_hex(digit).to_hex() else @fail "no digit", digit)
+        assert_eq(char::from_hex(digit).to_lower().to_hex() else @fail "no digit", digit)
+    }
+    assert_eq(('f' as u8).to_hex() else @fail "no digit", 15)
+    for c in ['g', 'G', '/', ':', '@', '`', 'é'] {
+        if c.to_hex() { @fail "{c} is no digit" }
     }
 }

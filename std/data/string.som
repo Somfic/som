@@ -52,6 +52,11 @@ impl string {
         copy
     }
 
+    /// A copy of `bytes`, as text.
+    pub fn from_bytes(bytes: &List<u8>) -> Self {
+        Self::from_bytes(bytes.as_slice())
+    }
+
     /// A copy of the bytes C's `text` has, up to its zero byte.
     pub fn from_c(text: cstr) -> Self {
         let len = c::strlen(text) as usize
@@ -115,6 +120,19 @@ impl string {
         }
         parts.push(.slice(kept, .len) else "")
         parts
+    }
+
+    /// Splits once
+    pub fn split_once(&self, sep: &Self) -> (Self, Self)? {
+        let at = .find(sep)?
+        (.slice(0, at)?, .slice(at + sep.len, .len)?)
+    }
+
+    /// What's before the first `sep` in it, and what's after it: `"a=b".cut(&"=")` is `("a", "b")`. All of it and
+    /// `none` if `sep` isn't in it, where `split_once` gives nothing: `"a".cut(&"=")` is `("a", none)`.
+    pub fn cut(&self, sep: &Self) -> (Self, Self?) {
+        let (before, after) = .split_once(sep) else return (Share::share(self), none)
+        (before, after)
     }
 
     /// Its lines, without their line breaks (`\n`, or `\r\n`); one that ends the text has no
@@ -590,4 +608,17 @@ impl Iterator for Chars {
         .at = .at + width
         code as char
     }
+}
+
+@test
+fn cut_at_the_first_separator() {
+    let (name, value) = "a=b=c".cut("=")
+    assert_eq(name, "a")
+    assert_eq(value else "nothing", "b=c")
+    let (all, rest) = "a".cut("=")
+    assert_eq(all, "a")
+    assert(rest == none)
+    let (before, after) = "a=".cut("=")
+    assert_eq(before, "a")
+    assert_eq(after else "nothing", "")
 }

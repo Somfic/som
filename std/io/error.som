@@ -60,7 +60,7 @@ impl Display for IoError {
 }
 
 /// C's `errno`: why the last call into the C library failed.
-mod fn errno() -> i32 {
+pkg fn errno() -> i32 {
     @if WINDOWS {
         return (c::_errno() as *i32).take()
     } else {
