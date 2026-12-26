@@ -116,12 +116,11 @@ pub trait Compare {
 
 /// Copied rather than moved: using a value leaves it usable. Numbers, `bool`, pointers and
 /// `&` references are; a struct is if it implements this, and everything in it is too.
+@attribute(Struct | Enum)
 pub trait Copy {}
 
-pub attribute Copy
-
 /// `@Copy` above a struct or enum: it copies, if everything in it does.
-@for T in @attribute(Copy) {
+@for T in @Copy {
     impl Copy for T where T: @fields Copy {}
 }
 
@@ -160,11 +159,10 @@ pub trait Share {
 /// Nothing checks that, so it has to be true: what the pointer points to may only change through
 /// a `&mut` of the value, or in a way made for several threads. The rest of what's in it is checked
 /// as ever, and so is a `T` its pointer is to. `impl Parallel for Pool {}` vouches for all of it.
+@attribute(Struct | Enum)
 pub trait Parallel {}
 
-pub attribute Parallel
-
-@for T in @attribute(Parallel) {
+@for T in @Parallel {
     impl Parallel for T where T: @fields Parallel {}
 }
 
@@ -184,15 +182,14 @@ pub trait Drop {
 }
 
 /// Can be compared with `==` and `!=`.
+@attribute(Struct | Enum)
 pub trait Eq {
     fn eq(self: &Self, other: &Self) -> bool
 }
 
-pub attribute Eq
-
 /// A struct or enum whose fields can all be compared can be too: equal if it's the same
 /// variant, and each field is. A type that implements `Eq` itself is compared its own way.
-@for T in @attribute(Eq) {
+@for T in @Eq {
     impl Eq for T where T: @fields Eq {
         fn eq(&self, other: &T) -> bool = match self {
             @for v in T {

@@ -21,6 +21,7 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Draft)
             || self.at_task_function()
             || self.at_derive()
+            || self.at_attribute_declaration()
     }
 
     /// `@task` with a function below it, or more that's said of one: not `@task build(3)`.
@@ -30,44 +31,18 @@ impl Parser<'_> {
                 || matches!(self.peek_nth(1), TokenKind::Builtin | TokenKind::Struct | TokenKind::Enum))
     }
 
-    /// `@Copy`: an attribute, capitalised as types are, marking the struct or enum below.
+    /// `@Copy`, `@Range(0, 10)`: an attribute, capitalised as types are.
     pub(crate) fn at_derive(&self) -> bool {
-        self.at(TokenKind::Builtin)
-            && self.peek_nth(1) != TokenKind::DoubleColon
-            && (self.peek_token().text.strip_prefix('@'))
-                .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+        self.attribute_ahead(0) && self.peek_nth(1) != TokenKind::DoubleColon
     }
 
-    /// `@Range(0..10)` or `@Hidden`, at the `@`: the name, and the text of the arguments if there are parentheses, which are read to the one that closes them.
-    pub(crate) fn parse_annotation(&mut self) -> Option<som_ast::Annotation> {
-        let token = self.peek_token().clone();
-        let span = self.current_span();
-        self.advance();
-        let name = token.text.strip_prefix('@').unwrap_or(&token.text);
-        let name = som_ast::Ident { name: name.into(), span };
-        if !self.at(TokenKind::OpenParen) {
-            return Some(som_ast::Annotation { name, args: None });
-        }
-        self.advance();
-        let after_open = self.pos;
-        let first = self.current_span();
-        let mut depth = 0usize;
-        while !self.at_eof() {
-            match self.peek() {
-                TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace => depth += 1,
-                TokenKind::CloseBracket | TokenKind::CloseBrace => depth = depth.saturating_sub(1),
-                TokenKind::CloseParen if depth == 0 => break,
-                TokenKind::CloseParen => depth -= 1,
-                _ => {}
-            }
-            self.advance();
-        }
-        // Nothing between the parentheses is nothing, and anything is what it spans.
-        let empty = self.at(TokenKind::CloseParen) && self.pos == after_open;
-        let inner = if empty { first.clone() } else { self.span_from(&first) };
-        let text = if empty { String::new() } else { inner.get_text().to_string() };
-        self.expect(TokenKind::CloseParen, "`)` after the annotation's arguments")?;
-        Some(som_ast::Annotation { name, args: Some(som_ast::Arguments { text, span: inner }) })
+    /// `@Copy`, `at` tokens ahead.
+    pub(crate) fn attribute_ahead(&self, at: usize) -> bool {
+        (self.ahead(at)).is_some_and(|token| {
+            token.kind == TokenKind::Builtin
+                && (token.text.strip_prefix('@'))
+                    .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+        })
     }
 
     /// `@require i < self.len`, `@test`, each line of them: kept for the function
@@ -97,11 +72,10 @@ impl Parser<'_> {
                 self.advance();
                 Some(())
             } else if self.at_derive() {
-                // `@Copy` marks the type; `@Icon("heart")` annotates it.
-                self.parse_annotation().map(|annotation| match annotation.args {
-                    Some(_) => self.wheres.annotations.push(annotation),
-                    None => self.wheres.attributes.push(annotation.name),
-                })
+                (self.parse_attribute()).map(|attribute| self.wheres.attributes.push(attribute))
+            } else if self.at_attribute_declaration() {
+                let span = self.current_span();
+                self.parse_attribute_declaration().map(|on| self.wheres.attribute_on = Some((on, span)))
             } else {
                 self.parse_where()
             };
@@ -109,6 +83,28 @@ impl Parser<'_> {
                 self.recover(RecoveryLevel::Member);
                 return;
             }
+        }
+        if let Some((_, span)) = &self.wheres.attribute_on
+            && !self.at_struct()
+            && !self.at_past_visibility(TokenKind::Trait)
+        {
+            let span = span.clone();
+            self.wheres.attribute_on = None;
+            self.error_at(
+                span,
+                msg![code("@attribute"), " is for a struct or a trait"],
+                msg![
+                    "a struct's fields are what the attribute takes: ",
+                    code("@attribute(Field) struct Range { low: i32, high: i32 }"),
+                ],
+            );
+            if self.wheres.is_empty() {
+                return;
+            }
+        }
+        // `@attribute(Struct | Enum)` above a trait.
+        if self.wheres.only_declares_attribute() && self.at_past_visibility(TokenKind::Trait) {
+            return;
         }
         // `@Copy` above an enum: what it's marked with.
         if self.at_enum() {
@@ -156,20 +152,12 @@ impl Parser<'_> {
             );
             return;
         }
-        if let Some(first) = self.wheres.annotations.first().map(|a| a.name.clone()) {
-            self.wheres.annotations.clear();
-            self.error_at(
-                first.span,
-                msg![code(format!("@{}", first.name)), " is for a field, a struct or an enum"],
-                msg!["an annotation says something of a type or one of its fields, for a ", code("@for"), " that goes through them to read"],
-            );
-        }
-        if let Some(first) = self.wheres.attributes.first().cloned() {
+        if let Some(first) = self.wheres.attributes.first().map(|a| a.name.clone()) {
             self.wheres.attributes.clear();
             self.error_at(
                 first.span,
-                msg![code(format!("@{}", first.name)), " is for a struct or an enum"],
-                msg!["an attribute marks a type, for the impls of an ", code("@for"), " over its types"],
+                msg![code(format!("@{}", first.name)), " is for a struct, an enum or a field"],
+                msg!["an attribute says something of a type or one of its fields, for an ", code("@for"), " to read"],
             );
         }
         if !self.at_function() {
@@ -390,19 +378,20 @@ impl Parser<'_> {
     }
 
     fn at_struct(&self) -> bool {
-        let mut at = 0;
-        while VISIBILITY.contains(&self.peek_nth(at)) {
-            at += 1;
-        }
-        self.peek_nth(at) == TokenKind::Struct
+        self.at_past_visibility(TokenKind::Struct)
     }
 
     fn at_enum(&self) -> bool {
+        self.at_past_visibility(TokenKind::Enum)
+    }
+
+    /// At `kind`, after who can see it.
+    fn at_past_visibility(&self, kind: TokenKind) -> bool {
         let mut at = 0;
         while VISIBILITY.contains(&self.peek_nth(at)) {
             at += 1;
         }
-        self.peek_nth(at) == TokenKind::Enum
+        self.peek_nth(at) == kind
     }
 
     fn at_function(&self) -> bool {

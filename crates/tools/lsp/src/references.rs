@@ -231,16 +231,19 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
         {
             add(Symbol::Def(trait_), &last.span, false, false);
         }
-        // `@for T in @attribute(Eq)`: the attribute.
+        // `@for T in @Eq`: the attribute.
         if let (Some(name), Some(attribute)) = (&block.attribute, info.attribute) {
-            add(Symbol::Def(attribute), &name.span, false, false);
+            add(Symbol::Def(attribute), &after_at(&name.span), false, false);
         }
     }
-    // `@Copy` above a struct or enum: the attribute, by its name after the `@`.
+    // `@Copy` above a struct or enum, `@Range(0, 10)` above a field: the attribute, by its name
+    // after the `@`.
     for (s, strukt) in ast.structs.iter() {
-        for name in &strukt.attributes {
-            let def = (names.attributes(s).iter()).find(|&&d| names.def(d).name == name.name);
-            if let Some(&def) = def {
+        let own = strukt.attributes.iter().map(|a| (a, names.attributes(s)));
+        let fields = (strukt.fields.iter().flat_map(|f| &f.attributes)).map(|a| (a, names.field_attributes(s)));
+        for (attribute, defs) in own.chain(fields) {
+            let name = &attribute.name;
+            if let Some(&def) = defs.iter().find(|&&d| names.def(d).name == name.name) {
                 add(Symbol::Def(def), &after_at(&name.span), false, false);
             }
         }

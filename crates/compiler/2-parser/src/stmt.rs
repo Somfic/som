@@ -443,7 +443,7 @@ impl Parser<'_> {
         };
         let value = som_ast::Expr::Var(som_ast::Path {
             segments: vec![hidden.clone()],
-            variant: None,
+            written: None,
         });
         let value = self.ast.exprs.alloc(value, at.clone());
         let mut lets = Vec::new();
@@ -470,7 +470,7 @@ impl Parser<'_> {
         let var = |p: &mut Self| {
             let path = som_ast::Path {
                 segments: vec![count.clone()],
-                variant: None,
+                written: None,
             };
             p.ast.exprs.alloc(Expr::Var(path), index.span.clone())
         };

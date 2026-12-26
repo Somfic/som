@@ -2,7 +2,7 @@ use som_ast::{Ident, Path, Span, Visibility};
 use som_base::message::code;
 use som_base::msg;
 use som_lang::Builtin;
-use som_lexer::{Token, TokenKind};
+use som_lexer::{Token, TokenKind, WrittenAt};
 
 use crate::Parser;
 
@@ -416,7 +416,7 @@ impl Parser<'_> {
     pub(crate) fn parse_path(&mut self, expected: impl Into<String>) -> Option<Path> {
         let expected = expected.into();
         // A name an `@for` over an enum's variants wrote is the variant itself, wherever it is.
-        let written = self.peek_token().variant;
+        let written = self.peek_token().written;
         let first = match self.at(TokenKind::SelfType) {
             true => self.parse_keyword_name(som_lang::SELF_TYPE),
             false => self.parse_ident(expected.clone())?,
@@ -427,11 +427,16 @@ impl Parser<'_> {
             self.advance();
             segments.push(self.parse_ident(expected.clone())?);
         }
-        let variant = match (segments.len(), written) {
-            (1, Some(at)) => Some(som_ast::VariantRef { strukt: som_base::Id::in_unit(at.unit, at.strukt as usize), index: at.index as usize }),
-            _ => None,
-        };
-        Some(Path { segments, variant })
+        let written = written.filter(|_| segments.len() == 1).map(|at| match at {
+            WrittenAt::Variant { unit, strukt, index } => som_ast::Written::Variant {
+                strukt: som_base::Id::in_unit(unit, strukt as usize),
+                index: index as usize,
+            },
+            WrittenAt::Attribute { unit, func } => {
+                som_ast::Written::Attribute(som_base::Id::in_unit(unit, func as usize))
+            }
+        });
+        Some(Path { segments, written })
     }
 
     /// A path where a type is written: as [`Parser::parse_path`], and its last part can be

@@ -61,7 +61,7 @@ impl Parser<'_> {
                 name: span.get_text().as_ref().into(),
                 span,
             }],
-            variant: None,
+            written: None,
         }
     }
 
@@ -236,7 +236,7 @@ impl Parser<'_> {
             self.expect(TokenKind::CloseBrace, "`}` after the methods")?;
             self.expect_terminator("a semicolon after the methods")?;
             members.uses.push(som_ast::MethodUse {
-                from: som_ast::Path { segments, variant: None },
+                from: som_ast::Path { segments, written: None },
                 names,
             });
             return Some(());
@@ -293,7 +293,17 @@ impl Parser<'_> {
     /// `trait Iterator { type Item; fn next(self: &mut Self) -> Item?; }`. A method without a
     /// body ends in `;`.
     pub(super) fn parse_trait(&mut self) -> Option<Id<Trait>> {
-        let doc = self.doc_comment();
+        let wheres = std::mem::take(&mut self.wheres);
+        let doc = wheres.doc.or_else(|| self.doc_comment());
+        if let Some((on, span)) = &wheres.attribute_on
+            && on.fields
+        {
+            self.error_at(
+                span.clone(),
+                "a trait can't be an attribute of a field",
+                "it marks a type, for the impls of an `@for` over it; a struct can be a field's",
+            );
+        }
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
         self.expect(TokenKind::Trait, "a trait declaration")?;
@@ -369,6 +379,7 @@ impl Parser<'_> {
             supers,
             methods,
             defaults,
+            attribute_on: wheres.attribute_on.map(|(on, _)| on),
         };
         Some(self.ast.traits.alloc(t, span))
     }
@@ -460,7 +471,7 @@ impl Parser<'_> {
             signature: None,
             bounds: std::iter::once(Path {
                 segments: vec![trait_name.clone()],
-                variant: None,
+                written: None,
             })
             .chain(self.trait_supers.iter().cloned())
             .map(Bound::of)

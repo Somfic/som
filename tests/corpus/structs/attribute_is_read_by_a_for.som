@@ -1,54 +1,42 @@
 // expect: exit 0
 
-/// What a `@for` over a type's fields reads of its annotations: `@annotation(f, Range)` is the
-/// annotation's own `Range::of(…)` of what's in the parentheses, or `none` if the field hasn't
-/// one. Over `@itself(T)` it's the type's own, which a type with no fields has too.
+/// What an `@for` over a type's fields reads of their attributes: `@attribute(f, Range)` is the
+/// `Range` made of what's in the parentheses, field by field, or `none` if the field hasn't one.
+/// Over `@itself(T)` it's the type's own, which a type with no fields has too. A field with a
+/// default can be left out, and one that isn't `pub` can be given.
+@attribute(Field)
 struct Range {
     low: i32,
     high: i32,
+    step: i32 = 1,
 }
 
-impl Range {
-    fn of(r: Range2) -> Range = Range { low: r.low, high: r.high };
-}
-
-/// What `0..10` is to an annotation: a pair, as its argument.
-struct Range2 {
-    low: i32,
-    high: i32,
-}
-
+@attribute(Struct | Enum)
 struct Label {
     text: string,
 }
 
-impl Label {
-    fn of(text: string) -> Label = Label { text };
-}
-
+@attribute(Field)
 struct Hidden {}
-
-impl Hidden {
-    fn of() -> Hidden = Hidden {};
-}
 
 trait Describe {
     pub fn describe(&self) -> string;
     pub fn title(&self) -> string;
 }
 
-attribute Describes
+@attribute(Struct | Enum)
+struct Describes {}
 
-@for T in @attribute(Describes) {
+@for T in @Describes {
     impl Describe for T where T: @fields Describe {
         fn describe(&self) -> string {
             let mut out = string::from("")
             @for f in T {
-                let range: Range? = @annotation(f, Range)
-                let hidden: Hidden? = @annotation(f, Hidden)
+                let range: Range? = @attribute(f, Range)
+                let hidden: Hidden? = @attribute(f, Hidden)
                 if hidden == none {
                     out = "{out}{@name(f)}"
-                    if range { out = "{out}[{range.low}..{range.high}]" }
+                    if range { out = "{out}[{range.low}..{range.high} by {range.step}]" }
                     out = "{out};"
                 }
             }
@@ -58,7 +46,7 @@ attribute Describes
         fn title(&self) -> string {
             let mut out = string::from("")
             @for t in @itself(T) {
-                let label: Label? = @annotation(t, Label)
+                let label: Label? = @attribute(t, Label)
                 out = if label { Share::share(&label.text) } else { string::from(@name(t)) }
             }
             out
@@ -74,9 +62,9 @@ impl Describe for i32 {
 @Describes
 @Label("A person")
 struct Person {
-    @Range(Range2 { low: 0, high: 120 })
+    @Range(0, 120)
     age: i32,
-    @Hidden()
+    @Hidden
     secret: i32,
     height: i32,
 }
@@ -94,8 +82,8 @@ fn main() {
     let p = Person { age: 3, secret: 4, height: 5 }
     let plain = Plain { n: 1 }
     let marker = Marker {}
-    assert(p.describe() == "age[0..120];height;", "fields: {p.describe()}")
-    assert(p.title() == "A person", "the type's annotation: {p.title()}")
+    assert(p.describe() == "age[0..120 by 1];height;", "fields: {p.describe()}")
+    assert(p.title() == "A person", "the type's own: {p.title()}")
     assert(plain.title() == "Plain", "none: {plain.title()}")
     assert(marker.title() == "A marker", "a type with no fields: {marker.title()}")
 }

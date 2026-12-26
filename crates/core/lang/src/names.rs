@@ -77,12 +77,20 @@ pub fn is_std_module(name: &str) -> bool {
             .strip_prefix(PRELUDE_MODULE)
             .is_some_and(|rest| rest.starts_with("::"))
 }
-/// `attribute Eq`: read as a keyword only where an item starts and a name follows.
-pub const ATTRIBUTE_KEYWORD: &str = "attribute";
 /// `impl Eq for T where T: @fields Eq`: read as a keyword only after an impl's target.
 pub const WHERE_KEYWORD: &str = "where";
-/// What a name is kept under among a module's items when it names an attribute, apart
-/// from types and traits: `@Eq`.
-pub fn attribute_key(name: &str) -> Box<str> {
-    format!("@{name}").into()
+/// The function that makes an attribute's struct of what `@Range(0, 120)` gives it, field by
+/// field: a name nothing can write.
+pub const ATTRIBUTE_NEW: &str = "@new";
+const ATTRIBUTE_VALUE: &str = "@default @";
+
+/// The function that gives what `@Range(0, 120)` is, above a field: a name nothing can write, kept
+/// from what's shown as a default's is.
+pub fn attribute_value_name(attribute: &str) -> String {
+    format!("{ATTRIBUTE_VALUE}{attribute}")
+}
+
+/// The attribute whose value the function `name` gives, if it's one of those.
+pub fn attribute_of_value(name: &str) -> Option<&str> {
+    name.strip_prefix(ATTRIBUTE_VALUE)
 }

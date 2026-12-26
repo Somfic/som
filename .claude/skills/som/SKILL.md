@@ -62,7 +62,9 @@ Each point has its section in `docs/tour.md`.
 - `[value; 4]` copies `value`. `array_of(i => make(i))` makes an array of values that move, as long as where it
   goes says: `let names: [string; 4] = array_of(i => "n{i}")`.
 - `@Copy @Eq @Hash` above a struct, not `#[derive]`. A struct moves and doesn't compare until
-  marked.
+  marked. An attribute is a trait or a struct with `@attribute(Struct | Enum | Field)` above it; a struct's fields are
+  what it takes, `@Range(0, 120)`. `@for T in @Eq { impl … }` gives the marked types impls, and
+  `@attribute(f, Range)` in `@for f in T` reads a field's, as a `Range?`.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
   closure is taken as `F: fn(i32) -> i32`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and

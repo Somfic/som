@@ -377,7 +377,6 @@ pub(crate) fn def_items(a: &Analysis, def: DefId, label: String, insert: Insert)
             .map(|alias| alias_items(a, alias, label, Some(insert)))
             .unwrap_or_default(),
         DefKind::Const(_) => vec![const_item(a, def, label)],
-        DefKind::Attribute { .. } => vec![attribute_item(a, def, label)],
         // Not among a module's items: built in, inside a function, type or trait, or reached
         // through a type, `Shape::Circle`.
         DefKind::Primitive(_)
@@ -401,15 +400,16 @@ pub(crate) fn def_items(a: &Analysis, def: DefId, label: String, insert: Insert)
     }
 }
 
-/// `@Eq`, above a struct or enum.
-fn attribute_item(a: &Analysis, def: DefId, label: String) -> CompletionItem {
+/// `@Eq`, above what it's for.
+pub(crate) fn attribute_item(a: &Analysis, def: DefId) -> CompletionItem {
     let d = a.names.def(def);
-    let doc = (a.ast.modules[d.module].items.iter()).find_map(|item| match item {
-        Item::Attribute(attribute) if attribute.name.name == d.name => attribute.doc.clone(),
+    let doc = match d.kind {
+        DefKind::Struct(s) => a.ast.structs[s].doc.clone(),
+        DefKind::Trait(t) => a.ast.traits[t].doc.clone(),
         _ => None,
-    });
+    };
     CompletionItem {
-        label,
+        label: format!("@{}", d.name),
         kind: Some(CompletionItemKind::INTERFACE),
         detail: Some(describe(a, def)),
         documentation: markdown(doc),
@@ -455,8 +455,6 @@ pub(crate) fn module_items_with(
                 // Nothing calls `main`, or a `@test`: the runner does.
                 (externs || func.body.is_some()) && !entry && !func.test
             }
-            // Only after `@`, above a struct or enum.
-            DefKind::Attribute { .. } => false,
             _ => true,
         };
         if offered && visible(def) {

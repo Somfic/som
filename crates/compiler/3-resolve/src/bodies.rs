@@ -8,6 +8,7 @@ use som_base::message::code;
 use som_base::msg;
 use std::collections::HashMap;
 
+use crate::error::AttributePlace;
 use crate::names::{DefId, DefKind, ImplId};
 use crate::{Expect, ResolveError, Resolver};
 
@@ -34,6 +35,12 @@ impl<'a> Resolver<'a> {
     fn resolve_item(&mut self, item: &'a Item, impl_index: Option<ImplId>) {
         let ast = self.ast;
         match item {
+            // An attribute that isn't one, or takes nothing, is said where it's written.
+            Item::Func(id)
+                if (som_lang::attribute_of_value(&ast.funcs[*id].name.name)).is_some_and(|name| {
+                    !(self.find_attribute(name))
+                        .is_some_and(|(def, _)| matches!(self.names.def(def).kind, DefKind::Struct(_)))
+                }) => {}
             Item::Func(id) => self.resolve_func(*id),
             Item::Extern(block) => block.funcs.iter().for_each(|&id| self.resolve_func(id)),
             Item::Impl(block) => {
@@ -45,7 +52,7 @@ impl<'a> Resolver<'a> {
                 self.cx.type_params.clear();
                 self.resolve_const(&ast.consts[*id]);
             }
-            Item::Alias(_) | Item::Use(_) | Item::Attribute(_) => {}
+            Item::Alias(_) | Item::Use(_) => {}
         }
     }
 
@@ -147,9 +154,18 @@ impl<'a> Resolver<'a> {
             self.resolve_type(field.ty);
         }
         self.cx.type_params.clear();
-        for name in &strukt.attributes {
-            if let Some(def) = self.resolve_attribute(name) {
+        let place = match strukt.is_enum() {
+            true => AttributePlace::Enum,
+            false => AttributePlace::Struct,
+        };
+        for attribute in &strukt.attributes {
+            if let Some(def) = self.resolve_attribute(&attribute.name, Some((attribute, place))) {
                 self.names.push_attribute(id, def);
+            }
+        }
+        for attribute in strukt.fields.iter().flat_map(|f| &f.attributes) {
+            if let Some(def) = self.resolve_attribute(&attribute.name, Some((attribute, AttributePlace::Field))) {
+                self.names.push_field_attribute(id, def);
             }
         }
     }

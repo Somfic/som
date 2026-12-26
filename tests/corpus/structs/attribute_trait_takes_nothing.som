@@ -1,0 +1,7 @@
+// expect: error AttributeTakesNothing
+
+/// A trait has no fields to give.
+@Eq()
+struct Player { age: i32 }
+
+fn main() {}

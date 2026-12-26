@@ -301,9 +301,21 @@ let w = Window { title: "som" }
 println("{w.width}x{w.height}")   // 800x600
 ```
 
-A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can declare an attribute, `attribute Count`, and write its impls in an `@for T in @attribute(Count) { impl Count for T where T: @fields Count { … } }` that goes through the fields.
+A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can make one: `@attribute(Struct | Enum)` above a trait lets `@Count` be written above structs and enums, and `@for T in @Count { impl Count for T where T: @fields Count { … } }` gives each of those the impls inside, which go through the fields.
 
-A field or a type can also be annotated, with something to say rather than a mark to make: `@Range(0..10)` above a field, `@Label("A person")` above a struct. The language does nothing with it. A `@for` that goes through the fields reads it, `@annotation(f, Range)`, which is `Range::of(0..10)` where the field has one and `none` where it doesn't (`let r: Range? = @annotation(f, Range)`), so a derive can show a number as a slider by its range and a type by its label. `Range` is a type of the program's own with an `of` that takes what's in the parentheses. For the type's own, `@for t in @itself(T) { … @annotation(t, Label) … }` is one copy of its body for `T`, and works for a type with no fields.
+An attribute can be a struct too, and its fields are then what it takes, in their order:
+
+```som
+@attribute(Field)
+struct Range { low: i32, high: i32, step: i32 = 1 }
+
+struct Player {
+    @Range(0, 120)
+    age: i32
+}
+```
+
+What's in parentheses in `@attribute(…)` is what it can be above: `Struct`, `Enum`, `Field`, or several with `|`. What it's given is checked where it's written, a field with a default can be left out, and one that isn't `pub` can be given. By itself it changes nothing: a `@for` that goes through the fields reads it, `let r: Range? = @attribute(f, Range)`, which is `none` where the field has none, so a derive can show a number as a slider by its range. For the type's own, `@for t in @itself(T) { … @attribute(t, Label) … }` is one copy of its body for `T`, and works for a type with no fields.
 
 A `@for (k, v) in T` among a `match`'s arms goes through an enum's variants, `k` the variant's place and `v` the variant, and it can *make* one as well as match one: `match i { @for (k, v) in T { k => v, } _ => none }` is the `i`th variant of any enum `T` it's written for, in whichever module the enum is in. After the `=>` the `v` is the variant itself, by what it is and not by what it's called where it's written (which, in another module than the enum's, is nothing); before it, it's the pattern as always. A variant that holds values is the function that makes it.
 

@@ -149,7 +149,7 @@ impl Parser<'_> {
                 while self.eat(TokenKind::DoubleColon) {
                     segments.push(self.parse_ident("a name after `::`")?);
                 }
-                let callee = Path { segments, variant: None };
+                let callee = Path { segments, written: None };
                 let args = self.parse_type_call_args()?;
                 TypeExpr::Call { callee, args }
             }

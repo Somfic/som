@@ -34,7 +34,7 @@ pub struct ImplInfo {
     /// `impl Eq for T where T: @fields Eq`: the traits each of a type's fields has to have,
     /// for a struct's or enum's to be it.
     pub fields: Vec<DefId>,
-    /// In `@for T in @attribute(Eq)`: it's only for types marked with the attribute.
+    /// In `@for T in @Eq`: it's only for types marked with the attribute.
     pub attribute: Option<DefId>,
     /// Inside an `@if` there: a marked type whose fields don't meet `fields` goes without.
     pub optional: bool,

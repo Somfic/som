@@ -34,11 +34,11 @@ pub(crate) struct Context {
     /// a line's missing `;` is noted in `foreign_semicolons`, for the body's fix.
     pub foreign_depth: usize,
     pub foreign_semicolons: Vec<Span>,
-    /// In `@for T in @attribute(Eq) { … }`: what its impls are for.
+    /// In `@for T in @Eq { … }`: what its impls are for.
     pub attribute_for: Option<AttributeFor>,
 }
 
-/// `@for T in @attribute(Eq)`, and inside an `@if T: @fields Hash` there, its bounds.
+/// `@for T in @Eq`, and inside an `@if T: @fields Hash` there, its bounds.
 #[derive(Clone)]
 pub(crate) struct AttributeFor {
     pub param: som_ast::Ident,
@@ -62,16 +62,21 @@ pub(crate) struct PendingWheres {
     pub draft: bool,
     /// Where `@task` is, if the function is one.
     pub task: Option<Span>,
-    /// `@Copy`, `@Eq`, above a struct or enum.
-    pub attributes: Vec<som_ast::Ident>,
-    /// `@Icon("heart")`, with arguments, above a struct or enum.
-    pub annotations: Vec<som_ast::Annotation>,
+    /// `@Copy`, `@Icon("heart")`, above a struct or enum.
+    pub attributes: Vec<som_ast::Attribute>,
+    /// `@attribute(Struct | Enum)` above a struct or trait, and where it is.
+    pub attribute_on: Option<(som_ast::AttributeTargets, Span)>,
     pub doc: Option<String>,
     pub start: Option<Span>,
 }
 
 impl PendingWheres {
     pub fn is_empty(&self) -> bool {
+        self.attribute_on.is_none() && self.only_declares_attribute()
+    }
+
+    /// Whether there's nothing but, at most, an `@attribute(…)`.
+    pub fn only_declares_attribute(&self) -> bool {
         self.conditions.is_empty()
             && self.effects.is_empty()
             && self.ensures.is_empty()

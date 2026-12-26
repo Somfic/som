@@ -128,6 +128,8 @@ struct Parser<'a> {
     param_defaults: Vec<item::ParamDefault>,
     /// The functions made of the last function's defaults, for what holds it to take.
     default_funcs: Vec<som_ast::Id<som_ast::Func>>,
+    /// The functions the attributes just parsed give their values by, for the module.
+    attribute_values: Vec<som_ast::Id<som_ast::Func>>,
     /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
     /// written, maybe in another unit.
     written_out: bool,
@@ -158,6 +160,7 @@ impl<'a> Parser<'a> {
             variant_values: None,
             param_defaults: Vec::new(),
             default_funcs: Vec::new(),
+            attribute_values: Vec::new(),
             written_out: false,
             package: false,
         }

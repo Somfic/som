@@ -1,0 +1,10 @@
+// expect: error AttributeMisplaced
+
+/// `@attribute(Field)` says what `@Range` is for: not a struct.
+@attribute(Field)
+struct Range { low: i32, high: i32 }
+
+@Range(0, 10)
+struct Player { age: i32 }
+
+fn main() {}

@@ -1,0 +1,12 @@
+// expect: error WrongArgCount
+
+/// `@Range(1)` leaves out `high`, which has no default.
+@attribute(Field)
+struct Range { low: i32, high: i32 }
+
+struct Player {
+    @Range(1)
+    age: i32,
+}
+
+fn main() {}

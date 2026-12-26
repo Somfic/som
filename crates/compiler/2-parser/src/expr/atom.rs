@@ -78,7 +78,7 @@ impl Parser<'_> {
             TokenKind::Dot => return self.parse_self_dot(),
             TokenKind::SelfValue => Expr::Var(Path {
                 segments: vec![self.parse_self()],
-                variant: None,
+                written: None,
             }),
             // `i32::parse(…)`: a built-in type's own function.
             kind if primitive(kind).is_some() && self.peek_nth(1) == TokenKind::DoubleColon => {
@@ -371,7 +371,7 @@ impl Parser<'_> {
             let span = dot.merge(&name.span);
             let path = Path {
                 segments: vec![name],
-                variant: None,
+                written: None,
             };
             return Some(self.ast.exprs.alloc(Expr::Var(path), span));
         }
@@ -388,7 +388,7 @@ impl Parser<'_> {
                 name: som_lang::SELF_VALUE.into(),
                 span: dot.clone(),
             }],
-            variant: None,
+            written: None,
         };
         let receiver = self.ast.exprs.alloc(Expr::Var(path), dot.clone());
         // `.[i]` is short for `self[i]`: the index is read after it as after any value.
@@ -423,7 +423,7 @@ impl Parser<'_> {
         while self.eat(TokenKind::DoubleColon) {
             segments.push(self.parse_ident("a function name")?);
         }
-        Some(Expr::Var(Path { segments, variant: None }))
+        Some(Expr::Var(Path { segments, written: None }))
     }
 
     /// `foo(i32)`: a type where a value goes.
@@ -590,7 +590,7 @@ impl Parser<'_> {
             } else {
                 let path = Path {
                     segments: vec![name.clone()],
-                    variant: None,
+                    written: None,
                 };
                 p.ast.exprs.alloc(Expr::Var(path), name.span.clone())
             };
@@ -637,7 +637,7 @@ impl Parser<'_> {
     }
 
     /// `(a, b, c)`
-    pub(super) fn parse_args(&mut self) -> Option<Vec<Id<Expr>>> {
+    pub(crate) fn parse_args(&mut self) -> Option<Vec<Id<Expr>>> {
         self.expect(TokenKind::OpenParen, "a list of arguments")?;
         let args = self.bracketed(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_arg()))?;
         // `free(alloc(10).` while typing: report the missing `)`, but keep the call and its

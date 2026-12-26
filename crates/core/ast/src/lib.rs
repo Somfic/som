@@ -443,19 +443,21 @@ impl Display for Ident {
     }
 }
 
-/// Variant `index` of the enum `strukt`: what a path is when an `@for` over the enum's variants wrote it, which names it where the enum's own name isn't in scope.
+/// What a path is when an `@for` wrote it, which means it wherever the `@for`'s body is, where its name may not be in scope.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VariantRef {
-    pub strukt: Id<Struct>,
-    pub index: usize,
+pub enum Written {
+    /// Variant `index` of the enum `strukt`.
+    Variant { strukt: Id<Struct>, index: usize },
+    /// An attribute's value, [`Attribute::value`].
+    Attribute(Id<Func>),
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Path {
     pub segments: Vec<Ident>,
-    /// The variant it is, if it's one an `@for` wrote: the segment is its name, which is all a pattern goes by.
+    /// What it is, if an `@for` wrote it: a variant's segment is its name, which is all a pattern goes by.
     #[serde(default)]
-    pub variant: Option<VariantRef>,
+    pub written: Option<Written>,
 }
 
 impl Path {

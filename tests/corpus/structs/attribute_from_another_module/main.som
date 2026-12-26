@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// What an attribute is given is read where it's written, `NAME` here, though the `@for` that
+/// asks for it is in another module, which can't see it.
+use label
+
+@const NAME = 14
+
+@Labelled
+struct Form {
+    @Label("Your name", NAME)
+    name: i32,
+    @Label("Age")
+    age: i32,
+    other: i32,
+}
+
+fn main() {
+    let form = Form { name: 1, age: 2, other: 3 }
+    assert(form.labels() == "Your name:14;Age:12;", "each label as given")
+}

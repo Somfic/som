@@ -1,0 +1,12 @@
+// expect: error
+
+/// What an attribute is given is checked where it's written, though nothing reads it.
+@attribute(Field)
+struct Range { low: i32, high: i32 }
+
+struct Player {
+    @Range("zero", 10)
+    age: i32,
+}
+
+fn main() {}

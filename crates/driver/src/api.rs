@@ -46,10 +46,14 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                         && !from_header(ast.structs.span(*s)) =>
                 {
                     lines.push(struct_line(ast, names, *s));
+                    lines.extend(attribute_line(ast, typed, names, *s));
                     lines.extend(attribute_impl_lines(ast, names, typed, *s));
                 }
                 Item::Trait(t) if ast.traits[*t].visibility == Visibility::Public => {
                     lines.push(trait_text(ast, names, typed, *t));
+                    if let Some(on) = ast.traits[*t].attribute_on {
+                        lines.push(format!("attribute {}{}", ast.traits[*t].name, targets_text(on)));
+                    }
                     // A marker, `Copy`, has nothing to call through an `any`.
                     let callable = !ast.traits[*t].methods.is_empty();
                     if callable && typed.can_be_any(names.trait_def(*t)) {
@@ -59,9 +63,6 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 }
                 Item::Alias(alias) if alias.visibility == Visibility::Public => {
                     lines.push(alias_line(ast, names, alias));
-                }
-                Item::Attribute(a) if a.visibility == Visibility::Public => {
-                    lines.push(format!("attribute {}", a.name));
                 }
                 Item::Use(used) if used.public => match &used.alias {
                     Some(alias) => lines.push(format!("use {} as {}", used.path, alias.name)),
@@ -94,7 +95,7 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     });
                     let methods: Vec<String> = (consts.chain(uses).chain(
                         (block.methods.iter())
-                            .filter(|&&m| public(ast, m))
+                            .filter(|&&m| public(ast, m) && *ast.funcs[m].name.name != *som_lang::ATTRIBUTE_NEW)
                             .map(|&m| {
                                 format!("    {}", func_line(ast, names, typed, m, &block.generics))
                             }),
@@ -233,6 +234,35 @@ fn attribute_impl_lines(ast: &Ast, names: &Names, typed: &Typed, s: Id<Struct>) 
         }
     }
     lines
+}
+
+/// `attribute Range(low: i32, step: i32 = 1) on Field`: what `@Range(…)` takes, all of the
+/// struct's fields, and what it can be above.
+fn attribute_line(ast: &Ast, typed: &Typed, names: &Names, s: Id<Struct>) -> Option<String> {
+    let strukt = &ast.structs[s];
+    let on = targets_text(strukt.attribute_on?);
+    let fields = &typed.impls.fields.get(&names.strukt(s))?.types;
+    let takes: Vec<String> = (strukt.fields.iter().zip(fields))
+        .map(|(f, &ty)| {
+            let ty = typed.table.display(ty, names);
+            match f.default.and_then(|d| ast.default_text(d)) {
+                Some(value) => format!("{}: {ty} = {value}", f.name),
+                None => format!("{}: {ty}", f.name),
+            }
+        })
+        .collect();
+    let takes = match takes.is_empty() {
+        true => String::new(),
+        false => format!("({})", takes.join(", ")),
+    };
+    Some(format!("attribute {}{takes}{on}", strukt.name))
+}
+
+/// ` on Struct | Enum`.
+fn targets_text(on: som_ast::AttributeTargets) -> String {
+    let all = [(on.structs, "Struct"), (on.enums, "Enum"), (on.fields, "Field")];
+    let named: Vec<&str> = all.into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+    format!(" on {}", named.join(" | "))
 }
 
 /// Whether every field of the struct `def`, written out, has what `info`, an impl inside an

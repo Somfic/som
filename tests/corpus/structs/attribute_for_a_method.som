@@ -1,0 +1,7 @@
+// expect: error
+
+/// Nothing goes through methods, so an attribute can't be for one.
+@attribute(Method)
+struct Route { path: string }
+
+fn main() {}

@@ -1021,8 +1021,10 @@ impl Checker<'_> {
         // A variadic extern takes any number of extra arguments after its parameters.
         let takes = self.arg_count(func, first);
         if !takes.holds(args.len()) {
+            // `@Range(1)` is a call nothing can write: it's said as the attribute.
+            let attribute = (name.strip_suffix(som_lang::ATTRIBUTE_NEW)).and_then(|n| n.strip_suffix("::"));
             self.errors.push(TypeError::WrongArgCount {
-                name: name.to_string(),
+                name: attribute.map_or_else(|| name.to_string(), |n| format!("@{n}")),
                 takes,
                 found: args.len(),
                 span: self.span(call),

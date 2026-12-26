@@ -377,7 +377,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         .with_label(Label::primary(span.clone(), "bound here"))
         .with_hint(msg![
             "write the impl for each type marked with an attribute: ",
-            code("@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }"),
+            code("@for T in @Eq { impl Eq for T where T: @fields Eq { … } }"),
             "; elsewhere, bound the type itself, ",
             code(format!("{name}: Eq"))
         ]),

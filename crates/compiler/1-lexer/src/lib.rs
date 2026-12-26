@@ -454,17 +454,18 @@ pub struct Token {
     /// Where it's laid out, when that isn't where it's from: an `@for`'s element, written into
     /// its body. Lines are counted there, while what's wrong with it is said at `span`.
     pub layout: Option<Span>,
-    /// The variant of an enum this names, when an `@for` over an enum's variants wrote it: so it's that variant wherever the body is written, in another module
-    /// than the enum's, where the name alone would be nothing.
-    pub variant: Option<VariantAt>,
+    /// The variant or the attribute's value this names, when an `@for` wrote it: so it's that one wherever the body is written, in another module
+    /// than the type's, where the name alone would be nothing.
+    pub written: Option<WrittenAt>,
 }
 
-/// Variant `index` of the enum that is struct `strukt` of unit `unit`: where an `@for` found it, as numbers, for the parser to make the typed reference of.
+/// What an `@for` found, as numbers, for the parser to make the typed reference of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VariantAt {
-    pub unit: u32,
-    pub strukt: u32,
-    pub index: u32,
+pub enum WrittenAt {
+    /// Variant `index` of the enum that is struct `strukt` of unit `unit`.
+    Variant { unit: u32, strukt: u32, index: u32 },
+    /// Function `func` of unit `unit`, which gives an attribute's value.
+    Attribute { unit: u32, func: u32 },
 }
 
 impl Token {
@@ -521,7 +522,7 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
                 source.clone(),
             ),
             layout: None,
-            variant: None,
+            written: None,
         });
     }
     contextual_keywords(&mut tokens);
@@ -563,7 +564,7 @@ fn end_of(source: &Arc<Source>, offset: usize) -> Token {
         text: "".into(),
         span: Span::new(line, col, line, col, offset, 0, source.clone()),
         layout: None,
-        variant: None,
+        written: None,
     }
 }
 
@@ -579,7 +580,7 @@ pub fn split_text(token: &Token) -> Vec<Token> {
         text: text[range.clone()].into(),
         span: Span::from_range(start + range.start..start + range.end, source.clone()),
         layout: None,
-        variant: None,
+        written: None,
     };
     let mut tokens = Vec::new();
     let mut from = 0;
@@ -677,7 +678,7 @@ fn foreign_comments(tokens: &mut Vec<Token>, input: &str) {
                 text,
                 span,
                 layout: None,
-                variant: None,
+                written: None,
             }],
         );
         i += 1;

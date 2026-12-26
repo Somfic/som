@@ -79,7 +79,6 @@ impl Dumper<'_> {
             Item::Extern(block) => self.extern_block(block),
             Item::Impl(block) => self.impl_block(block),
             Item::Trait(id) => self.trait_(*id),
-            Item::Attribute(a) => self.line(format!("attribute {}", a.name)),
         }
     }
 

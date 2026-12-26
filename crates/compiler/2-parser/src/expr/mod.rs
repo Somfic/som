@@ -380,7 +380,7 @@ impl Parser<'_> {
                     *held = Some(object);
                     let path = som_ast::Path {
                         segments: vec![held_name(start)],
-                        variant: None,
+                        written: None,
                     };
                     let span = p.ast.exprs.span(object).clone();
                     Some(p.ast.exprs.alloc(Expr::Var(path), span))

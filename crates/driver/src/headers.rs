@@ -101,7 +101,7 @@ pub fn import(
                 ast.modules[module].items.push(Item::Use(Use {
                     path: SomPath {
                         segments,
-                        variant: None,
+                        written: None,
                     },
                     alias: None,
                     public: false,
@@ -138,7 +138,7 @@ pub fn import(
                         span: span.clone(),
                     })
                     .collect(),
-                variant: None,
+                written: None,
             };
             ast.modules[module].items.push(Item::Use(Use {
                 path,

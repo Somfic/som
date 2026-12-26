@@ -2,7 +2,6 @@ use std::path::Path;
 
 use som_ast::{Expr, Id, Span, Stmt};
 use som_driver::Analysis;
-use som_resolve::DefKind;
 use tower_lsp::lsp_types::{
     DocumentLink, GotoDefinitionResponse, Location, LocationLink, Range, Url,
     request::GotoDeclarationResponse,
@@ -40,7 +39,7 @@ pub(crate) fn definition(a: &Analysis, cursor: &Cursor) -> Option<GotoDefinition
     // attributes aren't in the index.
     if let Some(uses) = &uses
         && let Some(definition) = (uses.matching.iter()).find(|o| o.definition)
-        && (in_pattern(a, &uses.at.span) || is_attribute(a, uses.at.symbol))
+        && (in_pattern(a, &uses.at.span) || is_attribute(a, &uses.at.symbol, &uses.at.span))
     {
         return convert::location(&definition.span).map(GotoDefinitionResponse::Scalar);
     }
@@ -82,8 +81,10 @@ fn expr_definition(a: &Analysis, id: Id<Expr>) -> Option<Span> {
     Some(a.names.def(def).span.clone())
 }
 
-fn is_attribute(a: &Analysis, symbol: Symbol) -> bool {
-    matches!(symbol, Symbol::Def(def) if matches!(a.names.def(def).kind, DefKind::Attribute { .. }))
+/// Whether `symbol` is an attribute, and `span` where it's used as one, `Copy` in `@Copy`.
+fn is_attribute(a: &Analysis, symbol: &Symbol, span: &Span) -> bool {
+    matches!(*symbol, Symbol::Def(def) if a.names.attribute_on(&a.ast, def).is_some())
+        && span.source.content()[..span.start_offset].ends_with('@')
 }
 
 /// Whether `span` is within one of the program's patterns.
@@ -215,14 +216,25 @@ mod tests {
 
     #[test]
     fn an_attribute_goes_to_its_declaration() {
-        let source = "attribute Shiny;\n\
+        let source = "@attribute(Struct)\nstruct Shiny {}\n\
                       trait Mark {}\n\
-                      @for T in @attribute(Shiny) {\n    impl Mark for T {}\n}\n\
+                      @for T in @Shiny {\n    impl Mark for T {}\n}\n\
                       @Shiny\nstruct Point { x: i32 }\n\
                       fn main() -> i32 = 0;\n";
         let declared = source.find("Shiny").unwrap();
         // Above the struct, and in the `@for`.
         let uses: Vec<_> = (1..3).map(|nth| target_in(source, "Shiny", nth)).collect();
+        assert_eq!(uses, vec![Some(declared); 2]);
+    }
+
+    /// Above a field, given something or not.
+    #[test]
+    fn a_fields_attribute_goes_to_its_declaration() {
+        let source = "@attribute(Field)\nstruct Step { by: i32 = 1 }\n\
+                      struct Point {\n    @Step(2)\n    x: i32,\n    @Step\n    y: i32,\n}\n\
+                      fn main() -> i32 = 0;\n";
+        let declared = source.find("Step").unwrap();
+        let uses: Vec<_> = (1..3).map(|nth| target_in(source, "Step", nth)).collect();
         assert_eq!(uses, vec![Some(declared); 2]);
     }
 

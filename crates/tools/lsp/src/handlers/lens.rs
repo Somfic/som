@@ -115,7 +115,7 @@ fn reference_lenses(a: &Analysis, file: &str, uri: &Url) -> Vec<CodeLens> {
                     add(a.names.func(m), &a.ast.funcs[m].name.span);
                 }
             }
-            Item::Extern(_) | Item::Alias(_) | Item::Use(_) | Item::Attribute(_) => {}
+            Item::Extern(_) | Item::Alias(_) | Item::Use(_) => {}
         }
     }
     (names.into_iter())

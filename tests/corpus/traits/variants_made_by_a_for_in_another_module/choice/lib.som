@@ -1,14 +1,13 @@
 /// An enum's variants by their number, written in a module of its own: the enum is in another, so what a variant is called
 /// here is nothing, and what the `@for` writes is the variant itself.
+@attribute(Struct | Enum)
 pub trait Choice {
     pub fn name(&self) -> string;
     pub fn index(&self) -> usize;
     pub fn made(i: usize) -> Self?;
 }
 
-pub attribute Choice
-
-@for T in @attribute(Choice) {
+@for T in @Choice {
     impl Choice for T {
         fn name(&self) -> string {
             match *self {

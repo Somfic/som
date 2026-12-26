@@ -96,7 +96,7 @@ impl Resolver<'_> {
             _ => {
                 let path = Path {
                     segments: prefix.to_vec(),
-                    variant: None,
+                    written: None,
                 };
                 (self.lookup_qualified(&path, Expect::Func))
                     .or_else(|| self.lookup_qualified(&path, Expect::Type))

@@ -11,16 +11,24 @@ pub enum Item {
     Trait(Id<Trait>),
     Alias(Alias),
     Const(Id<Const>),
-    Attribute(Attribute),
 }
 
-/// `attribute Eq`: a name to mark structs and enums with, `@Eq`, which the impls of an
-/// `@for T in @attribute(Eq)` are for. Named apart from types and traits.
+/// `@attribute(Struct | Field)` above a struct or a trait: what `@Name` can be written above.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttributeTargets {
+    pub structs: bool,
+    pub enums: bool,
+    pub fields: bool,
+}
+
+/// `@Range(0, 120)` or `@Eq` above a struct, an enum or a field.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Attribute {
-    pub doc: Option<String>,
-    pub visibility: Visibility,
+    /// Its span takes in the `@`.
     pub name: Ident,
+    /// With parentheses after it: a function nothing can name, giving the attribute's struct
+    /// made of what's in them, which `@attribute(f, Range)` in an `@for` calls.
+    pub value: Option<Id<Func>>,
 }
 
 /// Its value is made of literals, operators, casts, other constants and arrays or structs of
@@ -124,7 +132,7 @@ pub struct Impl {
     pub uses: Vec<MethodUse>,
     /// Where missing methods go.
     pub close: som_base::Span,
-    /// In `@for T in @attribute(Eq) { … }`: the attribute whose marked types it's for.
+    /// In `@for T in @Eq { … }`: the attribute whose marked types it's for.
     pub attribute: Option<Ident>,
     /// Inside an `@if` there: left out for a type whose fields don't meet its bounds, rather
     /// than an error.
@@ -148,6 +156,8 @@ pub struct Trait {
     pub methods: Vec<Id<Func>>,
     /// The functions its methods' parameters' defaults are kept as.
     pub defaults: Vec<Id<Func>>,
+    /// `@attribute(Struct | Enum)` above it: `@Name` marks a type for the impls of an `@for`.
+    pub attribute_on: Option<AttributeTargets>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -368,10 +378,10 @@ pub struct Struct {
     /// `extern struct Sqlite3;`: only C sees inside. Its values are pointers to one, which
     /// som can pass around but not look into or create.
     pub handle: bool,
-    /// `@Copy @Eq` above it: the attributes it's marked with.
-    pub attributes: Vec<Ident>,
-    /// `@Icon("heart")` above it: what it's annotated with, which `@annotation(T, Icon)` reads in a `@for`.
-    pub annotations: Vec<Annotation>,
+    /// `@Copy @Icon("heart")` above it.
+    pub attributes: Vec<Attribute>,
+    /// `@attribute(Field)` above it: it's an attribute itself, its fields what it takes.
+    pub attribute_on: Option<AttributeTargets>,
 }
 
 impl Struct {
@@ -469,24 +479,9 @@ pub struct Field {
     pub visibility: Visibility,
     pub name: Ident,
     pub ty: Id<TypeExpr>,
-    /// `@Range(0..10)` above it: what it's annotated with, which `@annotation(f, Range)` reads in a `@for` over the fields.
-    pub annotations: Vec<Annotation>,
+    /// `@Range(0, 10)` above it, which `@attribute(f, Range)` reads in a `@for` over the fields.
+    pub attributes: Vec<Attribute>,
     /// `about: string = ""`: what it is when a constructor leaves it out, as a function of
     /// the struct's that nothing can name, its body the value, called each time one is made.
     pub default: Option<Id<Func>>,
-}
-
-/// `@Range(0..10)` or `@Hidden` above a field, a struct or an enum: a name, and what's in the parentheses if there are any, as it's written. The language does nothing
-/// with it: a `@for` over the type's fields reads it with `@annotation`, and writes it out as `Range::of(0..10)`, which is for the program that wants it to make of it what it likes.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
-pub struct Annotation {
-    pub name: Ident,
-    pub args: Option<Arguments>,
-}
-
-/// What's between the parentheses of an annotation, as the text it's written in, and where.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
-pub struct Arguments {
-    pub text: String,
-    pub span: Span,
 }

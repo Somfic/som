@@ -1,10 +1,14 @@
-//! `attribute Eq`, and `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }`:
-//! impls for every struct or enum marked `@Eq`.
+//! `@attribute(Struct | Enum)` above a struct or trait, which makes it an attribute, `@Eq` above
+//! what it's for, and `@for T in @Eq { impl Eq for T where T: @fields Eq { … } }`: impls for
+//! every struct or enum marked `@Eq`.
 
-use som_ast::{Attribute, Bound, Generic, Ident, Item};
+use som_ast::{
+    Attribute, AttributeTargets, Bound, Expr, Func, Generic, Id, Ident, Item, Param, Path, Struct,
+    TypeExpr, Visibility,
+};
 use som_base::message::code;
 use som_base::msg;
-use som_lang::{ATTRIBUTE_KEYWORD, Builtin, WHERE_KEYWORD};
+use som_lang::{Builtin, WHERE_KEYWORD};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -12,30 +16,155 @@ use crate::context::AttributeFor;
 use crate::report::RecoveryLevel;
 
 impl Parser<'_> {
-    /// At `attribute Eq`, `at` tokens ahead.
-    pub(crate) fn at_attribute(&self, at: usize) -> bool {
-        self.ident_ahead(at) == Some(ATTRIBUTE_KEYWORD) && self.peek_nth(at + 1) == TokenKind::Ident
+    /// At `@attribute(Struct | Enum)`, which declares one. `@attribute(f, Range)` reads one.
+    pub(crate) fn at_attribute_declaration(&self) -> bool {
+        self.at_builtin(Builtin::Attribute) && self.peek_nth(3) != TokenKind::Comma
     }
 
-    /// `attribute Eq`, at `attribute`.
-    pub(super) fn parse_attribute(&mut self) -> Option<Attribute> {
-        let doc = self.doc_comment();
+    /// `@attribute(Struct | Field)`, at it: what it can be written above.
+    pub(super) fn parse_attribute_declaration(&mut self) -> Option<AttributeTargets> {
         self.advance();
-        let name = self.parse_ident("an attribute's name")?;
-        self.expect_terminator("a semicolon after the attribute")?;
-        Some(Attribute {
-            doc,
-            visibility: std::mem::take(&mut self.visibility),
-            name,
-        })
+        self.expect(TokenKind::OpenParen, "`(` and what the attribute is for, like `(Struct | Enum)`")?;
+        let mut targets = AttributeTargets::default();
+        loop {
+            let on = self.parse_ident("`Struct`, `Enum` or `Field`")?;
+            match &*on.name {
+                "Struct" => targets.structs = true,
+                "Enum" => targets.enums = true,
+                "Field" => targets.fields = true,
+                _ => self.error_at(
+                    on.span.clone(),
+                    msg!["an attribute can't be for ", code(on.name.to_string())],
+                    msg![
+                        "it's for ",
+                        code("Struct"),
+                        ", ",
+                        code("Enum"),
+                        " or ",
+                        code("Field"),
+                        ", or several: ",
+                        code("@attribute(Struct | Enum)")
+                    ],
+                ),
+            }
+            if !self.eat(TokenKind::Pipe) {
+                break;
+            }
+        }
+        self.expect(TokenKind::CloseParen, "`)` after what the attribute is for")?;
+        Some(targets)
     }
 
-    /// At `@for T in @attribute(`.
+    /// `@Range(0, 120)` or `@Hidden`, at it. What's in the parentheses becomes a function of its
+    /// own, `Range::@new(0, 120)`, so it's checked here, whether anything reads it or not.
+    pub(crate) fn parse_attribute(&mut self) -> Option<Attribute> {
+        let token = self.peek_token().clone();
+        self.advance();
+        let name = Ident {
+            name: token.text.strip_prefix('@').unwrap_or(&token.text).into(),
+            span: token.span.clone(),
+        };
+        if !self.at(TokenKind::OpenParen) {
+            return Some(Attribute { name, value: None });
+        }
+        let args = self.parse_args()?;
+        let span = self.span_from(&token.span);
+        // Where the name is, without the `@`.
+        let at = &token.span;
+        let named = Ident {
+            name: name.name.clone(),
+            span: som_base::Span::from_range(at.start_offset + 1..at.start_offset + at.length, at.source.clone()),
+        };
+        let new = Ident {
+            name: som_lang::ATTRIBUTE_NEW.into(),
+            span: named.span.clone(),
+        };
+        let call = Expr::Call {
+            callee: Path { segments: vec![named.clone(), new], written: None },
+            owner_args: Vec::new(),
+            type_args: Vec::new(),
+            args,
+        };
+        let body = self.ast.exprs.alloc(call, span.clone());
+        let ty = TypeExpr::Named {
+            path: Path { segments: vec![named.clone()], written: None },
+            args: Vec::new(),
+        };
+        let returns = self.ast.types.alloc(ty, named.span.clone());
+        let func = Func {
+            returns: Some(returns),
+            body: Some(body),
+            when: self.when.conditions.clone(),
+            ..super::signature(
+                None,
+                Visibility::Private,
+                Ident { name: som_lang::attribute_value_name(&name.name).into(), span: named.span },
+            )
+        };
+        let value = self.ast.funcs.alloc(func, span);
+        self.attribute_values.push(value);
+        Some(Attribute { name, value: Some(value) })
+    }
+
+    /// What makes attribute struct `id`: a function of its fields, in their order, those with a
+    /// default last. As visible as the struct, so what isn't `pub` can still be given.
+    pub(super) fn attribute_new(&mut self, id: Id<Struct>) -> Id<Func> {
+        let strukt = self.ast.structs[id].clone();
+        if let Some(first) = strukt.generics.first() {
+            self.error_at(
+                first.name.span.clone(),
+                "an attribute can't have type parameters",
+                "nothing says what they are where it's written above something",
+            );
+        }
+        let mut defaults = false;
+        for field in &strukt.fields {
+            if defaults && field.default.is_none() {
+                self.error_at(
+                    field.name.span.clone(),
+                    "an attribute's field without a default can't come after one with a default",
+                    "they're given in this order: give it a default, or move it before those that have one",
+                );
+            }
+            defaults |= field.default.is_some();
+        }
+        let span = strukt.name.span.clone();
+        let path = Path { segments: vec![strukt.name.clone()], written: None };
+        let mut params = Vec::new();
+        let mut fields = Vec::new();
+        for field in &strukt.fields {
+            let ty = self.ast.types[field.ty].clone();
+            let ty = self.ast.types.alloc(ty, self.ast.types.span(field.ty).clone());
+            params.push(Param {
+                name: field.name.clone(),
+                ty: Some(ty),
+                out: false,
+                mutable: false,
+                default: field.default,
+            });
+            let value = Expr::Var(Path { segments: vec![field.name.clone()], written: None });
+            let value = self.ast.exprs.alloc(value, field.name.span.clone());
+            fields.push((field.name.clone(), value));
+        }
+        let made = Expr::Construct { ty: path.clone(), args: Vec::new(), fields, base: None };
+        let body = self.ast.exprs.alloc(made, span.clone());
+        let returns = self.ast.types.alloc(TypeExpr::Named { path, args: Vec::new() }, span.clone());
+        let name = Ident { name: som_lang::ATTRIBUTE_NEW.into(), span: span.clone() };
+        let func = Func {
+            params,
+            returns: Some(returns),
+            body: Some(body),
+            ..super::signature(None, strukt.visibility, name)
+        };
+        self.ast.funcs.alloc(func, span)
+    }
+
+    /// At `@for T in @Eq`.
     pub(crate) fn at_attribute_for(&self) -> bool {
         self.at_builtin(Builtin::For)
             && self.peek_nth(1) == TokenKind::Ident
             && self.peek_nth(2) == TokenKind::In
-            && self.builtin_ahead(3) == Some(Builtin::Attribute)
+            && self.attribute_ahead(3)
     }
 
     /// The `@for`, at it: its impls, each for every type marked with the attribute.
@@ -50,15 +179,17 @@ impl Parser<'_> {
         self.ctx.attribute_for = outer;
     }
 
-    /// `@for T in @attribute(Eq) {`.
+    /// `@for T in @Eq {`.
     fn parse_attribute_for_header(&mut self) -> Option<AttributeFor> {
         self.advance();
         let param = self.parse_ident("a name for each marked type")?;
         self.expect(TokenKind::In, "`in`")?;
+        let token = self.peek_token().clone();
         self.advance();
-        self.expect(TokenKind::OpenParen, "`(` and the attribute")?;
-        let attribute = self.parse_ident("an attribute's name")?;
-        self.expect(TokenKind::CloseParen, "`)` after the attribute")?;
+        let attribute = Ident {
+            name: token.text.strip_prefix('@').unwrap_or(&token.text).into(),
+            span: token.span,
+        };
         self.expect(TokenKind::OpenBrace, "`{` and the impls")?;
         Some(AttributeFor {
             param,
@@ -163,7 +294,7 @@ impl Parser<'_> {
         Some(bounds)
     }
 
-    /// An impl's generics inside `@for T in @attribute(Eq)`: `T` first, bounded as the
+    /// An impl's generics inside `@for T in @Eq`: `T` first, bounded as the
     /// `@if`s around it say.
     pub(super) fn attribute_for_generics(&self, generics: Vec<Generic>) -> Vec<Generic> {
         let Some(header) = &self.ctx.attribute_for else {
@@ -203,7 +334,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Inside `@for T in @attribute(Eq)`: an impl is of a trait, for `T`.
+    /// Inside `@for T in @Eq`: an impl is of a trait, for `T`.
     pub(super) fn check_attribute_impl(&mut self, has_trait: bool, target: &som_ast::Path) {
         let Some(header) = &self.ctx.attribute_for else {
             return;

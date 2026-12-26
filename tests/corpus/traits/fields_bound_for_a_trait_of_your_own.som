@@ -3,6 +3,7 @@
 /// `impl<T: @fields Count> Count for T`: a struct marked `@Count` is `Count` if each of its
 /// fields is, by this implementation, which goes through them with `@for f in T`. A type with
 /// its own implementation keeps it.
+@attribute(Struct | Enum)
 trait Count {
     pub fn count(&self) -> i32;
 }
@@ -10,9 +11,7 @@ trait Count {
 impl Count for i32 { fn count(&self) -> i32 = 1; }
 impl Count for f32 { fn count(&self) -> i32 = 1; }
 
-attribute Count
-
-@for T in @attribute(Count) {
+@for T in @Count {
     impl Count for T where T: @fields Count {
         fn count(&self) -> i32 {
             let mut n = 0;

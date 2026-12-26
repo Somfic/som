@@ -57,13 +57,24 @@ pub enum ResolveError {
         help: Option<Message>,
         fixes: Vec<Fix>,
     },
-    /// `@Eqq` above a struct, or `@attribute(Eqq)`: no `attribute Eqq` is in scope.
+    /// `@Eqq` above a struct, or `@for T in @Eqq`: no attribute `Eqq` is in scope.
     UnknownAttribute {
         name: String,
         span: Span,
         help: Option<Message>,
         fixes: Vec<Fix>,
     },
+    /// `@Range(0, 10)` above a struct, where it's for fields.
+    AttributeMisplaced {
+        name: String,
+        place: AttributePlace,
+        on: som_ast::AttributeTargets,
+        span: Span,
+    },
+    /// `@Eq()`: a trait has nothing to be given.
+    AttributeTakesNothing { name: String, span: Span },
+    /// `@Range` alone, whose fields `needs` have no default.
+    AttributeNeeds { name: String, needs: Vec<String>, span: Span },
     /// `f(x: 1)`: only a variant's values are given by name; a function's go by position.
     NamedArguments { name: String, span: Span },
     DuplicateDefinition {
@@ -118,6 +129,14 @@ pub enum ResolveError {
         span: Span,
         defined_at: Span,
     },
+}
+
+/// What an attribute is written above.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttributePlace {
+    Struct,
+    Enum,
+    Field,
 }
 
 impl ResolveError {
@@ -285,6 +304,32 @@ impl ResolveError {
                         ],
                     ))
                     .with_fix(fix.clone());
+            }
+            ResolveError::AttributeMisplaced { name, place, on, span } => {
+                let allowed = [(on.structs, "a struct"), (on.enums, "an enum"), (on.fields, "a field")];
+                let allowed = (allowed.into_iter()).filter(|(on, _)| *on).map(|(_, what)| Part::from(what));
+                let (what, target) = match place {
+                    AttributePlace::Struct => ("a struct", "Struct"),
+                    AttributePlace::Enum => ("an enum", "Enum"),
+                    AttributePlace::Field => ("a field", "Field"),
+                };
+                let mut label = msg!["it's for "];
+                label.push(Message::list(allowed, " or "));
+                return Diagnostic::error(msg![code(format!("@{name}")), " can't be above ", what])
+                    .with_label(Label::primary(span.clone(), label))
+                    .with_hint(msg!["what it's for is said where it's declared: ", code(format!("@attribute({target})"))]);
+            }
+            ResolveError::AttributeTakesNothing { name, span } => {
+                return Diagnostic::error(msg![code(format!("@{name}")), " takes nothing"])
+                    .with_label(Label::primary(span.clone(), "it's a trait, which has no fields to give"))
+                    .with_hint(msg!["leave out the parentheses: ", code(format!("@{name}"))]);
+            }
+            ResolveError::AttributeNeeds { name, needs, span } => {
+                let mut label = msg!["it needs "];
+                label.push(Message::list(needs.iter().map(|n| code(n.clone())), " and "));
+                return Diagnostic::error(msg![code(format!("@{name}")), " isn't given what it takes"])
+                    .with_label(Label::primary(span.clone(), label))
+                    .with_hint(msg!["give it in parentheses: ", code(format!("@{name}({})", needs.join(", ")))]);
             }
             ResolveError::NamedArguments { name, span } => {
                 return Diagnostic::error(msg![func(name), " takes its arguments by position"])

@@ -23,7 +23,10 @@ pub(crate) fn implementations(a: &Analysis, cursor: &Cursor) -> Option<Vec<Locat
     };
     let mut found = match a.names.def(def).kind {
         DefKind::Trait(_) => blocks(&|block| block.trait_ == Some(def)),
-        DefKind::Attribute { .. } => blocks(&|block| block.attribute == Some(def)),
+        // An attribute's are those of an `@for` over what's marked with it.
+        DefKind::Struct(s) if a.ast.structs[s].attribute_on.is_some() => {
+            blocks(&|block| block.owner == Some(def) || block.attribute == Some(def))
+        }
         DefKind::Struct(_) | DefKind::Primitive(_) | DefKind::Distinct { .. } => {
             blocks(&|block| block.owner == Some(def))
         }

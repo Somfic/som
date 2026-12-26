@@ -14,9 +14,10 @@ impl Count for i32 { fn count(&self) -> i32 = 1; }
 impl Count for f32 { fn count(&self) -> i32 = 1; }
 impl Shown for i32 { fn shown(&self) -> i32 = 10; }
 
-attribute Data
+@attribute(Struct | Enum)
+struct Data {}
 
-@for T in @attribute(Data) {
+@for T in @Data {
     impl Count for T where T: @fields Count {
         fn count(&self) -> i32 {
             let mut n = 0;

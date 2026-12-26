@@ -1,0 +1,19 @@
+/// An attribute with a private field, and what reads it, in a module of their own.
+@attribute(Field)
+pub struct Label { text: string, pub size: i32 = 12 }
+
+@attribute(Struct)
+pub trait Labelled { pub fn labels(&self) -> string }
+
+@for T in @Labelled {
+    impl Labelled for T {
+        fn labels(&self) -> string {
+            let mut out = string::from("")
+            @for f in T {
+                let label: Label? = @attribute(f, Label)
+                if label { out = "{out}{label.text}:{label.size};" }
+            }
+            out
+        }
+    }
+}

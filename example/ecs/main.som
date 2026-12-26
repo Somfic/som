@@ -10,8 +10,8 @@ struct Transform {
     pub velocity: Vec3
 }
 
+@attribute(Struct | Enum)
 trait Component {}
-pub attribute Component
-@for T in @attribute(Component) {
+@for T in @Component {
     impl Component for T where T: @fields Copy {}
 }

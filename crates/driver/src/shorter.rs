@@ -773,7 +773,7 @@ impl Cx<'_> {
             };
             let at = self.span(*value);
             if segment.name != name.name
-                || path.variant.is_some()
+                || path.written.is_some()
                 || self.ast.parens.contains_key(value)
                 || !same_file(&[at, &name.span])
                 || at.start_offset <= name.span.start_offset
@@ -1851,7 +1851,7 @@ impl Cx<'_> {
             && mine(self.ast, s)
             && !strukt.copy
             && !strukt.handle
-            && !strukt.attributes.iter().any(|a| &*a.name == "Copy");
+            && !strukt.attributes.iter().any(|a| &*a.name.name == "Copy");
         if !plain {
             return None;
         }

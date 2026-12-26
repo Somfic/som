@@ -1,0 +1,12 @@
+// expect: error AttributeNeeds
+
+/// `@Range` alone gives none of the fields that have no default.
+@attribute(Field)
+struct Range { low: i32, high: i32, step: i32 = 1 }
+
+struct Player {
+    @Range
+    age: i32,
+}
+
+fn main() {}

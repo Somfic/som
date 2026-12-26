@@ -8,9 +8,10 @@ trait Shown {
 
 impl Shown for i32 { fn shown(&self) -> i32 = 10; }
 
-attribute Data
+@attribute(Struct | Enum)
+struct Data {}
 
-@for T in @attribute(Data) {
+@for T in @Data {
     @if T: @fields Shown {
         impl Shown for T {
             fn shown(&self) -> i32 = 0;

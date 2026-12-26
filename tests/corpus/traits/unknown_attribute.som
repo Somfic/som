@@ -1,6 +1,7 @@
 // expect: error UnknownAttribute
 
-/// `@Shown` names an attribute, declared `attribute Shown`, not the trait `Shown`.
+/// `@Shown` names an attribute, a struct or trait with `@attribute(…)` above it, which the
+/// trait `Shown` isn't.
 trait Shown {
     fn shown(&self) -> i32;
 }

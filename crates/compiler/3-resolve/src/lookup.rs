@@ -1,18 +1,21 @@
 //! Finding what a name or path refers to from where it's written.
 
-use som_ast::{Ident, ModuleId, Path};
+use som_ast::{Attribute, AttributeTargets, Ident, ModuleId, Path, Written};
 use som_base::message::code;
 use som_base::{Fix, msg};
 
 use crate::names::{DefId, DefKind};
+use crate::error::AttributePlace;
 use crate::{Expect, ResolveError, Resolver, visibility};
 
 impl<'a> Resolver<'a> {
     /// Resolves `path`, reporting an error and returning `None` if it doesn't name an `expect`.
     pub(crate) fn resolve_path(&mut self, path: &Path, expect: Expect) -> Option<DefId> {
-        // The variant an `@for` over an enum wrote, which is that one wherever it's written.
-        if let Some(variant) = path.variant {
-            return self.names.variants(variant.strukt).get(variant.index).copied();
+        // What an `@for` wrote is that one wherever it's written.
+        match path.written {
+            Some(Written::Variant { strukt, index }) => return self.names.variants(strukt).get(index).copied(),
+            Some(Written::Attribute(value)) => return Some(self.names.func(value)),
+            None => {}
         }
         // `c::puts` without `extern "c"`: what a library has is there once it's declared.
         if let Some(library) = self.undeclared_library(path) {
@@ -62,15 +65,39 @@ impl<'a> Resolver<'a> {
         Some(if seen.len() == 1 { seen[0] } else { def })
     }
 
-    /// The attribute `@name` names here, reporting an error if there's none.
-    pub(crate) fn resolve_attribute(&mut self, name: &Ident) -> Option<DefId> {
-        let key = som_lang::attribute_key(&name.name);
-        let found = (self.visible_modules()).find_map(|m| self.modules.items[m].get(&key).copied());
-        let Some(def) = found else {
+    /// The attribute `@name` names here, a struct or trait with `@attribute(…)` above it, and
+    /// what it can be written above.
+    pub(crate) fn find_attribute(&self, name: &str) -> Option<(DefId, AttributeTargets)> {
+        (self.visible_modules()).find_map(|m| {
+            let &def = self.modules.items[m].get(name)?;
+            Some((def, self.names.attribute_on(self.ast, def)?))
+        })
+    }
+
+    /// The attribute `@name` names here, reporting an error if there's none. `used` is the
+    /// attribute, and what it's written above, where it isn't an `@for`'s.
+    pub(crate) fn resolve_attribute(&mut self, name: &Ident, used: Option<(&Attribute, AttributePlace)>) -> Option<DefId> {
+        let Some((def, on)) = self.find_attribute(&name.name) else {
+            let other = (self.visible_modules()).find_map(|m| {
+                let &def = self.modules.items[m].get(&name.name)?;
+                matches!(self.names.def(def).kind, DefKind::Struct(_) | DefKind::Trait(_)).then_some(def)
+            });
+            let help = match other {
+                Some(_) => msg![
+                    code(name.name.to_string()),
+                    " is one with ",
+                    code("@attribute(Struct | Enum | Field)"),
+                    " above it, naming what it's for"
+                ],
+                None => msg![
+                    "an attribute is a struct or a trait: ",
+                    code(format!("@attribute(Struct) struct {} {{}}", name.name))
+                ],
+            };
             self.errors.push(ResolveError::UnknownAttribute {
                 name: name.name.to_string(),
                 span: name.span.clone(),
-                help: Some(msg!["an attribute is declared ", code(format!("attribute {}", name.name))]),
+                help: Some(help),
                 fixes: Vec::new(),
             });
             return None;
@@ -88,7 +115,40 @@ impl<'a> Resolver<'a> {
                 hidden,
             });
         }
+        if let Some((attribute, place)) = used {
+            self.check_attribute_use(def, on, attribute, place);
+        }
         Some(def)
+    }
+
+    /// Whether `attribute` can be above a `place`, and is given what it needs, if anything.
+    fn check_attribute_use(&mut self, def: DefId, on: AttributeTargets, attribute: &Attribute, place: AttributePlace) {
+        let fits = match place {
+            AttributePlace::Struct => on.structs,
+            AttributePlace::Enum => on.enums,
+            AttributePlace::Field => on.fields,
+        };
+        let name = attribute.name.name.to_string();
+        let span = attribute.name.span.clone();
+        if !fits {
+            self.errors.push(ResolveError::AttributeMisplaced { name, place, on, span });
+            return;
+        }
+        let needs: Vec<String> = match self.names.def(def).kind {
+            DefKind::Struct(s) => (self.ast.structs[s].fields.iter())
+                .filter(|f| f.default.is_none())
+                .map(|f| f.name.name.to_string())
+                .collect(),
+            _ if attribute.value.is_some() => {
+                self.errors.push(ResolveError::AttributeTakesNothing { name, span });
+                return;
+            }
+            _ => Vec::new(),
+        };
+        // With parentheses, the call they're read as says what's missing.
+        if attribute.value.is_none() && !needs.is_empty() {
+            self.errors.push(ResolveError::AttributeNeeds { name, needs, span });
+        }
     }
 
     /// The variable `name` names here, innermost first: a local, parameter or binding.
@@ -211,7 +271,7 @@ impl<'a> Resolver<'a> {
         let [only] = &path.segments[..] else {
             return None;
         };
-        if path.variant.is_some()
+        if path.written.is_some()
             || self.cx.settled_condition
             || !matches!(expect, Expect::Value | Expect::Func)
             || self.lookup(&only.name, expect).is_some()

@@ -55,15 +55,14 @@ fn mix(mut h: u64) -> u64 {
     h ^ h >> 33
 }
 
+@attribute(Struct | Enum)
 pub trait Hash {
     fn hash(&self, hasher: &mut Hasher)
 }
 
-pub attribute Hash
-
 /// A struct or enum whose fields can all be hashed can be too: which variant it is, then
 /// each field, in order. A type that implements `Hash` itself is hashed its own way.
-@for T in @attribute(Hash) {
+@for T in @Hash {
     impl Hash for T where T: @fields Hash {
         fn hash(&self, hasher: &mut Hasher) = match self {
             @for (i, v) in T {

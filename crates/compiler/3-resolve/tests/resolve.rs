@@ -38,6 +38,9 @@ fn help(error: &ResolveError) -> Option<String> {
         | ResolveError::TestIsMethod { .. }
         | ResolveError::TestCalled { .. }
         | ResolveError::NamedArguments { .. }
+        | ResolveError::AttributeMisplaced { .. }
+        | ResolveError::AttributeTakesNothing { .. }
+        | ResolveError::AttributeNeeds { .. }
         | ResolveError::PartOfGeneric { .. }
         | ResolveError::PartOfOverloaded { .. }
         | ResolveError::NoReturnType { .. }

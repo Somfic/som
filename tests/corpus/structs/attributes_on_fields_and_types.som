@@ -1,0 +1,45 @@
+// expect: exit 0
+
+/// An attribute above a field or a type changes nothing by itself: an `@for` reads it. So the
+/// program is the same as without them, whether they're given something or nothing, and wherever
+/// the field's `pub` and doc comment are.
+@attribute(Struct | Enum)
+struct Icon { name: string }
+
+@attribute(Field)
+struct Range { low: i32, high: i32 }
+
+@attribute(Field)
+struct Step { by: f32 = 1.0 }
+
+@attribute(Struct | Enum | Field)
+struct Hidden {}
+
+@attribute(Field)
+struct Tooltip { text: string, at: (i32, i32), sizes: [i32; 1] }
+
+@Icon("heart")
+@Copy
+struct Health {
+    /// How much there is.
+    @Range(0, 10) @Step(0.5)
+    pub hp: i32,
+    @Hidden
+    cooldown: f32,
+    @Tooltip("how hard it hits", (1, 2), [3])
+    pub damage: i32,
+    @Hidden() @Step
+    pub armour: i32,
+}
+
+@Hidden
+enum Mood {
+    Calm,
+    Angry,
+}
+
+fn main() {
+    let h = Health { hp: 3, cooldown: 0.5, damage: 2, armour: 1 }
+    let copy = h
+    assert(h.hp == 3 && copy.damage == 2 && copy.armour == 1, "fields as always")
+}

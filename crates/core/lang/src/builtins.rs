@@ -16,7 +16,6 @@ named_enum! {
         Name = "@name",
         Leaves = "@leaves",
         Itself = "@itself",
-        Annotation = "@annotation",
         Fields = "@fields",
         PubFields = "@pub_fields",
         Attribute = "@attribute",
@@ -79,26 +78,24 @@ impl Builtin {
                  `@name(f)` is `\"camera.pos\"`. What a shader's uniforms are set from."
             }
             Builtin::Itself => {
-                "In `@for t in @itself(T) { … }`: one copy of the body, for `T` itself, so `@annotation(t, Icon)` reads what the type is annotated with even if it has no fields to @for over. \
+                "In `@for t in @itself(T) { … }`: one copy of the body, for `T` itself, so `@attribute(t, Icon)` reads the type's own `@Icon(…)` even if it has no fields to @for over. \
                  `@name(t)` is the type's name."
             }
-            Builtin::Annotation => {
-                "In `@for f in T { … }`: what field `f` is annotated with, `@Range(0..10)` above it, as `Range::of(0..10)`, or `none` if it isn't: \
-                 `let r: Range? = @annotation(f, Range)`. In `@for t in @itself(T)`, what the type `T` is annotated with. Read by the program that wants the annotation: \
-                 `Range` is its own type with an `of`, taking what's in the parentheses."
-            }
             Builtin::Fields => {
-                "In `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }`: \
+                "In `@for T in @Eq { impl Eq for T where T: @fields Eq { … } }`: \
                  a bound on `T`'s fields. It's a marked struct's or enum's implementation when \
                  every field's type has the trait (a raw pointer or a reference never does), \
                  unless the type has one of its own. The body goes through the fields with \
                  `@for f in T`."
             }
             Builtin::Attribute => {
-                "`@for T in @attribute(Eq) { impl Eq for T { … } }`: the impls inside are \
-                 for each struct or enum marked `@Eq`, wherever it's written. One whose `where` \
-                 its fields can't meet is an error at the mark; inside `@if T: @fields Hash { … }` \
-                 it's left out instead."
+                "Above a struct or a trait: it's an attribute, `@Range(0, 120)`, for what's named, \
+                 `Struct`, `Enum` or `Field`: `@attribute(Field) struct Range { low: i32, high: i32 }`. \
+                 Its fields are what it takes, in their order. `@for T in @Eq { impl Eq for T { … } }` gives \
+                 each struct or enum marked `@Eq` the impls inside; one whose `where` its fields can't \
+                 meet is an error at the mark, and is left out inside `@if T: @fields Hash { … }`. \
+                 In `@for f in T { … }`, `@attribute(f, Range)` is what field `f` has above it, or `none`: \
+                 `let r: Range? = @attribute(f, Range)`."
             }
             Builtin::PubFields => {
                 "Like `@fields`, but only the fields seen from where the implementation is \

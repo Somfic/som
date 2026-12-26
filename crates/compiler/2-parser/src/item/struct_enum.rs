@@ -59,12 +59,15 @@ impl Parser<'_> {
             copy: handle,
             handle,
             attributes: wheres.attributes,
-            annotations: wheres.annotations,
+            attribute_on: wheres.attribute_on.map(|(on, _)| on),
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
         let mut methods = self.always_methods(id, wheres.always);
         methods.extend(self.default_methods(id, defaults));
+        if self.ast.structs[id].attribute_on.is_some() {
+            methods.push(self.attribute_new(id));
+        }
         if !methods.is_empty() {
             self.hidden_impl(id, methods, close);
         }
@@ -157,7 +160,7 @@ impl Parser<'_> {
             .map(|g| {
                 let path = som_ast::Path {
                     segments: vec![g.name.clone()],
-                    variant: None,
+                    written: None,
                 };
                 self.ast.types.alloc(
                     som_ast::TypeExpr::Named {
@@ -171,7 +174,7 @@ impl Parser<'_> {
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
             target: som_ast::Path {
                 segments: vec![name],
-                variant: None,
+                written: None,
             },
             target_args,
             target_ty: None,
@@ -246,9 +249,9 @@ impl Parser<'_> {
         &mut self,
     ) -> Option<(Field, bool, Option<(Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>)> {
         let doc = self.doc_comment();
-        let mut annotations = Vec::new();
+        let mut attributes = Vec::new();
         while self.at_derive() {
-            annotations.push(self.parse_annotation()?);
+            attributes.push(self.parse_attribute()?);
         }
         let visibility = self.parse_visibility();
         let type_first = (self.at(TokenKind::Ident) || primitive(self.peek()).is_some())
@@ -290,7 +293,7 @@ impl Parser<'_> {
                 visibility,
                 name,
                 ty,
-                annotations,
+                attributes,
                 default: None,
             };
             return Some((field, false, default));
@@ -317,7 +320,7 @@ impl Parser<'_> {
             visibility,
             name,
             ty,
-            annotations,
+            attributes,
             default: None,
         };
         Some((field, separated, None))
@@ -456,7 +459,7 @@ impl Parser<'_> {
             copy,
             handle: false,
             attributes: wheres.attributes,
-            annotations: wheres.annotations,
+            attribute_on: wheres.attribute_on.map(|(on, _)| on),
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -555,7 +558,7 @@ impl Parser<'_> {
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
             target: som_ast::Path {
                 segments: vec![name],
-                variant: None,
+                written: None,
             },
             target_args: Vec::new(),
             target_ty: None,
@@ -674,7 +677,7 @@ impl Parser<'_> {
     /// `T: Cast<string>`. One whose values are integers is `self as i32`, which the language does.
     fn variant_values_impl(&mut self, id: Id<Struct>, values: ValueType) {
         let at = values.colon.clone();
-        let variable = |segments: Vec<Ident>| Path { segments, variant: None };
+        let variable = |segments: Vec<Ident>| Path { segments, written: None };
         let this = Expr::Var(variable(vec![values.receiver.clone()]));
         let this = self.ast.exprs.alloc(this, at.clone());
         let body = match values.int {
@@ -781,7 +784,7 @@ impl Parser<'_> {
         let fields = (fields.into_iter().enumerate())
             .map(|(i, (name, ty))| Field {
                 doc: None,
-                annotations: Vec::new(),
+                attributes: Vec::new(),
                 visibility: Visibility::Public,
                 name: name.filter(|_| all_named).unwrap_or_else(|| Ident {
                     name: i.to_string().into(),
@@ -823,7 +826,7 @@ impl Parser<'_> {
                 visibility: Visibility::Public,
                 name,
                 ty,
-                annotations: Vec::new(),
+                attributes: Vec::new(),
                 default: None,
             };
             Some((field, default))

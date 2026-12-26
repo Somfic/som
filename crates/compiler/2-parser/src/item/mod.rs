@@ -32,7 +32,6 @@ impl Parser<'_> {
         self.at_where()
             || ITEM_KEYWORDS.contains(&self.peek_nth(at))
             || self.at_const(at)
-            || self.at_attribute(at)
             || self.at_check(at)
             || self.foreign_fn(at)
             || self.c_style_fn(at)
@@ -120,11 +119,11 @@ impl Parser<'_> {
                 self.parse_const().map(Item::Const)
             }
             TokenKind::Builtin if self.at_check(0) => self.parse_check().map(Item::Const),
-            TokenKind::Ident if self.at_attribute(0) => {
-                self.parse_attribute().map(Item::Attribute)
-            }
             _ => unreachable!("caller checks at_item"),
         };
+        for value in std::mem::take(&mut self.attribute_values) {
+            self.add_item(Item::Func(value));
+        }
         match item {
             Some(item) => {
                 self.add_item(item);
@@ -257,7 +256,7 @@ impl Parser<'_> {
                     span: start.clone(),
                 })
                 .collect(),
-            variant: None,
+            written: None,
         };
         self.add_item(Item::Use(som_ast::Use {
             path: path(&som_lang::PACKAGE_MODULE),
@@ -334,7 +333,7 @@ impl Parser<'_> {
                     span: at.clone(),
                 })
                 .collect(),
-            variant: None,
+            written: None,
         };
         let ty = TypeExpr::Named {
             path,

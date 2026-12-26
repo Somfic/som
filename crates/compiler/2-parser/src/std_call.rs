@@ -31,7 +31,7 @@ impl Parser<'_> {
                     span: span.clone(),
                 })
                 .collect(),
-            variant: None,
+            written: None,
         };
         let library = som_lang::PRELUDE_MODULE;
         self.ast.modules[self.module]

@@ -2,7 +2,7 @@ use som_resolve::DefKind;
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
 
 use super::Request;
-use super::items::{def_items, module_defs};
+use super::items::{attribute_item, def_items, module_defs};
 use crate::docs::markdown;
 use crate::lookup::modules_in_scope;
 
@@ -37,8 +37,18 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
     let (_, in_scope) = modules_in_scope(a, request.file, request.offset);
     for def in in_scope.into_iter().flat_map(|m| module_defs(a, m)) {
         let d = a.names.def(def);
+        if a.names.attribute_on(&a.ast, def).is_some() {
+            if request.visible(def) {
+                let mut item = attribute_item(a, def);
+                item.text_edit = Some(CompletionTextEdit::Edit(TextEdit {
+                    range,
+                    new_text: item.label.clone(),
+                }));
+                items.push(item);
+            }
+            continue;
+        }
         let offered = match d.kind {
-            DefKind::Attribute { .. } => true,
             DefKind::Func(f) => a.ast.funcs[f].body.is_some() && !a.ast.funcs[f].test,
             _ => false,
         };

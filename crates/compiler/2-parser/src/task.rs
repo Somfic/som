@@ -130,7 +130,7 @@ impl Parser<'_> {
             let at_param = param.name.span.clone();
             let path = Path {
                 segments: vec![param.name.clone()],
-                variant: None,
+                written: None,
             };
             given.push(self.ast.exprs.alloc(Expr::Var(path), at_param.clone()));
             let taken = Stmt::Let {
@@ -193,7 +193,7 @@ impl Parser<'_> {
     fn given_at(&mut self, at: usize, count: usize, span: &Span) -> Id<Expr> {
         let path = Path {
             segments: vec![hidden(span)],
-            variant: None,
+            written: None,
         };
         let given = self.ast.exprs.alloc(Expr::Var(path), span.clone());
         if count == 1 {

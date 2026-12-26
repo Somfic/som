@@ -676,12 +676,13 @@ field's, in text too: `"{c.name}"`. `tests/corpus/const_eval/struct_from_a_csv` 
 
 ### 4.7c Attributes: impls for every marked type, `@fields` and `@pub_fields`
 
-**Done.** An attribute is a name declared on its own, `attribute Eq`, which marks structs and
-enums, `@Eq` above one, as Java's annotations or Rust's `#[derive(…)]` do. An
-`@for T in @attribute(Eq) { … }` holds impls, each for every type marked with it: bodies written
-once, in som, by reflection. Attributes are kept apart from types and traits (a module's
-items hold `@Eq`), so `attribute Eq` and `trait Eq` share a name; one attribute can give
-several impls, or none (a plain marker), and anyone can declare their own.
+**Done.** An attribute is a struct or a trait with `@attribute(…)` above it, naming what it can
+be written above: `Struct`, `Enum`, `Field`, or several, `Struct | Enum`. `@Eq` above a type marks
+it, as Java's annotations or Rust's `#[derive(…)]` do, and an `@for T in @Eq { … }` holds impls,
+each for every type marked with it: bodies written once, in som, by reflection. What the `@for`
+goes through is what's written above the type: `@Eq` is the mark, `Eq` the trait. The trait gives
+no impls by itself; the `@for` does. One attribute can give several impls, or none (a plain
+marker, `@attribute(Struct) struct Hidden {}`), and anyone can declare their own.
 
 ```som
 @Copy @Eq @Hash
@@ -691,9 +692,10 @@ struct Point { x: i32, y: i32 }
 The standard library's `Copy` (an empty body), `Eq` and `Hash` are written this way:
 
 ```som
-pub attribute Eq
+@attribute(Struct | Enum)
+pub trait Eq { fn eq(&self, other: &Self) -> bool }
 
-@for T in @attribute(Eq) {
+@for T in @Eq {
     impl Eq for T where T: @fields Eq {
         fn eq(&self, other: &T) -> bool = match self {
             @for v in T {
@@ -720,13 +722,25 @@ pub attribute Eq
   the impls are optional (`Impl::optional`): bounded by the `@if`'s condition, and left out
   for a type that doesn't meet it, rather than an error.
 - **Marked, not automatic.** A struct never starts copying or comparing because of what's in
-  it. A mark goes above a struct or an enum, nothing else, and names a declared attribute
-  (`UnknownAttribute` otherwise). An enum whose variants hold nothing is no different: `==` on
+  it. A mark names an attribute (`UnknownAttribute` otherwise) and goes above what it's for
+  (`AttributeMisplaced`). An enum whose variants hold nothing is no different: `==` on
   it needs `@Eq` (it still copies unmarked). Using `==` on an unmarked type says to mark it,
   with the attribute whose required impl gives `Eq`, and a fix that does. Parsed into
   `Struct::attributes`, resolved by `resolve_attribute` (`Names::attributes`,
   `ImplDef::attribute`), checked in `check_derives`, kept in `Impls::fields` and
   `ImplInfo::attribute`.
+- **What it's given.** A struct's fields are what its attribute takes, in their order, those with
+  a default last: `@attribute(Field) struct Range { low: i32, high: i32, step: i32 = 1 }`, then
+  `@Range(0, 120)` above a field. The parser makes the struct a function of its fields, `@new`
+  (`attribute_new`), as visible as the struct, and each use with parentheses a function of its own
+  calling it (`Attribute::value`), so what's given is checked, and its names found, where it's
+  written, whether anything reads it or not. Without parentheses every field needs a default
+  (`AttributeNeeds`), and a trait takes nothing (`AttributeTakesNothing`). It can't have type
+  parameters.
+- **Reading it.** In `@for f in T`, `@attribute(f, Range)` is a `Range?`: a call of that function,
+  or `none`. Over `@itself(T)` it's the type's own. The call is by what it is, not by its name
+  (`Written::Attribute`), so an `@for` in another module reads it too. It's worked out each time
+  it's read.
 - **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
   marked struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
   this implementation itself, a field's type parameters read as the type gives them
@@ -754,7 +768,7 @@ pub attribute Eq
 - **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
   what a reference refers to, since a binding of a field that doesn't copy is one.
 
-Anyone can write their own: `attribute Count` and `@for T in @attribute(Count) { impl Count
+Anyone can write their own: `@attribute(Struct | Enum)` above `trait Count` and `@for T in @Count { impl Count
 for T where T: @fields Count { … } }`, then `@Count` above a type
 (`traits/fields_bound_for_a_trait_of_your_own.som`, `traits/attribute_gives_several_impls.som`).
 
@@ -770,7 +784,7 @@ A field of a type parameter has what the parameter's bounds give it (`Impls::par
 so in a function where `T: Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their
 items are (the standard library's `impl<T: Eq, N: usize> Eq for [T; N]`), so a struct holding
 one is, `Vector` among them. A `@fields` bound anywhere but on the `T` of an impl inside an
-`@for … in @attribute(…)` is an error (`FieldsBoundMisplaced`), `impl<T: @fields Eq> Eq for T`
+`@for T in @Name` is an error (`FieldsBoundMisplaced`), `impl<T: @fields Eq> Eq for T`
 written on its own among them.
 
 ### 4.8 Other things left for later

@@ -11,12 +11,12 @@
 
 use som_ast::{
     Arm, Ast, Const, Element, Expr, Id, Ident, Path, PerType, Reflected, ReflectedInto, Stmt, Struct, TypeExpr,
-    Item, Loop, LoopAt, Variant, Visibility, VariantKind, Walk, Annotation,
+    Item, Loop, LoopAt, Variant, Visibility, VariantKind, Walk, Attribute,
 };
 use som_base::message::code;
 use som_base::{Source, Span, UnitId, msg};
 use som_lang::Builtin;
-use som_lexer::{Token, TokenKind, VariantAt, lex};
+use som_lexer::{Token, TokenKind, WrittenAt, lex};
 use std::sync::Arc;
 
 use crate::report::RecoveryLevel;
@@ -131,7 +131,7 @@ impl Parser<'_> {
                         text: i.to_string().into(),
                         span: token.span.clone(),
                         layout: token.layout.clone(),
-                        variant: None,
+                        written: None,
                     });
                 } else if token.kind == TokenKind::Text {
                     match text_with(token, &name, element, index.as_ref(), i) {
@@ -157,7 +157,7 @@ impl Parser<'_> {
                     text: ",".into(),
                     span: last.span.clone(),
                     layout: last.layout.clone(),
-                    variant: None,
+                    written: None,
                 });
             }
         }
@@ -431,7 +431,7 @@ impl Parser<'_> {
             text: n.to_string().into(),
             span: first.span.clone(),
             layout: first.layout.clone(),
-            variant: None,
+            written: None,
         };
         Some((from..to).map(|n| vec![token(n)]).collect())
     }
@@ -579,7 +579,7 @@ fn text_token(text: &str, token: &Token) -> Token {
         span: Span::from_range(0..text.len(), source),
         layout: None,
         text: text.into(),
-        variant: None,
+        written: None,
     }
 }
 
@@ -647,7 +647,7 @@ fn fold_idents(tokens: Vec<Token>) -> (Vec<Token>, Vec<(String, Span)>) {
                         text: name.into(),
                         span: t.span.clone(),
                         layout: t.layout.clone(),
-                        variant: None,
+                        written: None,
                     });
                     k = close + 1;
                     continue;
@@ -1089,20 +1089,20 @@ fn name_of(body: &[Token], at: usize, element: &Ident) -> Option<usize> {
     fits.then_some(close)
 }
 
-/// What element `name` of struct `s` is annotated with: the type's own going through `@itself`, a field's otherwise.
-fn annotations_of<'a>(ast: &'a Ast, r: &Reflected, s: Id<Struct>, name: &str) -> &'a [Annotation] {
+/// The attributes of element `name` of struct `s`: the type's own going through `@itself`, a field's otherwise.
+fn attributes_of<'a>(ast: &'a Ast, r: &Reflected, s: Id<Struct>, name: &str) -> &'a [Attribute] {
     let st = &ast.structs[s];
     match r.walk {
-        Walk::Itself => &st.annotations,
-        Walk::Fields => (st.fields.iter().find(|f| *f.name.name == *name)).map_or(&[][..], |f| &f.annotations[..]),
+        Walk::Itself => &st.attributes,
+        Walk::Fields => (st.fields.iter().find(|f| *f.name.name == *name)).map_or(&[][..], |f| &f.attributes[..]),
         Walk::Leaves => &[],
     }
 }
 
-/// Whether `@annotation(element, Name)` starts at `body[at]`: where its `)` is, and the name, if it does.
-fn annotation_of(body: &[Token], at: usize, element: &Ident) -> Option<(usize, String)> {
+/// Whether `@attribute(element, Name)` starts at `body[at]`: where its `)` is, and the name, if it does.
+fn attribute_read(body: &[Token], at: usize, element: &Ident) -> Option<(usize, String)> {
     let builtin = &body[at];
-    if builtin.kind != TokenKind::Builtin || *builtin.text != *Builtin::Annotation.name() {
+    if builtin.kind != TokenKind::Builtin || *builtin.text != *Builtin::Attribute.name() {
         return None;
     }
     let mut next = (at + 1..body.len()).filter(|&k| !body[k].kind.is_trivia());
@@ -1452,7 +1452,7 @@ fn field_copy(
                 text: format!("\"{name}\"").into(),
                 span: t.span.clone(),
                 layout: t.layout.clone(),
-                variant: None,
+                written: None,
             });
             k = close + 1;
             continue;
@@ -1557,7 +1557,7 @@ fn write_copies(
             .filter_map(|k| Some(binder_after(body, k + 1)?.0))
             .collect();
         // Where the variant is: its name alone is nothing, or another's, in a module that isn't the enum's.
-        let itself = ast.structs[s].is_enum().then(|| VariantAt { unit: s.unit(), strukt: s.index() as u32, index: i as u32 });
+        let itself = ast.structs[s].is_enum().then(|| WrittenAt::Variant { unit: s.unit(), strukt: s.index() as u32, index: i as u32 });
         let mut at = 0;
         while at < body.len() {
             let token = &body[at];
@@ -1587,7 +1587,7 @@ fn write_copies(
             {
                 let mut bound: Vec<Token> = retokened(&shape.bound(&binder), &token.span).into_iter().collect();
                 if let Some(name) = bound.first_mut() {
-                    name.variant = itself;
+                    name.written = itself;
                 }
                 written.extend(bound);
                 at = close + 1;
@@ -1600,19 +1600,28 @@ fn write_copies(
                     text: format!("\"{}\"", names[i]).into(),
                     span: token.span.clone(),
                     layout: token.layout.clone(),
-                    variant: None,
+                    written: None,
                 });
                 at = close + 1;
                 continue;
             }
-            // `@annotation(f, Range)`: what the field (or, over `@itself(T)`, the type) is annotated with, as the annotation's `of`, or `none`.
-            if let Some((close, wanted)) = annotation_of(&body, at - 1, element) {
-                let found = annotations_of(ast, r, s, &names[i]).iter().find(|a| *a.name.name == *wanted);
-                let text = match found {
-                    Some(a) => format!("{wanted}::of({})", a.args.as_ref().map_or("", |args| &args.text)),
-                    None => "none".to_string(),
+            // `@attribute(f, Range)`: the field's `@Range(…)` (or, over `@itself(T)`, the type's), or `none`.
+            if let Some((close, wanted)) = attribute_read(&body, at - 1, element) {
+                let found = attributes_of(ast, r, s, &names[i]).iter().find(|a| *a.name.name == *wanted);
+                let mut read = match found {
+                    Some(Attribute { value: Some(_), .. }) => retokened(&format!("{wanted}()"), &token.span),
+                    // Nothing to give it: each of its fields has a default.
+                    Some(_) => retokened(&format!("{wanted}::new()"), &token.span),
+                    None => retokened("none", &token.span),
                 };
-                written.extend(retokened(&text, &token.span));
+                match found.map(|a| a.value) {
+                    Some(Some(value)) => {
+                        read[0].written = Some(WrittenAt::Attribute { unit: value.unit(), func: value.index() as u32 });
+                    }
+                    Some(None) => read[2].text = som_lang::ATTRIBUTE_NEW.into(),
+                    None => {}
+                }
+                written.extend(read);
                 at = close + 1;
                 continue;
             }
@@ -1631,7 +1640,7 @@ fn write_copies(
                     text: i.to_string().into(),
                     span: token.span.clone(),
                     layout: token.layout.clone(),
-                    variant: None,
+                    written: None,
                 });
             } else if is(element) {
                 // Said to be where `v` is: for an enum's variant, as a pattern where one is (an arm's, before its `=>`), and as an expression elsewhere (after it, or in a body), the variant itself by its name, and
@@ -1647,7 +1656,7 @@ fn write_copies(
                         text: variant.name.name.to_string().into(),
                         span: token.span.clone(),
                         layout: token.layout.clone(),
-                        variant: itself,
+                        written: itself,
                     });
                     continue;
                 }
@@ -1671,7 +1680,7 @@ fn write_copies(
         text: "".into(),
         span: r.body.clone(),
         layout: None,
-        variant: None,
+        written: None,
     });
     Ok(written)
 }

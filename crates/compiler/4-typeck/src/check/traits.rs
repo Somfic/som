@@ -18,7 +18,7 @@ impl Checker<'_> {
         for (id, s) in self.own_structs() {
             for &attribute in self.names.attributes(id) {
                 let attribute_name = &self.names.def(attribute).name;
-                let Some(name) = s.attributes.iter().find(|a| a.name == *attribute_name) else {
+                let Some(name) = s.attributes.iter().map(|a| &a.name).find(|a| a.name == *attribute_name) else {
                     continue;
                 };
                 let required: Vec<ImplInfo> = (self.impls.iter())
