@@ -8,7 +8,7 @@ trait Code {
     pub fn code(&self) -> i32
 }
 
-impl Code for Color {
+impl Code for Color<Opaque> {
     fn code(&self) -> i32 = 1
 }
 
@@ -24,12 +24,12 @@ impl Code for Color<Translucent> {
     fn code(&self) -> i32 = 3
 }
 
-fn code_of<T: Code>() -> i32 {
+fn code_of<T is Code>() -> i32 {
     let value: T = som::mem::zeroed()
     Code::code(&value)
 }
 
-fn method_of<T: Code>(value: T) -> i32 = value.code()
+fn method_of<T is Code>(value: T) -> i32 = value.code()
 
 struct Both {
     a: Color<Linear>

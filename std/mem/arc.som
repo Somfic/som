@@ -12,7 +12,7 @@ struct ArcBox<T> {
 pub struct Arc<T> {
     ptr: *ArcBox<T>
 }
-impl<T> Arc<T> {
+impl Arc {
     pub fn new(value: T) -> Self {
         let ptr = alloc<ArcBox<T>>()
         ptr.put(ArcBox { value, count: 1 })
@@ -26,14 +26,14 @@ impl<T> Arc<T> {
     prop owned = &.ptr.at().count as *usize
 }
 
-impl<T> Share for Arc<T> {
+impl Share for Arc {
     fn share(&self) -> Self {
         .owned.retain()
         Arc { ptr: .ptr }
     }
 }
 
-impl<T> Drop for Arc<T> {
+impl Drop for Arc {
     fn drop(&mut self) {
         if .owned.release() {
             let _last = .ptr.take()

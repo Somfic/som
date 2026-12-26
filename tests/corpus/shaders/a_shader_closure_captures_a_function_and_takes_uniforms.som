@@ -11,7 +11,7 @@ struct Draw { light: Light, extra: f32 }
 
 fn shade(frag: gpu::Fragment, light: &Light) -> Color<Translucent> = rgba(frag.uv.x * light.gain, 0.0, 0.0, 1.0)
 
-fn made<F: fn(gpu::Fragment, &Light) -> Color<Translucent>>(shade: F) -> i32 {
+fn made<F is fn(gpu::Fragment, &Light) -> Color<Translucent>>(shade: F) -> i32 {
     let shader = gpu::fragment((frag: gpu::Fragment, draw: &Draw) => shade(frag, &draw.light))
     shader.len as i32
 }

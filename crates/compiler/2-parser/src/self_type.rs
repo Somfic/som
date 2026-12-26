@@ -88,11 +88,14 @@ fn members(ast: &Ast) -> HashMap<&str, Vec<Member<'_>>> {
         for item in &module.items {
             let Item::Impl(block) = item else { continue };
             let name = &block.target.name().name;
-            // `impl<T> Queue`, its arguments left out; an associated type of the type's own name.
+            // `impl Queue`, of a type that isn't known, so whether it has parameters isn't either; an associated
+            // type of the type's own name.
             let unclear = block.target_ty.is_some()
                 || block.attribute.is_some()
+                // One the compiler makes, whose members are where the struct is declared.
+                || block.written.is_none()
                 || block.target.segments.len() != 1
-                || block.target_args.is_empty() && !block.generics.is_empty()
+                || block.bare
                 || block.types.iter().any(|(t, _)| t.name == *name);
             if unclear {
                 continue;

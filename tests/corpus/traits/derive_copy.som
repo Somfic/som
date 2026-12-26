@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// `@Copy` above a struct or enum: it copies, by the standard library's
-/// `impl<T: @fields Copy> Copy for T {}`, since everything in it does: numbers, arrays and
+/// `impl Copy for T where T is @fields Copy {}`, since everything in it does: numbers, arrays and
 /// optionals of them, and other types that copy.
 @Copy
 struct Hit { t: f32, at: [i32; 2], normal: Vec3, near: i32? }

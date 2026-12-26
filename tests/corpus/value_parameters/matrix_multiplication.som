@@ -5,7 +5,7 @@ pub struct Matrix<R: usize, C: usize> {
     cells: [i32; R * C]
 }
 
-impl<R: usize, C: usize> Matrix<R, C> {
+impl Matrix {
     pub fn zero() -> Matrix<R, C> { Matrix { cells: [0; R * C] } }
 
     pub fn at(self: &Matrix<R, C>, row: usize, col: usize) -> i32 {

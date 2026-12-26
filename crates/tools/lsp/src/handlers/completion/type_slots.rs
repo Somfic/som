@@ -7,7 +7,7 @@ use super::items::{Insert, def_items, module_defs};
 use crate::lookup::{module_path, modules_in_scope};
 use crate::text_scan::{TypeSlot, type_slot};
 
-/// `impl ` lists traits and types, `impl Add for ` types, `<T: ` traits and aliases of
+/// `impl ` lists traits and types, `impl Add for ` types, `<T is ` traits and aliases of
 /// functions' types: from the modules in
 /// scope by name, from others by theirs.
 pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
@@ -29,7 +29,7 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
             let fits = match d.kind {
                 DefKind::Trait(_) => wants_traits,
                 DefKind::Struct(_) | DefKind::Distinct { .. } => wants_types,
-                // `P: Predicate`: an alias of a function's type is a bound too.
+                // `P is Predicate`: an alias of a function's type is a bound too.
                 DefKind::Alias { ty } => {
                     wants_types || matches!(a.ast.types[ty], TypeExpr::Fn { .. })
                 }

@@ -1,9 +1,9 @@
-pub struct Where<I: Iterator, P: Predicate<&I::Item>> {
+pub struct Where<I is Iterator, P is Predicate<&I::Item>> {
     mod inner: I
     mod predicate: P
 }
 
-impl<I: Iterator, P: Predicate<&I::Item>> Iterator for Where<I, P> {
+impl Iterator for Where {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {

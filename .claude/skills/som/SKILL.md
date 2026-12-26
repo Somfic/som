@@ -67,8 +67,14 @@ Each point has its section in `docs/tour.md`.
   marked. An attribute is a trait or a struct with `@attribute(Struct | Enum | Field)` above it; a struct's fields are
   what it takes, `@Range(0, 120)`. `@for T in @Eq { impl … }` gives the marked types impls, and
   `@attribute(f, Range)` in `@for f in T` reads a field's, as a `Range?`.
+- `T is Hash + Eq` says what a type is, `N: usize` what type a value has: a trait never goes after `:`. `impl<T> List<T>` says no more
+  than `impl List`, and `som format` writes it so.
+  `impl Drop for Rc` is of every `Rc`, with the struct's own `T`; `impl Hash for Rc where T is Hash` of some; `impl File<Open>`
+  of one. A name that isn't the struct's is a parameter once `where` names it: `impl Hash for [T; N] where T is Hash, N: usize`,
+  `impl Share for &T where T`. A method takes a `where` after its signature: `fn sort(&mut self) where T is Compare { … }`.
+  A bare name is every one even with defaults: `impl Color` is of translucent ones too, `impl Color<Opaque>` isn't.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
-  closure is taken as `F: fn(i32) -> i32`.
+  closure is taken as `F is fn(i32) -> i32`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
   `@package.som` names the packages a program uses, `package("wgpu", "0.3")`, and the C libraries that have to be
   installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.
@@ -83,7 +89,7 @@ Each point has its section in `docs/tour.md`.
 - `@parallel for x in &mut xs { *x = … }` (or `for x, i in`) runs on every core and is done when it ends; no
   `use` needed. `use som::parallel`: `parallel::map(count, i => …)` makes a list in order. Such a loop can't
   change anything but `x`, nor `break`, `return` or `fail`. What it reads and makes has to be `Parallel` (no `Rc`,
-  `any` or raw pointer; a type parameter says `T: Parallel`; `@Parallel` above a struct vouches for its own raw pointers). Under about 30 µs of work it stays on one core by itself.
+  `any` or raw pointer; a type parameter says `T is Parallel`; `@Parallel` above a struct vouches for its own raw pointers). Under about 30 µs of work it stays on one core by itself.
 - `let mut job = @task build(id, ground)` does a call beside the program, and
   `@task fn load(…) -> Level` makes every call of `load` one, giving a `Job<Level>`. `job.poll()` gives what it made
   once, `none` until then; `job.wait()` waits; dropping it says it isn't wanted, so keep it. What it's given

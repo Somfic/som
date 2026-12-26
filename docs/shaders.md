@@ -58,7 +58,7 @@ capture instead, except a `Buffer` or `Texture`, which is bound the same either 
 Each closure written out is its own shader (its own type), compiled once. `wgpu::Shader`
 loads it the first time it's drawn, which is why `Shader::empty()` is written before the loop
 and the closure inside it. `(frag) =>` needs no type: `empty()` is in an impl bounded by
-`U: fn(Fragment) -> P`, `P` a `gpu::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
+`U is fn(Fragment) -> P`, `P` a `gpu::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
 part of the window instead (in pixels; `gpu.scale` is pixels to a point).
 
 ## A fragment shader function and a struct of uniforms
@@ -580,7 +580,7 @@ WGSL's own; on the CPU, ordinary code.
 
 - **Swizzles**: any two to four components in any order, repeated or not, are a new vector:
   `v.zyx`, `p.xxyy`. They're the standard library's own props, written out once in the generic
-  `impl<N, T> Vector<N, T>` by nested `@for`s, `@ident(p0, p1, p2)` making each name and `@if
+  `impl Vector` by nested `@for`s, `@ident(p0, p1, p2)` making each name and `@if
   i0 < N && …` keeping each to the vectors that have its components (`std/data/vector.som`), so
   an editor lists them; on the GPU each is WGSL's own `.zyx`. Reading only, for now.
 - **Colours** are `Color<A: Alpha = Opaque, S: ColorSpace = Screen>`, a distinct type made
@@ -754,7 +754,7 @@ number its red). Both a `Grid` and a `Texture` are `gpu::Cells`, with `cell(x, y
 outside), so code written for any `M: gpu::Cells` runs on both:
 
 ```som
-fn raycast<M: gpu::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit { … map.cell(x, y) … }
+fn raycast<M is gpu::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit { … map.cell(x, y) … }
 
 raycast(&g.level, a, dir)          // the game: line of sight, against its Grid
 raycast(&u.map, u.camera.pos, ray) // the shader: the same function, on the texture

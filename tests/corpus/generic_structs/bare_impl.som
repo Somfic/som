@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// `impl Stack` is of every `Stack`, whose `T` is the struct's: with methods, a trait, what `T` has to be, and
+/// a trait given another type than the struct's own.
+struct Stack<T> { items: List<T> }
+
+impl Stack {
+    fn new() -> Self = Stack { items: List::empty() }
+    fn push(&mut self, item: T) { .items.push(item) }
+    prop count: usize = .items.len
+}
+
+trait Total { pub fn total(&self) -> i32 }
+
+impl Total for i32 { fn total(&self) -> i32 = *self }
+
+impl Total for Stack where T is Total {
+    fn total(&self) -> i32 {
+        let mut sum = 0
+        for item in &.items { sum += item.total() }
+        sum
+    }
+}
+
+trait Holds<K> { fn held(value: K) -> K }
+
+impl Holds<K> for Stack where K { fn held(value: K) -> K = value }
+
+/// What the struct says of its parameters holds in its impls, unsaid.
+struct Row<T is Total, N: usize> { cells: [T; N] }
+
+impl Row {
+    fn first(&self) -> i32 where T is Copy {
+        for cell in &.cells { return cell.total() + N as i32 }
+        0
+    }
+}
+
+let mut stack: Stack<i32> = Stack::new()
+stack.push(3)
+stack.push(4)
+assert(stack.count == 2)
+assert(stack.total() == 7)
+assert(Row { cells: [5, 6] }.first() == 7)

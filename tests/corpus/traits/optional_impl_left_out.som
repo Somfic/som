@@ -1,6 +1,6 @@
 // expect: error
 
-/// An impl inside `@if T: @fields Shown` is left out for a type whose fields aren't all
+/// An impl inside `@if T is @fields Shown` is left out for a type whose fields aren't all
 /// `Shown`: the type doesn't have it.
 trait Shown {
     pub fn shown(&self) -> i32;
@@ -12,7 +12,7 @@ impl Shown for i32 { fn shown(&self) -> i32 = 10; }
 struct Data {}
 
 @for T in @Data {
-    @if T: @fields Shown {
+    @if T is @fields Shown {
         impl Shown for T {
             fn shown(&self) -> i32 = 0;
         }

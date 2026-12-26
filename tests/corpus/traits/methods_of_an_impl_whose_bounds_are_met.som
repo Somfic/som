@@ -1,7 +1,7 @@
 // expect: exit 1
 
 /// An impl's methods are a type's where its bounds are met: `go` is `Box<A, Small>`'s, as
-/// `Small` is `Can<A>`, through `impl<T: Four> Can<T> for Small`.
+/// `Small` is `Can<A>`, through `impl Can<T> for Small where T is Four`.
 trait Four {}
 trait Can<T> {}
 
@@ -10,11 +10,11 @@ struct A {}
 
 impl Four for A {}
 
-impl<T: Four> Can<T> for Small {}
+impl Can<T> for Small where T is Four {}
 
 struct Box<T, S> { n: i32 }
 
-impl<T, S: Can<T>> Box<T, S> {
+impl Box where S is Can<T> {
     fn go(self) -> i32 = self.n + 1
 }
 

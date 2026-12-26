@@ -4,7 +4,7 @@
 /// the closure capturing it are done once `fill` returns, so `frame.raw` can be changed after.
 struct Frame { raw: List<i32>, blurred: List<i32> }
 
-fn fill<F: fn(usize) -> i32>(into: &mut List<i32>, f: F) {
+fn fill<F is fn(usize) -> i32>(into: &mut List<i32>, f: F) {
     into.push(f(0))
 }
 

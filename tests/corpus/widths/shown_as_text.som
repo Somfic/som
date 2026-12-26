@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// Every width can be written into text, through `impl<T: Integer> Display for T`; and is
+/// Every width can be written into text, through `impl Display for T where T is Integer`; and is
 /// `Default` and `Hash`, as `u8` is.
 use som::io;
 

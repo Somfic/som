@@ -5,8 +5,8 @@
 enum Key: i32 { W = 87, S = 83, Next }
 enum Level: u8 { Low, High = 40, Higher }
 
-fn number<T: Cast<i32>>(key: T) -> i32 = key as i32
-fn byte<T: Cast<u8>>(level: T) -> u8 = level as u8
+fn number<T is Cast<i32>>(key: T) -> i32 = key as i32
+fn byte<T is Cast<u8>>(level: T) -> u8 = level as u8
 
 fn main() -> i32 {
     if number(Key::W) != 87 || number(Key::Next) != 84 return 1

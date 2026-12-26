@@ -63,7 +63,7 @@ pub trait Hash {
 /// A struct or enum whose fields can all be hashed can be too: which variant it is, then
 /// each field, in order. A type that implements `Hash` itself is hashed its own way.
 @for T in @Hash {
-    impl Hash for T where T: @fields Hash {
+    impl Hash for T where T is @fields Hash {
         fn hash(&self, hasher: &mut Hasher) = match self {
             @for (i, v) in T {
                 v(mine) => {
@@ -78,7 +78,7 @@ pub trait Hash {
 }
 
 /// Each item, in order.
-impl<T: Hash, N: usize> Hash for [T; N] {
+impl Hash for [T; N] where T is Hash, N: usize {
     fn hash(&self, hasher: &mut Hasher) {
         for item in self {
             Hash::hash(item, hasher)
@@ -87,7 +87,7 @@ impl<T: Hash, N: usize> Hash for [T; N] {
 }
 
 /// What a reference refers to, hashed.
-impl<T: Hash> Hash for &T {
+impl Hash for &T where T is Hash {
     fn hash(&self, hasher: &mut Hasher) = Hash::hash(*self, hasher)
 }
 
@@ -116,6 +116,6 @@ impl Hash for bool {
 }
 
 // The widths not listed one by one: `u4`, `i12`. Their low 64 bits.
-impl<T: Integer> Hash for T {
+impl Hash for T where T is Integer {
     fn hash(&self, hasher: &mut Hasher) = hasher.write(*self as u64)
 }

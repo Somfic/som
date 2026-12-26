@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// Members only some `Row`s have: a third cell only where there is one.
-impl<N: usize> Row<N> {
+impl Row {
     @if N >= 3 {
         pub prop third = .cells[2];
         pub fn sum3(&self) -> i32 = .cells[0] + .cells[1] + .cells[2];

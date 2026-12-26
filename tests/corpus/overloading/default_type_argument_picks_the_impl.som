@@ -11,7 +11,7 @@ struct Turn<T = f32> { w: T }
     }
 }
 
-impl Turn { fn bits(&self) -> i32 = 32 }
+impl Turn<f32> { fn bits(&self) -> i32 = 32 }
 impl Turn<f64> { fn bits(&self) -> i32 = 64 }
 
 let usual = Turn::still()

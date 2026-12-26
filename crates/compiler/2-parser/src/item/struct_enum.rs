@@ -178,6 +178,8 @@ impl Parser<'_> {
             },
             target_args,
             target_ty: None,
+            bare: false,
+            wheres: Vec::new(),
             trait_,
             types: Vec::new(),
             generics,
@@ -186,6 +188,7 @@ impl Parser<'_> {
             uses: Vec::new(),
             close,
             attribute: None,
+            written: None,
             optional: false,
         }));
     }
@@ -562,6 +565,8 @@ impl Parser<'_> {
             },
             target_args: Vec::new(),
             target_ty: None,
+            bare: false,
+            wheres: Vec::new(),
             trait_: None,
             types: Vec::new(),
             generics,
@@ -570,6 +575,7 @@ impl Parser<'_> {
             uses: Vec::new(),
             close,
             attribute: None,
+            written: None,
             optional: false,
         }));
     }
@@ -674,7 +680,7 @@ impl Parser<'_> {
     }
 
     /// `impl Cast<string> for Header`, giving each variant's value: `as` calls it, and it meets a
-    /// `T: Cast<string>`. One whose values are integers is `self as i32`, which the language does.
+    /// `T is Cast<string>`. One whose values are integers is `self as i32`, which the language does.
     fn variant_values_impl(&mut self, id: Id<Struct>, values: ValueType) {
         let at = values.colon.clone();
         let variable = |segments: Vec<Ident>| Path { segments, written: None };

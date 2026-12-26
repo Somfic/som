@@ -45,7 +45,9 @@ of its type's constants: `vec4(0, 0, 0, 0)` → `Vec4::ZERO`. Only structs: a nu
 said to be some constant that happens to have its value.
 
 **Hints**, from what's written alone (`2-parser/src/self_type.rs`): a type named in its own impl block, `Http` in
-`impl Http { fn new() -> Http }` → `Self`, which `som format` writes too.
+`impl Http { fn new() -> Http }` → `Self`, which `som format` writes too. An impl's parameters
+that are its struct's, `impl<T> List<T>` → `impl List`, faded, and its bounds, `impl<T is Hash> Show for List<T>` →
+`impl Show for List where T is Hash` (`2-parser/src/impl_params.rs`), likewise.
 
 **Fixes that broke code**, found when CI's tidy applied every hint's fix (`4b1ca6f1`), now
 mended, each with a test:

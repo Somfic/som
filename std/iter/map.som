@@ -1,9 +1,9 @@
-pub struct Map<I: Iterator, O, F: fn(I::Item) -> O> {
+pub struct Map<I is Iterator, O, F is fn(I::Item) -> O> {
     mod inner: I
     mod transformer: F
 }
 
-impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator for Map<I, O, F> {
+impl Iterator for Map {
     type Item = O
 
     fn next(&mut self) -> O? {

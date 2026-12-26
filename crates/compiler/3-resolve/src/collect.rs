@@ -324,7 +324,7 @@ impl<'a> Resolver<'a> {
         let unit_of = |def: DefId| &*ast.modules[self.names.def(def).module].unit;
         // A built-in type is the standard library's: `i32`, `[T; N]`, `fn(i32)`. A reference
         // is to whatever it refers to.
-        // `impl<T> Trait for T` is for any type, so never only this unit's.
+        // `impl Trait for T where T` is for any type, so never only this unit's.
         let target_unit = if blanket {
             None
         } else if let Some(mut ty) = block.target_ty {

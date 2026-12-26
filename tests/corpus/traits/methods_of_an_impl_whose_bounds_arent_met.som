@@ -1,17 +1,17 @@
 // expect: error DoesNotImplement
 
-/// `go` needs `S: Can<T>`, and `Small` is `Can<T>` only for a `T` that's `Four`: `B` isn't.
+/// `go` needs `S is Can<T>`, and `Small` is `Can<T>` only for a `T` that's `Four`: `B` isn't.
 trait Four {}
 trait Can<T> {}
 
 struct Small {}
 struct B {}
 
-impl<T: Four> Can<T> for Small {}
+impl Can<T> for Small where T is Four {}
 
 struct Box<T, S> { n: i32 }
 
-impl<T, S: Can<T>> Box<T, S> {
+impl Box where S is Can<T> {
     fn go(self) -> i32 = self.n + 1
 }
 

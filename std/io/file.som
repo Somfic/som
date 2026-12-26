@@ -89,7 +89,7 @@ impl File<Write> {
 
     /// Writes `value`, as text. It's in the file once this returns: a failure to write it
     /// is this one's, not lost when the file is closed.
-    pub fn write<T: Display>(&mut self, value: T) -> ! {
+    pub fn write<T is Display>(&mut self, value: T) -> ! {
         let text = value.to_string()
         let written = c::fwrite(text.c_str as *, 1, text.len, .ptr)
         if written < text.len || c::fflush(.ptr) != 0 {
@@ -98,7 +98,7 @@ impl File<Write> {
     }
 }
 
-impl<M: FileMode> File<M> {
+impl File {
     fn opened(path: string, mode: cstr) -> Self! {
         let ptr = c::fopen(path.c_str, mode)
         if ptr == som::mem::null() {
@@ -122,7 +122,7 @@ impl<M: FileMode> File<M> {
 }
 
 /// Closed where it goes, if `close` hasn't been.
-impl<M: FileMode> Drop for File<M> {
+impl Drop for File {
     fn drop(&mut self) {
         if .ptr != som::mem::null() {
             c::fclose(.ptr)
@@ -130,23 +130,23 @@ impl<M: FileMode> Drop for File<M> {
     }
 }
 
-impl File {
+impl File<Read> {
     /// Everything in the file at `path`.
     pub fn read(path: string) -> string! {
-        let mut file = Self::open(path)?
+        let mut file = File::open(path)?
         file.read_all()
     }
 
     /// Makes the file at `path` hold `value`, as text, and only that.
-    pub fn write<T: Display>(path: string, value: T) -> ! {
-        let mut file = Self::create(path)?
+    pub fn write<T is Display>(path: string, value: T) -> ! {
+        let mut file = File::create(path)?
         file.write(value)
     }
 
     /// How many bytes the file at `path` has. Worked out while compiling, as in a type, a file
     /// that can't be read stops it, saying why.
     pub fn size(path: string) -> usize {
-        let text = Self::read(path) else e => @fail "{e}"
+        let text = File::read(path) else e => @fail "{e}"
         text.len
     }
 
@@ -154,7 +154,7 @@ impl File {
     /// `@const ROM = File::embed("roms/pong.ch8");`. A relative path is from the file
     /// that calls it; a file that can't be read stops compiling, saying why.
     pub fn embed(path: string) -> [u8; @File::size(path)] {
-        let text = Self::read(path) else e => @fail "{e}"
+        let text = File::read(path) else e => @fail "{e}"
         let mut bytes = [0 as u8; @File::size(path)]
         for i in 0..bytes.len {
             bytes[i] = text.bytes.get(i) else 0

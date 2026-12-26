@@ -6,7 +6,7 @@ struct Pair<T> {
 }
 
 /// `sum` only for pairs of numbers it can add up as an `i32`.
-impl<T> Pair<T> {
+impl Pair {
     @if T == i32 {
         pub fn sum(&self) -> i32 = .a + .b;
     } else @if T == f32 {

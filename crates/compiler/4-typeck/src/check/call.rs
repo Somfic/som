@@ -213,7 +213,7 @@ impl Checker<'_> {
         match self.u.get(ty).clone() {
             Ty::Fn { .. } => Some(ty),
             Ty::FnItem(def, args) => self.item_signature(def, &args),
-            // `F: fn(&T) -> bool`.
+            // `F is fn(&T) -> bool`.
             Ty::Param(param) => self.signatures.get(&param).copied(),
             Ty::Closure(def, args) => self.closure_signature(def, &args),
             // In an instance lowering asked for, a closure is already the struct it is in MIR.

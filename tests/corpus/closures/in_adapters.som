@@ -13,12 +13,12 @@ impl Iterator for Countdown {
     }
 }
 
-struct Where<I: Iterator, P: fn(&I::Item) -> bool> {
+struct Where<I is Iterator, P is fn(&I::Item) -> bool> {
     inner: I,
     test: P,
 }
 
-impl<I: Iterator, P: fn(&I::Item) -> bool> Iterator for Where<I, P> {
+impl Iterator for Where {
     type Item = I::Item;
 
     fn next(&mut self) -> I::Item? {
@@ -31,12 +31,12 @@ impl<I: Iterator, P: fn(&I::Item) -> bool> Iterator for Where<I, P> {
     }
 }
 
-struct Map<I: Iterator, O, F: fn(I::Item) -> O> {
+struct Map<I is Iterator, O, F is fn(I::Item) -> O> {
     inner: I,
     change: F,
 }
 
-impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator for Map<I, O, F> {
+impl Iterator for Map {
     type Item = O;
 
     fn next(&mut self) -> O? {
@@ -46,13 +46,13 @@ impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator for Map<I, O, F> {
 }
 
 trait Adapters: Iterator {
-    pub fn keep<P: fn(&Self::Item) -> bool>(self, test: P) -> Where<Self, P>;
-    pub fn map<O, F: fn(Self::Item) -> O>(self, change: F) -> Map<Self, O, F>;
+    pub fn keep<P is fn(&Self::Item) -> bool>(self, test: P) -> Where<Self, P>;
+    pub fn map<O, F is fn(Self::Item) -> O>(self, change: F) -> Map<Self, O, F>;
 }
 
-impl<I: Iterator> Adapters for I {
-    fn keep<P: fn(&I::Item) -> bool>(self, test: P) -> Where<I, P> = Where { inner: self, test };
-    fn map<O, F: fn(I::Item) -> O>(self, change: F) -> Map<I, O, F> = Map { inner: self, change };
+impl Adapters for I where I is Iterator {
+    fn keep<P is fn(&I::Item) -> bool>(self, test: P) -> Where<I, P> = Where { inner: self, test };
+    fn map<O, F is fn(I::Item) -> O>(self, change: F) -> Map<I, O, F> = Map { inner: self, change };
 }
 
 fn main() -> i32 {

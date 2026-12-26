@@ -11,6 +11,6 @@ impl Mix<i32> for Paint {
     fn mix(&self, other: i32) -> Paint = Paint { amount: .amount + other };
 }
 
-fn mixed<P: Mix<i32>>(paint: &P) -> P = paint.mix(4);
+fn mixed<P is Mix<i32>>(paint: &P) -> P = paint.mix(4);
 
 fn main() -> i32 = mixed(&Paint { amount: 3 }).amount;

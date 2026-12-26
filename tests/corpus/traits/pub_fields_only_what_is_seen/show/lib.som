@@ -9,7 +9,7 @@ impl Shown for string { fn shown(&self) -> i32 = self.len as i32; }
 
 /// Each field it sees, from here: a type's private fields aren't shown, nor counted.
 @for T in @Shown {
-    impl Shown for T where T: @pub_fields Shown {
+    impl Shown for T where T is @pub_fields Shown {
         fn shown(&self) -> i32 {
             let mut n = 0;
             @for f in T { n = n + self.f.shown(); }

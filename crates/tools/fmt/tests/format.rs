@@ -185,21 +185,70 @@ fn an_operator_after_a_brace_stays_one() {
 }
 
 #[test]
-fn a_type_in_its_own_impl_block_is_self() {
+fn a_where_that_doesnt_fit_goes_on_a_line_of_its_own() {
     check(
-        "impl Http {\n    pub fn new() -> Http {\n        Http {}\n    }\n    fn of(a: &Http, b: List<Http>) -> Http? = Http::new()\n}\n",
-        "impl Http {\n    pub fn new() -> Self {\n        Self {}\n    }\n    fn of(a: &Self, b: List<Self>) -> Self? = Self::new()\n}\n",
+        "impl Hash for Stack\n  where T is Hash,\n  N:usize {\n}\n",
+        "impl Hash for Stack where T is Hash, N: usize {}\n",
     );
     check(
-        "impl<T> Pair<T> {\n    fn same(self) -> Pair<T> = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
-        "impl<T> Pair<T> {\n    fn same(self) -> Self = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
+        "impl Rather for Something where First is Shown + Compare + Copy + Hash, Second is Shown + Compare + Copy + Display + Owned {\n    fn a() {}\n}\n",
+        "impl Rather for Something\n    where First is Shown + Compare + Copy + Hash, Second is Shown + Compare + Copy + Display + Owned {\n    fn a() {}\n}\n",
+    );
+    check(
+        "fn a_rather_long_name_for_it(first_parameter: i32, second_parameter: i32) -> i32 where First is Shown + Compare + Copy = 3\n",
+        "fn a_rather_long_name_for_it(first_parameter: i32, second_parameter: i32) -> i32\n    where First is Shown + Compare + Copy\n    = 3\n",
+    );
+    let long = "Shown + Compare + Copy + Hash + Display + Owned + Parallel";
+    check(
+        &format!("impl Rather for Something where First is {long}, Second is {long} {{}}\n"),
+        &format!("impl Rather for Something\n    where First is {long},\n        Second is {long} {{}}\n"),
+    );
+    // An iterator's method of that name, and a variable's.
+    check("fn f() { let n = xs.where(x => x > 1); n }\n", "fn f() { let n = xs.where(x => x > 1); n }\n");
+}
+
+#[test]
+fn a_type_in_its_own_impl_block_is_self() {
+    check(
+        "struct Http {}\nimpl Http {\n    pub fn new() -> Http {\n        Http {}\n    }\n    fn of(a: &Http, b: List<Http>) -> Http? = Http::new()\n}\n",
+        "struct Http {}\nimpl Http {\n    pub fn new() -> Self {\n        Self {}\n    }\n    fn of(a: &Self, b: List<Self>) -> Self? = Self::new()\n}\n",
+    );
+    check(
+        "struct Pair<T> { a: T }\nimpl Pair {\n    fn same(self) -> Pair<T> = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
+        "struct Pair<T> { a: T }\nimpl Pair {\n    fn same(self) -> Self = self\n    fn other(self) -> Pair<i32> = Pair { a: 1 }\n}\n",
     );
 }
 
 #[test]
 fn a_type_named_where_self_isnt_it_is_kept() {
+    // A type that isn't in the file could have parameters, `Color` of which is `Color<Opaque>`.
+    let source = "impl Color {\n    fn white() -> Color = make()\n}\n";
+    check(source, source);
     // An associated type and the header come before `Self`; a pattern doesn't take it; a
     // parameter of the name is another type.
-    let source = "impl Add<Http> for Http {\n    type Output = Http\n    fn n(&self) -> i32 = match self { Http { n } => n }\n    fn id<Http>(x: Http) -> Http = x\n}\nfn free() -> Http = Http {}\n";
+    let source = "struct Http { n: i32 }\nimpl Add<Http> for Http {\n    type Output = Http\n    fn n(&self) -> i32 = match self { Http { n } => n }\n    fn id<Http>(x: Http) -> Http = x\n}\nfn free() -> Http = Http {}\n";
     check(source, source);
+}
+
+#[test]
+fn an_impls_needless_parameters_are_left_out() {
+    let list = "struct List<T> { of: T }\n";
+    for (written, shorter) in [
+        ("impl<T> List<T> {}", "impl List {}"),
+        ("impl List<T> where T {}", "impl List {}"),
+        ("impl<T> Drop for List<T> {}", "impl Drop for List {}"),
+        ("impl<T is Hash + Eq> Hash for List<T> {}", "impl Hash for List where T is Hash + Eq {}"),
+        ("impl<T> Hash for List<T> where T is Hash {}", "impl Hash for List where T is Hash {}"),
+        ("impl<T, N: usize> Hash for [T; N] {}", "impl Hash for [T; N] where T, N: usize {}"),
+        ("impl<T> List<T?> {}", "impl List<T?> where T {}"),
+        // Another name than the struct's, which its methods use.
+        ("impl<U> List<U> {}", "impl List<U> where U {}"),
+        ("impl List<i32> {}", "impl List<i32> {}"),
+    ] {
+        check(&format!("{list}{written}\n"), &format!("{list}{shorter}\n"));
+    }
+    let each = "@for n in [\"a\", \"b\"] {\n    impl<T> List<T> { fn @ident(n)(&self) -> i32 = 1 }\n}\n";
+    check(&format!("{list}{each}"), &format!("{list}{}", each.replace("impl<T> List<T>", "impl List")));
+    // One whose struct isn't in the file, so whose parameters aren't known.
+    check("impl<T> List<T> {}\n", "impl<T> List<T> {}\n");
 }

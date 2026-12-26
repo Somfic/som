@@ -7,17 +7,17 @@
 use som::gpu;
 
 @contract kernel(i) => i < items.len, "a position in it"
-fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+fn fill<F is fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
 
 @contract kernel(i, item) => i < items.len, "a position in it"
-fn update<F: fn(usize, f32) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+fn update<F is fn(usize, f32) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
 
 @contract kernel(i) => i < count, "one of the runs"
-fn each<F: fn(usize)>(count: usize, kernel: F) {}
+fn each<F is fn(usize)>(count: usize, kernel: F) {}
 
 /// On the CPU, where it's called here, the contract is checked: `i` of `0..n` is below `n`.
 @contract f(i) => i < n
-fn sum<F: fn(usize) -> i32>(n: usize, f: F) -> i32 {
+fn sum<F is fn(usize) -> i32>(n: usize, f: F) -> i32 {
     let mut total = 0;
     for i in 0..n {
         total = total + f(i);

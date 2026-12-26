@@ -353,7 +353,7 @@ impl<'a> Layout<'a> {
             .position(|n| matches!(n, Node::Group(g) if matches!(g.kind, Kind::Block | Kind::Arms)))
             .unwrap_or(nodes.len());
         let (head, tail) = nodes.split_at(block);
-        let mut docs = vec![self.operands(head)];
+        let mut docs = vec![self.head(head, tail.is_empty())];
         let mut prev = head.last().map(|n| self.last(n));
         for node in tail {
             if let Some(p) = prev
@@ -365,6 +365,50 @@ impl<'a> Layout<'a> {
             prev = Some(self.last(node));
         }
         Doc::Concat(docs)
+    }
+
+    /// What's before the first block. With a `where`, `impl Hash for Stack where T is Hash`, that goes on a line of
+    /// its own if it doesn't fit, indented, and so does the `= value` of a function that's all there is, `ends`.
+    fn head(&self, nodes: &[Node], ends: bool) -> Doc {
+        let tok = |k: usize| match nodes.get(k) {
+            Some(Node::Tok(i)) => Some(&self.toks[*i]),
+            _ => None,
+        };
+        let Some(at) = (1..nodes.len()).find(|&k| tok(k).is_some_and(|t| t.starts_where) && tok(k + 1).is_some()) else {
+            return self.operands(nodes);
+        };
+        let mut generic = 0usize;
+        let mut commas = Vec::new();
+        let mut value = nodes.len();
+        for k in at + 1..nodes.len() {
+            let Some(tok) = tok(k) else { continue };
+            match (tok.role, tok.kind) {
+                (Role::GenericOpen, _) => generic += 1,
+                (Role::GenericClose, _) => generic = generic.saturating_sub(1),
+                (_, TokenKind::Comma) if generic == 0 => commas.push(k),
+                (_, TokenKind::Equals) if generic == 0 => {
+                    value = k;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        // `T is Hash, N: usize`: each on a line of its own if they don't fit on one.
+        let mut said = vec![self.spaced(&nodes[at..commas.first().copied().unwrap_or(value)])];
+        let mut more = Vec::new();
+        for (n, &comma) in commas.iter().enumerate() {
+            let end = commas.get(n + 1).copied().unwrap_or(value);
+            if comma + 1 < end {
+                more.extend([Doc::text(","), Doc::Line, self.spaced(&nodes[comma + 1..end])]);
+            }
+        }
+        said.push(Doc::Indent(more));
+        let mut rest = vec![Doc::Line, Doc::group(said)];
+        if value < nodes.len() {
+            rest.push(if ends { Doc::Line } else { Doc::text(" ") });
+            rest.push(self.operands(&nodes[value..]));
+        }
+        Doc::group(vec![self.operands(&nodes[..at]), Doc::Indent(rest)])
     }
 
     /// `nodes` broken before the loosest operators between them, if they don't fit: `a + b *

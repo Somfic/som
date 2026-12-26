@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// The same member, `third`, for every `Row`: where there's a third cell, and where there isn't.
-impl<N: usize> Row<N> {
+impl Row {
     @if N >= 3 {
         pub prop third = .cells[2];
     } else @if N == 2 {

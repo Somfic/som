@@ -42,9 +42,9 @@ named_enum! {
         IndexMut = "IndexMut",
         Display = "Display",
         Collect = "Collect",
-        /// What `T: enum` bounds by: every enum has it, built in, and nothing else does.
+        /// What `T is enum` bounds by: every enum has it, built in, and nothing else does.
         Enum = "Enum",
-        /// What `T: Integer` bounds by: every integer type has it, built in, `u8` to `u12`,
+        /// What `T is Integer` bounds by: every integer type has it, built in, `u8` to `u12`,
         /// and nothing else does.
         Integer = "Integer",
         /// `value as? T`: `T` if `value` is one, as its `downcast` says. A reference to an `any`

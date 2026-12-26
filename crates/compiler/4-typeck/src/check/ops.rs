@@ -62,7 +62,7 @@ impl Checker<'_> {
             let _ = self.u.unify(found, read_as);
         }
         // The value converts at run time: `300 as u8` is the `i32` 300, wrapped to 44.
-        // `T: Integer`: whichever integer type it is.
+        // `T is Integer`: whichever integer type it is.
         let integer_param = |c: &Self, ty: TypeId| match c.u.shallow_ty(ty) {
             Ty::Param(def) => (c.names.lang(som_lang::LangTrait::Integer)).is_some_and(|t| c.bound_has(*def, t)),
             _ => false,
@@ -448,7 +448,7 @@ impl Checker<'_> {
     pub(super) fn negate_impl(&mut self, id: Id<Expr>, ty: TypeId) -> Option<TypeId> {
         let trait_ = self.names.lang(som_lang::LangTrait::Negate)?;
         let output = match self.u.get(ty).clone() {
-            // `T: Negate` is `T: Negate<T>`.
+            // `T is Negate` is `T is Negate<T>`.
             Ty::Param(def) => self.names.bounds(def).contains(&trait_).then_some(ty)?,
             _ => {
                 let u = &self.u;

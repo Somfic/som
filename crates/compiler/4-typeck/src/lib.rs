@@ -525,7 +525,7 @@ som_lang::named_enum! {
 
 som_lang::named_enum! {
     /// Raw memory operations that nothing checks: a `*T`'s, on the one `T` it
-    /// points to. The standard library's `impl<T> *[T]`, whose `@require`s do, is built on them.
+    /// points to. The standard library's `impl *[T] where T`, whose `@require`s do, is built on them.
     pub enum PointerMethod {
         Free = "free",
         /// Copied or moved out.

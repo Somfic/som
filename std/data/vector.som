@@ -36,11 +36,11 @@ pub struct Vector<N: usize, T> {
     mod components: [T; N]
 }
 
-impl<N: usize, T> Vector<N, T> {
+impl Vector {
     pub fn new(components: [T; N]) -> Self = Vector { components }
 }
 
-impl<N: usize, T: Copy> Vector<N, T> {
+impl Vector where T is Copy {
     // Any two to four of its components, in any order: `v.zyx`, `p.xxyy`. Each a prop of its
     // own, on the vectors that have those components. (A `Color`'s are `rgb`.)
     @for (i0, p0) in [x, y, z, w] {
@@ -67,7 +67,7 @@ impl<N: usize, T: Copy> Vector<N, T> {
     pub fn empty(empty: T) -> Self = Vector { components: [empty; N] }
 }
 
-impl<T: Copy> Vector<2, T> {
+impl Vector<2, T> where T is Copy {
     pub prop mut x = .components[0]
     pub prop mut y = .components[1]
 
@@ -110,13 +110,13 @@ impl Vector<3, i64> {
     }
 }
 
-impl<T: Copy> Vector<3, T> {
+impl Vector<3, T> where T is Copy {
     pub prop mut x = .components[0]
     pub prop mut y = .components[1]
     pub prop mut z = .components[2]
 }
 
-impl<T: Copy> Vector<4, T> {
+impl Vector<4, T> where T is Copy {
     pub prop mut x = .components[0]
     pub prop mut y = .components[1]
     pub prop mut z = .components[2]
@@ -125,7 +125,7 @@ impl<T: Copy> Vector<4, T> {
 
 /// Zero in each component, or whatever its components' default is.
 /// Each component, between parentheses: `(1, 2, 3)`.
-impl<N: usize, T: Display> Display for Vector<N, T> {
+impl Display for Vector where T is Display {
     prop display_len: usize {
         let mut len: usize = 2
         for i in 0..N {
@@ -145,7 +145,7 @@ impl<N: usize, T: Display> Display for Vector<N, T> {
     }
 }
 
-impl<N: usize, T: Default + Copy> Default for Vector<N, T> {
+impl Default for Vector where T is Default + Copy {
     fn default() -> Self {
         let zero: T = Default::default()
         Vector { components: [zero; N] }
@@ -153,26 +153,26 @@ impl<N: usize, T: Default + Copy> Default for Vector<N, T> {
 }
 
 /// One in each component: what multiplying by, component by component, changes nothing.
-impl<N: usize, T: One + Copy> One for Vector<N, T> {
+impl One for Vector where T is One + Copy {
     fn one() -> Self {
         let one: T = One::one()
         Vector { components: [one; N] }
     }
 }
 
-impl<N: usize, T> From < [T; N] > for Vector<N, T> {
+impl From<[T; N]> for Vector {
     fn from(components: [T; N]) -> Self = Vector { components }
 }
 
-impl<N: usize, T> From<Vector<N, T>> for [T; N] {
+impl From<Vector<N, T>> for [T; N] where N: usize, T {
     fn from(vector: Vector<N, T>) -> [T; N] = vector.components
 }
 
-impl<N: usize, T: Copy> Copy for Vector<N, T> {}
+impl Copy for Vector where T is Copy {}
 
 /// `v as Vec2i`, `p as Vec2`: each component converted as `as` converts a number.
 @for T in [i32, u32] {
-    impl<N: usize> From<Vector<N, f32>> for Vector<N, T> {
+    impl From<Vector<N, f32>> for Vector<N, T> where N: usize {
         fn from(vector: Vector<N, f32>) -> Self {
             let mut c: [T; N] = [0; N]
             @for i in 0..N { c[i] = vector.components[i] as T }
@@ -180,7 +180,7 @@ impl<N: usize, T: Copy> Copy for Vector<N, T> {}
         }
     }
 
-    impl<N: usize> From<Vector<N, T>> for Vector<N, f32> {
+    impl From<Vector<N, T>> for Vector<N, f32> where N: usize {
         fn from(vector: Vector<N, T>) -> Self {
             let mut c: [f32; N] = [0.0; N]
             @for i in 0..N { c[i] = vector.components[i] as f32 }
@@ -189,7 +189,7 @@ impl<N: usize, T: Copy> Copy for Vector<N, T> {}
     }
 }
 
-impl<N: usize> From<Vector<N, i32>> for Vector<N, u32> {
+impl From<Vector<N, i32>> for Vector<N, u32> where N: usize {
     fn from(vector: Vector<N, i32>) -> Self {
         let mut c: [u32; N] = [0; N]
         @for i in 0..N { c[i] = vector.components[i] as u32 }
@@ -197,7 +197,7 @@ impl<N: usize> From<Vector<N, i32>> for Vector<N, u32> {
     }
 }
 
-impl<N: usize> From<Vector<N, u32>> for Vector<N, i32> {
+impl From<Vector<N, u32>> for Vector<N, i32> where N: usize {
     fn from(vector: Vector<N, u32>) -> Self {
         let mut c: [i32; N] = [0; N]
         @for i in 0..N { c[i] = vector.components[i] as i32 }
@@ -206,7 +206,7 @@ impl<N: usize> From<Vector<N, u32>> for Vector<N, i32> {
 }
 
 /// Component by component: `[1, 2] + [3, 4]` is `[4, 6]`.
-impl<N: usize, T: Add + Copy> Add for Vector<N, T> {
+impl Add for Vector where T is Add + Copy {
     fn add(&self, other: &Self) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] + other.components[i] }
@@ -215,7 +215,7 @@ impl<N: usize, T: Add + Copy> Add for Vector<N, T> {
 }
 
 /// Every component plus `by`: `[1, 2] + 3` is `[4, 5]`.
-impl<N: usize, T: Add + Copy> Add<T> for Vector<N, T> {
+impl Add<T> for Vector where T is Add + Copy {
     fn add(&self, by: &T) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] + *by }
@@ -224,7 +224,7 @@ impl<N: usize, T: Add + Copy> Add<T> for Vector<N, T> {
 }
 
 /// Component by component.
-impl<N: usize, T: Subtract + Copy> Subtract for Vector<N, T> {
+impl Subtract for Vector where T is Subtract + Copy {
     fn subtract(&self, other: &Self) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] - other.components[i] }
@@ -233,7 +233,7 @@ impl<N: usize, T: Subtract + Copy> Subtract for Vector<N, T> {
 }
 
 /// Every component minus `by`.
-impl<N: usize, T: Subtract + Copy> Subtract<T> for Vector<N, T> {
+impl Subtract<T> for Vector where T is Subtract + Copy {
     fn subtract(&self, by: &T) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] - *by }
@@ -242,7 +242,7 @@ impl<N: usize, T: Subtract + Copy> Subtract<T> for Vector<N, T> {
 }
 
 /// Component by component: `[1, 2] * [3, 4]` is `[3, 8]`.
-impl<N: usize, T: Multiply + Copy> Multiply for Vector<N, T> {
+impl Multiply for Vector where T is Multiply + Copy {
     fn multiply(&self, other: &Self) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] * other.components[i] }
@@ -251,7 +251,7 @@ impl<N: usize, T: Multiply + Copy> Multiply for Vector<N, T> {
 }
 
 /// Every component times `by`: `[1, 2] * 3` is `[3, 6]`.
-impl<N: usize, T: Multiply + Copy> Multiply<T> for Vector<N, T> {
+impl Multiply<T> for Vector where T is Multiply + Copy {
     fn multiply(&self, by: &T) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] * *by }
@@ -260,7 +260,7 @@ impl<N: usize, T: Multiply + Copy> Multiply<T> for Vector<N, T> {
 }
 
 /// Component by component.
-impl<N: usize, T: Divide + Copy> Divide for Vector<N, T> {
+impl Divide for Vector where T is Divide + Copy {
     fn divide(&self, other: &Self) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] / other.components[i] }
@@ -269,7 +269,7 @@ impl<N: usize, T: Divide + Copy> Divide for Vector<N, T> {
 }
 
 /// Each component divided by `by`.
-impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
+impl Divide<T> for Vector where T is Divide + Copy {
     fn divide(&self, by: &T) -> Self {
         let mut c = .components
         @for i in 0..N { c[i] = c[i] / *by }
@@ -279,7 +279,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
 
 @for T in [f32, f64] {
     /// Each is WGSL's own in a shader.
-    impl<N: usize> Vector<N, T> {
+    impl Vector<N, T> where N: usize {
         /// The components multiplied pairwise and added up.
         pub fn dot(&self, other: Self) -> T {
             let mut sum: T = 0.0
@@ -446,7 +446,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 
     /// `0.5 * v`: every component times the number.
-    impl<N: usize> Multiply<Vector<N, T>, Vector<N, T>> for T {
+    impl Multiply<Vector<N, T>, Vector<N, T>> for T where N: usize {
         fn multiply(&self, vector: &Vector<N, T>) -> Vector<N, T> {
             let mut c = vector.components
             @for i in 0..N { c[i] = *self * c[i] }
@@ -455,7 +455,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 
     /// `0.5 + v`: the number plus every component.
-    impl<N: usize> Add<Vector<N, T>, Vector<N, T>> for T {
+    impl Add<Vector<N, T>, Vector<N, T>> for T where N: usize {
         fn add(&self, vector: &Vector<N, T>) -> Vector<N, T> {
             let mut c = vector.components
             @for i in 0..N { c[i] = *self + c[i] }
@@ -464,7 +464,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 
     /// `1.0 - v`: the number minus every component.
-    impl<N: usize> Subtract<Vector<N, T>, Vector<N, T>> for T {
+    impl Subtract<Vector<N, T>, Vector<N, T>> for T where N: usize {
         fn subtract(&self, vector: &Vector<N, T>) -> Vector<N, T> {
             let mut c = vector.components
             @for i in 0..N { c[i] = *self - c[i] }
@@ -473,7 +473,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 
     /// `1.0 / v`: the number divided by every component.
-    impl<N: usize> Divide<Vector<N, T>, Vector<N, T>> for T {
+    impl Divide<Vector<N, T>, Vector<N, T>> for T where N: usize {
         fn divide(&self, vector: &Vector<N, T>) -> Vector<N, T> {
             let mut c = vector.components
             @for i in 0..N { c[i] = *self / c[i] }
@@ -482,7 +482,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 
     /// `-v`: every component's sign turned around.
-    impl<N: usize> Negate for Vector<N, T> {
+    impl Negate for Vector<N, T> where N: usize {
         fn negate(&self) -> Self {
             let mut c = .components
             @for i in 0..N { c[i] = -c[i] }
@@ -493,7 +493,7 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
 
 /// `v as Vec3`: the nearest `f32`s. What is drawn is taken from the camera first, as `(place - eye) as Vec3`, where there is
 /// precision to spare.
-impl<N: usize> Cast<Vector<N, f32>> for Vector<N, f64> {
+impl Cast<Vector<N, f32>> for Vector<N, f64> where N: usize {
     fn cast(self) -> Vector<N, f32> {
         let mut c: [f32; N] = [0.0; N]
         @for i in 0..N { c[i] = self.components[i] as f32 }
@@ -502,7 +502,7 @@ impl<N: usize> Cast<Vector<N, f32>> for Vector<N, f64> {
 }
 
 /// `v as DVec3`: the same numbers.
-impl<N: usize> From<Vector<N, f32>> for Vector<N, f64> {
+impl From<Vector<N, f32>> for Vector<N, f64> where N: usize {
     fn from(v: Vector<N, f32>) -> Self {
         let mut c: [f64; N] = [0.0; N]
         @for i in 0..N { c[i] = v.components[i] as f64 }

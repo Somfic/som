@@ -17,7 +17,7 @@ fn sum(values: &[i32]) -> i32 {
     total
 }
 
-fn first_of<T: Copy, N: usize>(values: [T; N], other: &mut [T; N]) {
+fn first_of<T is Copy, N: usize>(values: [T; N], other: &mut [T; N]) {
     for value, i in values { other[i] = value }
 }
 

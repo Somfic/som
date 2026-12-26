@@ -10,7 +10,7 @@ enum Space { Raw, Shown }
 
 type Paint<A: Alpha = Alpha::Solid, S: Space = Space::Shown> = distinct Vector<3, f32>;
 
-impl<A: Alpha, S: Space> Paint<A, S> {
+impl Paint {
     fn alpha(&self) -> Alpha = A;
     fn space(&self) -> Space = S;
 }

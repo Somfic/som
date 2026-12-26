@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// `impl<T: @fields Count> Count for T`: a struct marked `@Count` is `Count` if each of its
+/// `impl Count for T where T is @fields Count`: a struct marked `@Count` is `Count` if each of its
 /// fields is, by this implementation, which goes through them with `@for f in T`. A type with
 /// its own implementation keeps it.
 @attribute(Struct | Enum)
@@ -12,7 +12,7 @@ impl Count for i32 { fn count(&self) -> i32 = 1; }
 impl Count for f32 { fn count(&self) -> i32 = 1; }
 
 @for T in @Count {
-    impl Count for T where T: @fields Count {
+    impl Count for T where T is @fields Count {
         fn count(&self) -> i32 {
             let mut n = 0;
             @for f in T { n = n + self.f.count(); }

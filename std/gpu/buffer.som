@@ -26,7 +26,7 @@ pub struct Reading<T> {
     pub len: usize
 }
 
-impl<T> Buffer<T> {
+impl Buffer {
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.
     @require i < .len, "a position in it"
     pub fn get(&self, i: usize) -> T {
@@ -50,7 +50,7 @@ impl<T> Buffer<T> {
     }
 }
 
-impl<T> From<&Buffer<T>> for Uniform {
+impl From<&Buffer<T>> for Uniform where T {
     fn from(value: &Buffer<T>) -> Uniform = Buffer(value.id)
 }
 
@@ -74,7 +74,7 @@ pub struct Synced<T, N: usize> {
     version: u32
 }
 
-impl<T: Copy, N: usize> Synced<T, N> {
+impl Synced where T is Copy {
     /// `items`, whose copy on the GPU is in buffer `id`, not sent yet: for the graphics
     /// library, which makes the buffer.
     pub fn new(id: u32, items: [T; N]) -> Self = Synced { items, id, version: 1 }
@@ -91,18 +91,18 @@ impl<T: Copy, N: usize> Synced<T, N> {
     }
 }
 
-impl<T, N: usize> Sized for Synced<T, N> {
+impl Sized for Synced {
     prop len: usize = N
 }
 
-impl<T, N: usize> Index for Synced<T, N> {
+impl Index for Synced {
     type Item = T
 
     fn at(&self, i: usize) -> &T = &.items[i]
 }
 
 /// Changing an item, or anything that could, counts as a change.
-impl<T, N: usize> IndexMut for Synced<T, N> {
+impl IndexMut for Synced {
     fn at_mut(&mut self, i: usize) -> &mut T {
         .version = .version + 1
         &mut .items[i]
@@ -111,7 +111,7 @@ impl<T, N: usize> IndexMut for Synced<T, N> {
 
 /// Its buffer, and its items with how many times they've changed, for the library to send
 /// them where that's not what it sent last.
-impl<T, N: usize> From<&Synced<T, N>> for Uniform {
+impl From<&Synced<T, N>> for Uniform where T, N: usize {
     fn from(value: &Synced<T, N>) -> Uniform = Synced(
         Sending { id: value.id, items: &value.items as *, size: N * som::mem::size_of<T>(), version: value.version }
     )
@@ -148,7 +148,7 @@ pub struct Atomic<T> {
     pub len: usize
 }
 
-impl<T> Atomic<T> {
+impl Atomic {
     /// Its items as a `Buffer`: the same memory, read as any buffer's is.
     pub fn plain(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
 
@@ -208,7 +208,7 @@ pub struct Shared<T, N: usize> {
     unused: u32
 }
 
-impl<T, N: usize> Shared<T, N> {
+impl Shared {
     /// Item `i`.
     @require i < N, "a position in it"
     pub fn get(&self, i: usize) -> T = on_gpu()
@@ -237,7 +237,7 @@ pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu()
 /// ```
 /// let pull = gpu::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
 /// ```
-pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
+pub fn tiled<T is Copy, A is Copy, F is fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
     let tile: Shared<T, 64> = shared()
     let lane = lane()
     let mut acc = start
@@ -261,7 +261,7 @@ pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start
 /// Like `tiled(items, start, step)`, but what's shared of each item is what `pick` makes of
 /// it: only what `step` needs, so less is fetched and kept, `(b) => Mass { at: b.pos, mass:
 /// b.mass }` of a body.
-pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
+pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize, S) -> A>(
     items: &Buffer<T>
     pick: P
     start: A
@@ -287,11 +287,11 @@ pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
     acc
 }
 
-impl<T> From<&Atomic<T>> for Uniform {
+impl From<&Atomic<T>> for Uniform where T {
     fn from(value: &Atomic<T>) -> Uniform = Atomic(value.id)
 }
 
-impl<T> Buffer<T> {
+impl Buffer {
     /// It, for a kernel to write any item of as well as read (`Scattered`).
     pub fn scattered(self) -> Scattered<T> = Scattered { id: .id, len: .len }
 }
@@ -311,7 +311,7 @@ pub struct Scattered<T> {
     pub len: usize
 }
 
-impl<T> Scattered<T> {
+impl Scattered {
     /// Item `i`. Only on the GPU.
     @require i < .len, "a position in it"
     pub fn get(&self, i: usize) -> T = on_gpu()
@@ -329,6 +329,6 @@ impl<T> Scattered<T> {
 }
 
 /// Bound as an `Atomic` is: a buffer the kernel writes.
-impl<T> From<&Scattered<T>> for Uniform {
+impl From<&Scattered<T>> for Uniform where T {
     fn from(value: &Scattered<T>) -> Uniform = Atomic(value.id)
 }

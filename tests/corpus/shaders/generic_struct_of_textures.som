@@ -6,12 +6,12 @@ use som::gpu;
 
 trait Lit { pub fn at(&self, uv: Vec2) -> f32 }
 
-impl Lit for gpu::Texture { fn at(&self, uv: Vec2) -> f32 = .sample(uv).r }
+impl Lit for gpu::Texture<Color<Translucent>> { fn at(&self, uv: Vec2) -> f32 = .sample(uv).r }
 impl Lit for f32 { fn at(&self, uv: Vec2) -> f32 = *self * uv.x }
 
 struct Tables<T> { pub left: T, pub round: T, pub strength: f32 }
 
-impl<T: Lit> Tables<T> {
+impl Tables where T is Lit {
     fn light(&self, uv: Vec2) -> f32 = (.left.at(uv) + .round.at(uv)) * .strength
 }
 

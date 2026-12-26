@@ -16,11 +16,11 @@ impl Iterator for Countdown {
 
 trait Counting: Iterator {
     type Check = fn(&Self::Item) -> bool;
-    pub fn count_where<P: Check>(self, check: P) -> i32;
+    pub fn count_where<P is Check>(self, check: P) -> i32;
 }
 
-impl<I: Iterator> Counting for I {
-    fn count_where<P: fn(&I::Item) -> bool>(self, check: P) -> i32 {
+impl Counting for I where I is Iterator {
+    fn count_where<P is fn(&I::Item) -> bool>(self, check: P) -> i32 {
         let mut it = self;
         let mut n = 0;
         loop {

@@ -15,7 +15,7 @@ impl Scale for Box {
     fn scale(&self, by: i32) -> i32 = .size * by;
 }
 
-fn twice<S: Scale>(s: &S) -> i32 = s.scale() + s.scale(10);
+fn twice<S is Scale>(s: &S) -> i32 = s.scale() + s.scale(10);
 
 fn main() -> i32 {
     let b = Box { size: 2 };

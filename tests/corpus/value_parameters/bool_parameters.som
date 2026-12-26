@@ -3,7 +3,7 @@
 /// Whether it's open is part of its type.
 struct Door<OPEN: bool> { id: i32 }
 
-impl<OPEN: bool> Door<OPEN> {
+impl Door {
     fn is_open(self: &Door<OPEN>) -> bool { OPEN }
 }
 

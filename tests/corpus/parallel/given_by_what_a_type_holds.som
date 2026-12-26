@@ -7,8 +7,8 @@ struct Two<T> { a: T, b: Map<string, T> }
 enum Kind { Number(i32), Text(string), Nothing }
 type Names = distinct List<string>
 
-fn both<T: Parallel>(_x: T) {}
-fn passes<T: Parallel>(x: T) { both(Two { a: x, b: Map::empty() }) }
+fn both<T is Parallel>(_x: T) {}
+fn passes<T is Parallel>(x: T) { both(Two { a: x, b: Map::empty() }) }
 
 fn may_fail(n: i32) -> string!{
     if n > 0 { fail "no {n}" }

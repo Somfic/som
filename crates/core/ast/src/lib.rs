@@ -20,7 +20,6 @@ pub use walk::{Child, runs};
 
 pub use som_base::{Arena, Id, Source, Span, UnitId};
 
-use std::collections::HashSet;
 use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -297,78 +296,6 @@ pub type ModuleId = Id<Module>;
 pub const STD_UNIT: &str = "som";
 
 impl Ast {
-    /// `S: FileState` where `FileState` is an enum whose variants hold nothing, not a trait:
-    /// a value parameter of that type, as `N: usize` is, whose value is one of its variants,
-    /// `File<Open>`. Settled once, before names are resolved, by the names declared.
-    pub fn settle_enum_value_params(&mut self, from: UnitId) {
-        let plain_enums: HashSet<Box<str>> = (self.structs.iter())
-            .filter(|(_, s)| s.is_enum() && s.payload().next().is_none())
-            .map(|(_, s)| s.name.name.clone())
-            .collect();
-        let traits: HashSet<Box<str>> = self
-            .traits
-            .iter()
-            .map(|(_, t)| t.name.name.clone())
-            .collect();
-        let settle = |generics: &mut Vec<Generic>| {
-            for generic in generics {
-                let [bound] = &generic.bounds[..] else {
-                    continue;
-                };
-                let name = &bound
-                    .trait_
-                    .segments
-                    .last()
-                    .expect("a path has a name")
-                    .name;
-                let enum_named = bound.args.is_empty()
-                    && bound.assoc.is_empty()
-                    && bound.on == BoundOn::Type
-                    && plain_enums.contains(name)
-                    && !traits.contains(name);
-                if generic.ty.is_none() && enum_named {
-                    generic.ty = bound.as_type;
-                    generic.bounds.clear();
-                }
-            }
-        };
-        // The units checked before are settled already, and only read.
-        let structs: Vec<Id<Struct>> = (self.structs.iter())
-            .filter(|(id, _)| id.unit() >= from)
-            .map(|(id, _)| id)
-            .collect();
-        for id in structs {
-            settle(&mut self.structs.get_mut(id).generics);
-        }
-        let funcs: Vec<Id<Func>> = (self.funcs.iter())
-            .filter(|(id, _)| id.unit() >= from)
-            .map(|(id, _)| id)
-            .collect();
-        for id in funcs {
-            settle(&mut self.funcs.get_mut(id).generics);
-        }
-        let traits: Vec<Id<Trait>> = (self.traits.iter())
-            .filter(|(id, _)| id.unit() >= from)
-            .map(|(id, _)| id)
-            .collect();
-        for id in traits {
-            settle(&mut self.traits.get_mut(id).generics);
-        }
-        let modules: Vec<ModuleId> = (self.modules.iter_with_ids())
-            .filter(|(id, _)| id.unit() >= from)
-            .map(|(id, _)| id)
-            .collect();
-        for id in modules {
-            for item in &mut self.modules[id].items {
-                match item {
-                    Item::Impl(block) => settle(&mut block.generics),
-                    Item::Alias(alias) => settle(&mut alias.generics),
-                    _ => {}
-                }
-            }
-        }
-    }
-
     /// Whether methods `a` and `b` are one a trait declares and one an implementation writes
     /// for it: named alike, both properties or neither, and taking as many parameters, which
     /// is what tells a trait's overloads apart.

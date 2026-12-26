@@ -6,7 +6,7 @@ struct Row<N: usize> {
 
 /// In each instance, `N` is known: `.cells[N - 1]` is proven in bounds, which checked once,
 /// generically, it can't be.
-impl<N: usize> Row<N> {
+impl Row {
     fn last(&self) -> i32 {
         @if N >= 1 {
             return .cells[N - 1];

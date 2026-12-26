@@ -4,7 +4,7 @@ struct Row<N: usize> {
     cells: [i32; N],
 }
 
-impl<N: usize> Row<N> {
+impl Row {
     @require N >= 1
     pub fn first(&self) -> i32 = .cells[0];
 }

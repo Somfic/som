@@ -1,9 +1,9 @@
 // expect: exit 0
 
-/// An enum marked `@Eq` whose fields all compare implements `Eq`: it meets a `T: Eq` bound,
+/// An enum marked `@Eq` whose fields all compare implements `Eq`: it meets a `T is Eq` bound,
 /// and generic code's `==` compares it as `==` does anywhere else. A generic enum does if
 /// what it's given does. One whose variants hold nothing compares with `==` anyway, but is
-/// marked too to meet a `T: Eq`.
+/// marked too to meet a `T is Eq`.
 @Copy @Eq
 enum Near {
     Nothing,
@@ -20,7 +20,7 @@ enum Pair<T> {
     Neither,
 }
 
-fn count<T: Eq + Copy>(items: [T; 4], wanted: T) -> i32 {
+fn count<T is Eq + Copy>(items: [T; 4], wanted: T) -> i32 {
     let mut n = 0;
     for item in items if item == wanted {
         n = n + 1;
@@ -28,7 +28,7 @@ fn count<T: Eq + Copy>(items: [T; 4], wanted: T) -> i32 {
     n
 }
 
-fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+fn same<T is Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
 
 fn main() -> i32 {
     let near = [Near::Body(1), Near::Star, Near::Body(1), Near::Body(2)];

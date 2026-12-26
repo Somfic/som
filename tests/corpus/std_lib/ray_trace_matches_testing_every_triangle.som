@@ -47,7 +47,7 @@ fn random_ray(random: &mut Random, i: u32) -> ray::Ray {
 }
 
 /// `from` over the start of `into`.
-fn copy<T: Copy>(into: &mut [T], from: &[T]) {
+fn copy<T is Copy>(into: &mut [T], from: &[T]) {
     for i in 0..from.len {
         if i < into.len { into[i] = from[i]; }
     }

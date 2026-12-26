@@ -385,7 +385,7 @@ impl Display for i128 {
 
 /// The widths not listed one by one: `u4`, `i12`, as the number they are. Every one up to
 /// `u127` fits in an `i128`.
-impl<T: Integer> Display for T {
+impl Display for T where T is Integer {
     prop display_len: usize = (*self as i128).display_len
     fn display(&self, to: *[u8]) = (*self as i128).display(to)
 }
@@ -486,13 +486,13 @@ impl Display for cstr {
 }
 
 /// What it refers to: `println(&value)` shows `value` without giving it up.
-impl<T: Display> Display for &T {
+impl Display for &T where T is Display {
     prop display_len: usize = (*self).display_len
     fn display(&self, to: *[u8]) = (*self).display(to)
 }
 
 /// Each value, between brackets: `[1, 2, 3]`.
-impl<T: Display, N: usize> Display for [T; N] {
+impl Display for [T; N] where T is Display, N: usize {
     prop display_len: usize {
         let mut len: usize = 2
         for i in 0..N {
@@ -513,7 +513,7 @@ impl<T: Display, N: usize> Display for [T; N] {
 }
 
 /// What an optional holds, or `none`.
-impl<T: Display> Display for T? {
+impl Display for T? where T is Display {
     prop display_len: usize = match self {
         none => 4
         held => held.display_len
@@ -537,7 +537,7 @@ impl string {
 
     /// Writes `value`, `len` bytes of it, at byte `at` of a string being made. Gives where it
     /// ends.
-    fn write_shown<T: Display>(&self, at: usize, value: &T, len: usize) -> usize {
+    fn write_shown<T is Display>(&self, at: usize, value: &T, len: usize) -> usize {
         let end = at + len
         if end > .len @impossible
         Display::display(value, .data.part(at, len))

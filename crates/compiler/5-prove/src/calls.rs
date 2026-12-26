@@ -144,7 +144,7 @@ impl Prover<'_> {
             .zip(self.typed.type_args(call))
             .filter_map(|(&param, &arg)| Some((param, self.generic_value(arg)?)))
             .collect();
-        // `N` of `impl<T, N: usize> Synced<T, N>`, called on a `Synced<i32, 2048>`: 2048.
+        // `N` of `impl Synced`, called on a `Synced<i32, 2048>`: 2048.
         if first == 1
             && let Some(receiver) = receiver
         {

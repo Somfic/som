@@ -39,7 +39,7 @@ impl Fragment {
 /// material's `Blend` says).
 pub trait Pixel {}
 
-impl<A: Alpha, S: ColorSpace> Pixel for Color<A, S> {}
+impl Pixel for Color {}
 
 /// What a vertex shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the fragment shader drawn with it
@@ -51,7 +51,7 @@ pub struct Vertex<S> {
     pub passed: S
 }
 
-impl<S: Copy> Copy for Vertex<S> {}
+impl Copy for Vertex where S is Copy {}
 
 /// A vertex shader and the fragment shader drawn with it, both written as closures: what each
 /// captures are the uniforms of both, in one buffer, the vertex shader's first. Asking for
@@ -142,9 +142,9 @@ pub struct Compiled<U> {
     pub wgsl: string
 }
 
-impl<U> Compiled<U> {
+impl Compiled {
     /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
-    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Self = Compiled { wgsl: fragment(entry) }
+    pub fn fragment<P is Pixel, F is fn(Fragment, &U) -> P>(entry: F) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Fragment shader `entry`, written as a closure that takes a `Fragment`: what it
     /// captures are its uniforms, `(frag: Fragment) => vec4(tint.rgb * time, 1.0)`. Each
@@ -152,7 +152,7 @@ impl<U> Compiled<U> {
     pub fn closure(entry: &U) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.
-    pub fn each<F: fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = each_uniform(uniforms, set)
+    pub fn each<F is fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = each_uniform(uniforms, set)
 }
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.

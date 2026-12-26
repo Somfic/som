@@ -6,6 +6,6 @@ use som::mem
 @Parallel
 struct Pool<T> { at: *T }
 
-fn both<T: Parallel>(_x: T) {}
+fn both<T is Parallel>(_x: T) {}
 
 fn main() { both(Pool<mem::Rc<i32>> { at: mem::null() }) }

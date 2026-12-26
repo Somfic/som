@@ -152,7 +152,7 @@ impl f64 {
 }
 
 /// `value` with the fewest digits, up to `most`, that read back as what `same` says it is.
-fn shortest<F: fn(f64) -> bool>(value: f64, most: i32, same: F) -> string {
+fn shortest<F is fn(f64) -> bool>(value: f64, most: i32, same: F) -> string {
     // The sign, 17 digits, the point and `e-308` fit.
     let mut room: [i8; 40] = [0; 40]
     for digits in 1..=most {

@@ -5,13 +5,13 @@ pub struct ArrayIntoIter<T, N: usize> {
     next: usize
 }
 
-impl<T, N: usize> IterOwned for [T; N] {
+impl IterOwned for [T; N] where T, N: usize {
     type Iter = ArrayIntoIter<T, N>
 
     fn into_iter(self) -> ArrayIntoIter<T, N> = ArrayIntoIter { items: Manual { value: self }, next: 0 }
 }
 
-impl<T, N: usize> Iterator for ArrayIntoIter<T, N> {
+impl Iterator for ArrayIntoIter {
     type Item = T
 
     fn next(&mut self) -> T? {
@@ -23,7 +23,7 @@ impl<T, N: usize> Iterator for ArrayIntoIter<T, N> {
     }
 }
 
-impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
+impl Drop for ArrayIntoIter {
     /// Drops the elements it hasn't given away.
     fn drop(&mut self) {
         let items = (&.items.value as *T).many(N)
@@ -37,7 +37,7 @@ impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
 /// goes says, `let squares: [usize; 4] = array_of(i => i * i)`. Unlike `[value; 4]`, its values
 /// needn't copy.
 @contract make(i) => i < N
-pub fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] {
+pub fn array_of<T, N: usize, F is fn(usize) -> T>(make: F) -> [T; N] {
     let mut made: [T; N] = mem::zeroed()
     let into = (&mut made as *T).many(N)
     for i in 0..N {
@@ -46,32 +46,32 @@ pub fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] {
     made
 }
 
-impl<T> Sized for [T] {
+impl Sized for [T] where T {
     /// How many values it has: its built-in length.
     prop len: usize = .len
 }
 
-impl<T> Index for [T] {
+impl Index for [T] where T {
     type Item = T
 
     fn at(&self, i: usize) -> &T = mem::offset(self as *T, i).at()
 }
 
-impl<T> IndexMut for [T] {
+impl IndexMut for [T] where T {
     fn at_mut(&mut self, i: usize) -> &mut T = mem::offset(self as *T, i).at_mut()
 }
 
-impl<T, N: usize> Sized for [T; N] {
+impl Sized for [T; N] where T, N: usize {
     prop len: usize = N
 }
 
-impl<T, N: usize> Index for [T; N] {
+impl Index for [T; N] where T, N: usize {
     type Item = T
 
     fn at(&self, i: usize) -> &T = mem::offset(self as *T, i).at()
 }
 
-impl<T, N: usize> IndexMut for [T; N] {
+impl IndexMut for [T; N] where T, N: usize {
     fn at_mut(&mut self, i: usize) -> &mut T = mem::offset(self as *T, i).at_mut()
 }
 
@@ -91,7 +91,7 @@ pub struct Array<T, N: usize> {
     len: usize
 }
 
-impl<T, N: usize> Array<T, N> {
+impl Array {
     pub prop is_empty = .len == 0
     pub prop is_full = .len == N
 
@@ -135,31 +135,31 @@ impl<T, N: usize> Array<T, N> {
     }
 }
 
-impl<T, N: usize> Sized for Array<T, N> {
+impl Sized for Array {
     prop len = .len
 }
 
-impl<T, N: usize> Index for Array<T, N> {
+impl Index for Array {
     type Item = T
 
     fn at(&self, index: usize) -> &T = .slots.at(index)
 }
 
-impl<T, N: usize> IndexMut for Array<T, N> {
+impl IndexMut for Array {
     fn at_mut(&mut self, index: usize) -> &mut T = .slots.at_mut(index)
 }
 
-impl<T, N: usize> Default for Array<T, N> {
+impl Default for Array {
     fn default() -> Self = Array::empty()
 }
 
-impl<T, N: usize> Collect<T> for Array<T, N> {
+impl Collect<T> for Array {
     fn init() -> Self = Array::empty()
 
     fn add(&mut self, value: T) = .push(value)
 }
 
-impl<T: Copy, N: usize> Collect<&T> for Array<T, N> {
+impl Collect<&T> for Array where T is Copy {
     fn init() -> Self = Array::empty()
 
     fn add(&mut self, value: &T) = .push(*value)
@@ -170,13 +170,13 @@ pub struct ArrayValues<T, N: usize> {
     next: usize
 }
 
-impl<T, N: usize> IterOwned for Array<T, N> {
+impl IterOwned for Array {
     type Iter = ArrayValues<T, N>
 
     fn into_iter(self) -> ArrayValues<T, N> = ArrayValues { array: self, next: 0 }
 }
 
-impl<T, N: usize> Iterator for ArrayValues<T, N> {
+impl Iterator for ArrayValues {
     type Item = T
 
     fn next(&mut self) -> T? {
@@ -187,7 +187,7 @@ impl<T, N: usize> Iterator for ArrayValues<T, N> {
     }
 }
 
-impl<T, N: usize> Drop for ArrayValues<T, N> {
+impl Drop for ArrayValues {
     /// Drops the values it hasn't given away; the array then has none left to drop.
     fn drop(&mut self) {
         for i in .next..self.array.len {
@@ -198,7 +198,7 @@ impl<T, N: usize> Drop for ArrayValues<T, N> {
 }
 
 /// Fails if there are more than `N`.
-impl<T, N: usize, M: usize> From < [T; M] > for Array<T, N> {
+impl From<[T; M]> for Array where M: usize {
     @effect .len = M
     fn from(values: [T; M]) -> Self {
         let mut array = Array::empty()
@@ -210,7 +210,7 @@ impl<T, N: usize, M: usize> From < [T; M] > for Array<T, N> {
 }
 
 /// A copy of each of the slice's values; fails if there are more than `N`.
-impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
+impl From<&[T]> for Array where T is Copy {
     @effect .len = items.len
     fn from(items: &[T]) -> Self {
         let mut array: Self = Array::empty()
@@ -221,6 +221,6 @@ impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
     }
 }
 
-impl<T, N: usize> Drop for Array<T, N> {
+impl Drop for Array {
     fn drop(&mut self) = .clear()
 }

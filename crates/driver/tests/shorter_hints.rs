@@ -482,13 +482,13 @@ struct Size { w: i32 }
 impl Copy for Size {}
 
 struct Pair<T> { a: T }
-impl<T: Copy> Copy for Pair<T> {}
+impl Copy for Pair where T is Copy {}
 struct Raw { at: * }
 impl Copy for Raw {}
 
 struct Handle<T> { id: u32 }
 
-impl<T> Copy for Handle<T> {}
+impl Copy for Handle {}
 fn main() -> i32 {
     let p = Point { x: 1 }
     let q = p
@@ -506,7 +506,7 @@ fn main() -> i32 {
         [
             "impl Copy for Point",
             "impl Copy for Size",
-            "impl<T> Copy for Handle<T>"
+            "impl Copy for Handle"
         ]
     );
     let expected_main = main
@@ -514,7 +514,7 @@ fn main() -> i32 {
         .replace("@Eq\n", "@Copy @Eq\n")
         .replace("\nimpl Copy for Size {}\n", "")
         .replace(
-            "struct Handle<T> { id: u32 }\n\nimpl<T> Copy for Handle<T> {}\n",
+            "struct Handle<T> { id: u32 }\n\nimpl Copy for Handle {}\n",
             "@Copy\nstruct Handle<T> { id: u32 }\n\n",
         );
     assert_eq!(

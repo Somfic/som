@@ -818,7 +818,7 @@ impl Checker<'_> {
         let param = self.u.shallow(param);
         let signature = match self.u.shallow_ty(param) {
             Ty::Fn { .. } => Some(param),
-            // A type parameter called some way, `F: fn(A) -> A`: that way, with this
+            // A type parameter called some way, `F is fn(A) -> A`: that way, with this
             // candidate's own unknowns for its parameters.
             _ => (type_args.iter().zip(self.names.type_params(func)))
                 .find(|&(&arg, _)| self.u.shallow(arg) == param)
@@ -989,7 +989,7 @@ impl Checker<'_> {
 
     /// Whether `receiver_ty`, looking through a reference, could be what the impl block of
     /// method `func` is for, with `type_args` its instantiation. A `Vector<i32, 3>` isn't the
-    /// `Vector<T, 1>` of `impl<T> Vector<T, 1>`: reported as that, before its `self` is
+    /// `Vector<T, 1>` of `impl Vector<T, 1> where T`: reported as that, before its `self` is
     /// compared and the difference gets lost in a mismatch about borrowing.
     fn on_impl_target(
         &mut self,

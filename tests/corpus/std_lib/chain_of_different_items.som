@@ -1,6 +1,6 @@
 // expect: error Mismatch
 
-/// `chain` of numbers and text: the bound `J: Iterator<Item = Self::Item>` isn't met.
+/// `chain` of numbers and text: the bound `J is Iterator<Item = Self::Item>` isn't met.
 fn main() -> i32 {
     let numbers = [5, 1];
     let mut names: List<string> = List::empty();

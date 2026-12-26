@@ -106,13 +106,13 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                             Some(_) => format!(
                                 "{} for {}",
                                 trait_ref(ast, block),
-                                target_text(ast, block, true)
+                                target_text(ast, block)
                             ),
-                            None => target_text(ast, block, true),
+                            None => target_text(ast, block),
                         };
-                        let generics = generics_text(ast, &block.generics);
                         lines.push(format!(
-                            "impl{generics} {target} {{\n{}\n}}",
+                            "impl {target}{} {{\n{}\n}}",
+                            wheres_text(ast, &block.wheres),
                             methods.join("\n")
                         ));
                     }
@@ -148,11 +148,11 @@ fn seen_outside(ast: &Ast, names: &Names, def: Option<DefId>) -> bool {
 /// `impl Eq for Point`, `impl Iterator<Item = u64> for Fib`, `impl Speak for Door<Open>`: a type
 /// has a trait, with what it needs of its parameters for it.
 fn impl_line(ast: &Ast, block: &som_ast::Impl) -> String {
-    let target = target_text(ast, block, true);
+    let target = target_text(ast, block);
     format!(
-        "impl{} {} for {target}",
-        generics_text(ast, &block.generics),
-        trait_ref(ast, block)
+        "impl {} for {target}{}",
+        trait_ref(ast, block),
+        wheres_text(ast, &block.wheres)
     )
 }
 
@@ -170,10 +170,19 @@ fn trait_ref(ast: &Ast, block: &som_ast::Impl) -> String {
     }
 }
 
-/// The type an impl block is for: `Door<Open>`, `Vector<N, f32>`. Its arguments are left out
-/// of a block's head when they're only the block's own parameters, `impl Rc` for
-/// `impl<T> Rc<T>`, which each method says itself.
-fn target_text(ast: &Ast, block: &som_ast::Impl, with_params: bool) -> String {
+/// ` where T is Hash, N: usize`, or nothing where nothing is said.
+fn wheres_text(ast: &Ast, wheres: &[Generic]) -> String {
+    match wheres.is_empty() {
+        true => String::new(),
+        false => {
+            let said: Vec<String> = wheres.iter().map(|g| generic_text(ast, g)).collect();
+            format!(" where {}", said.join(", "))
+        }
+    }
+}
+
+/// The type an impl block is for: `Door<Open>`, `Vector<N, f32>`, or `Rc` alone for every one.
+fn target_text(ast: &Ast, block: &som_ast::Impl) -> String {
     if let Some(ty) = block.target_ty {
         return ast.type_text(ty);
     }
@@ -182,8 +191,7 @@ fn target_text(ast: &Ast, block: &som_ast::Impl, with_params: bool) -> String {
         .iter()
         .map(|&a| ast.type_text(a))
         .collect();
-    let only_params = (args.iter()).all(|a| block.generics.iter().any(|g| *g.name.name == **a));
-    match args.is_empty() || (only_params && !with_params) {
+    match block.bare || args.is_empty() {
         true => block.target.to_string(),
         false => format!("{}<{}>", block.target, args.join(", ")),
     }
@@ -346,6 +354,7 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
             params.join(", ")
         ),
     };
+    line.push_str(&wheres_text(ast, &func.wheres));
     for w in &func.requires {
         line.push_str(&format!(" @require {}", where_text(ast, w)));
     }
@@ -477,19 +486,19 @@ fn wrapped(text: String, op: Option<BinOp>, outer: Option<BinOp>) -> String {
     }
 }
 
-/// `T`, `T: Hash + Eq`, `N: usize`, `F: fn(&T) -> bool`: a generic parameter as written.
+/// `T`, `T is Hash + Eq`, `N: usize`, `F is fn(&T) -> bool`: a generic parameter as written.
 fn generic_text(ast: &Ast, g: &Generic) -> String {
     let name = &g.name.name;
     if let Some(ty) = g.ty {
         return format!("{name}: {}", ast.type_text(ty));
     }
     if let Some(signature) = g.signature {
-        return format!("{name}: {}", ast.type_text(signature));
+        return format!("{name} is {}", ast.type_text(signature));
     }
     let bounds: Vec<String> = g.bounds.iter().map(|b| bound_text(ast, b)).collect();
     match bounds.is_empty() {
         true => name.to_string(),
-        false => format!("{name}: {}", bounds.join(" + ")),
+        false => format!("{name} is {}", bounds.join(" + ")),
     }
 }
 
@@ -541,7 +550,7 @@ fn effect_text(ast: &Ast, e: &Effect) -> String {
     }
 }
 
-/// `<T: Eq, N: usize>`, or nothing without generics.
+/// `<T is Eq, N: usize>`, or nothing without generics.
 fn generics_text(ast: &Ast, generics: &[Generic]) -> String {
     match generics.is_empty() {
         true => String::new(),

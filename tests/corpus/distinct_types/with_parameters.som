@@ -6,7 +6,7 @@
 /// can use each other.
 type Paint<N: usize = 3> = distinct Vector<N, f32>;
 
-impl<N: usize> Paint<N> {
+impl Paint {
     pub use Vector::{mix, min};
 
     @if N == 4 {
@@ -16,7 +16,7 @@ impl<N: usize> Paint<N> {
     }
 }
 
-impl<N: usize> Copy for Paint<N> {}
+impl Copy for Paint {}
 
 fn main() -> i32 {
     let p = vec3(0.2, 0.4, 0.6) as Paint;

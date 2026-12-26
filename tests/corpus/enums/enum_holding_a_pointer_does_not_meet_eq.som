@@ -6,7 +6,7 @@ enum Slot {
     At(*),
 }
 
-fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+fn same<T is Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
 
 fn main() {
     let s = Slot::Empty;

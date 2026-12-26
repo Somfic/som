@@ -151,10 +151,6 @@ impl<'a> Passes<'a> {
         let commas = som_parser::needless_commas(&ast);
         self.warnings
             .extend(commas.into_iter().map(Warning::NeedlessComma));
-        // What's checked now: the program, and the standard library with it unless it was
-        // checked before.
-        let from = self.library.map_or(0, |_| ast.unit);
-        ast.settle_enum_value_params(from);
         let (resolved, mut resolve_errors) = time("resolve", || match self.library {
             Some(library) => som_resolve::resolve_unit_after(&ast, &library.resolved),
             None => som_resolve::resolve_unit(&ast),
@@ -167,6 +163,8 @@ impl<'a> Passes<'a> {
         let could_be_self = (som_parser::could_be_self(&ast).into_iter())
             .filter(|s| !left_out.contains(&(s.source.identifier(), s.start_offset)));
         self.warnings.extend(could_be_self.map(Warning::CouldBeSelf));
+        let params = som_parser::needless_impl_params(&ast);
+        self.warnings.extend(params.into_iter().map(Warning::NeedlessImplParams));
         self.warnings.extend(qualifiers.into_iter().map(Warning::NeedlessQualifier));
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let pointer_bytes = toolchain.target.pointer_bytes();

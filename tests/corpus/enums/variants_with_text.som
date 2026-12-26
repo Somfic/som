@@ -14,7 +14,7 @@ enum Speed: f64 { Slow = 0.5, Fast(i32) = 2.0 * 4.0, Named { by: string } = FAST
 
 enum Pair: (i32, bool) { One = (1, true), Two = (2, false) }
 
-fn text<T: Cast<string>>(value: T) -> string = value as string
+fn text<T is Cast<string>>(value: T) -> string = value as string
 
 fn main() -> i32 {
     let header = Header::ContentType

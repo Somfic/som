@@ -651,7 +651,7 @@ impl Checker<'_> {
             {
                 (Ty::Param(def), ty)
             }
-            // `File<Open>` of `S: FileState`: one of an enum's variants, which is of the enum.
+            // `File<Open>` of `S is FileState`: one of an enum's variants, which is of the enum.
             TypeExpr::Named { ref args, .. }
                 if args.is_empty()
                     && let Some(def) = self.names.ty(id)

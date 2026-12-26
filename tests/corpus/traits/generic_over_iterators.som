@@ -13,7 +13,7 @@ impl Iterator for Countdown {
     }
 }
 
-fn first<I: Iterator>(it: I) -> I::Item? {
+fn first<I is Iterator>(it: I) -> I::Item? {
     let mut it = it;
     it.next()
 }

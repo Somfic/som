@@ -1,7 +1,7 @@
 // expect: exit 16
 
 /// Built-in types have their traits' methods, called through the trait as they aren't
-/// `pub`: `Compare::compare(&x, &y)` on numbers, also through a bound like `T: Compare`. A
+/// `pub`: `Compare::compare(&x, &y)` on numbers, also through a bound like `T is Compare`. A
 /// struct's own impl calls them on values.
 struct Hello { a: i32, b: f64 }
 
@@ -11,9 +11,9 @@ impl Compare for Hello {
     }
 }
 
-fn order<T: Compare>(a: T, b: T) -> Ordering { Compare::compare(&a, &b) }
-fn total<T: Add>(a: T, b: T) -> T { Add::add(&a, &b) }
-fn same<T: Eq>(a: T, b: T) -> bool { Eq::eq(&a, &b) }
+fn order<T is Compare>(a: T, b: T) -> Ordering { Compare::compare(&a, &b) }
+fn total<T is Add>(a: T, b: T) -> T { Add::add(&a, &b) }
+fn same<T is Eq>(a: T, b: T) -> bool { Eq::eq(&a, &b) }
 
 fn rank(o: Ordering) -> i32 { match o { Less => 1, Equal => 2, Greater => 3 } }
 

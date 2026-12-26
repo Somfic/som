@@ -53,8 +53,8 @@ impl Checker<'_> {
             return self.implements(ty, trait_).then_some(ty);
         }
         match self.u.get(ty) {
-            // `T: Add` is `T: Add<T, T>`, required directly or by another of its bounds:
-            // `T: Integer`.
+            // `T is Add` is `T is Add<T, T>`, required directly or by another of its bounds:
+            // `T is Integer`.
             Ty::Param(def) => self.bound_has(*def, trait_).then_some(ty),
             _ => {
                 let u = &self.u;
@@ -146,7 +146,7 @@ impl Checker<'_> {
             return;
         }
         let base = self.u.shallow(base);
-        // A type parameter's bound decides, if it says them: `P: Test<I::Item>`.
+        // A type parameter's bound decides, if it says them: `P is Test<I::Item>`.
         if let Ty::Param(param) = *self.u.get(base)
             && let Some(given) = self.bound_args.get(&(param, trait_)).cloned()
         {
@@ -237,20 +237,46 @@ impl Checker<'_> {
         };
         let trait_name = lang.name();
         match self.u.shallow_ty(ty).clone() {
-            // `fn f<T>` gets `<T: Compare>`, `<T: Eq>` gets `<T: Eq + Compare>`.
+            // `fn f<T>` gets `<T is Compare>`, `<T is Eq>` gets `<T is Eq + Compare>`; a method, whose `T` is its
+            // impl's, `where T is Compare` after its signature.
             Ty::Param(def) => {
                 let DefKind::TypeParam { func, index, .. } = self.names.def(def).kind else {
                     return None;
                 };
-                let generic = self.ast.funcs[func].generics.get(index)?;
-                let (end, text) = match generic.bounds.last() {
-                    Some(last) => (last.span.clone(), format!(" + {trait_name}")),
-                    None => (generic.name.span.clone(), format!(": {trait_name}")),
+                let written = &self.ast.funcs[func];
+                let generic = written.generics.get(index)?;
+                let within = self.ast.funcs.span(func);
+                let own = generic.name.span.source.identifier() == within.source.identifier()
+                    && within.start_offset <= generic.name.span.start_offset
+                    && generic.name.span.start_offset < within.start_offset + within.length;
+                let said = match own {
+                    true => Some(generic),
+                    false => written.wheres.iter().find(|g| g.name.name == generic.name.name),
+                };
+                let (end, text) = match said {
+                    Some(g) => match g.bounds.last() {
+                        Some(last) => (last.span.clone(), format!(" + {trait_name}")),
+                        None => (g.name.span.clone(), format!(" is {trait_name}")),
+                    },
+                    // Whoever has the trait has the method: it's the impl that asks for it.
+                    None if self.names.impl_of(func).is_none_or(|i| self.names.impls[i].trait_.is_some()) => {
+                        return None;
+                    }
+                    None => match written.wheres.last() {
+                        Some(last) => {
+                            let end = last.bounds.last().map_or(&last.name.span, |b| &b.span);
+                            (end.clone(), format!(", {} is {trait_name}", generic.name.name))
+                        }
+                        None => (
+                            self.ast.types.span(written.returns?).clone(),
+                            format!(" where {} is {trait_name}", generic.name.name),
+                        ),
+                    },
                 };
                 let at = end.after();
                 let title = msg![
                     "require ",
-                    som_base::message::code(format!("{}: {trait_name}", generic.name.name))
+                    som_base::message::code(format!("{} is {trait_name}", generic.name.name))
                 ];
                 Some(som_base::Fix {
                     title,
@@ -356,7 +382,7 @@ impl Checker<'_> {
             if info.trait_ != Some(trait_) {
                 continue;
             }
-            // A generic one, `impl<K, C, R> Multiply<Matrix<C, K>> for Matrix<K, R>`: what
+            // A generic one, `impl Multiply<Matrix<C, K>> for Matrix<K, R> where K, C, R`: what
             // the left fixes is put in, `Matrix<C, 2>` for a `Matrix<2, 4>`.
             let params = info.params.clone();
             let mut bound = vec![None; params.len()];

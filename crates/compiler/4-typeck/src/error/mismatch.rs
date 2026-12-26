@@ -128,7 +128,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                             "to use ",
                             code(op),
                             ", require it: ",
-                            code(format!("{param}: {trait_}"))
+                            code(format!("{param} is {trait_}"))
                         ]),
                         None if let Some(attribute) = attribute => d.with_hint(msg![
                             "to give it ",
@@ -377,9 +377,9 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         .with_label(Label::primary(span.clone(), "bound here"))
         .with_hint(msg![
             "write the impl for each type marked with an attribute: ",
-            code("@for T in @Eq { impl Eq for T where T: @fields Eq { … } }"),
+            code("@for T in @Eq { impl Eq for T where T is @fields Eq { … } }"),
             "; elsewhere, bound the type itself, ",
-            code(format!("{name}: Eq"))
+            code(format!("{name} is Eq"))
         ]),
         TypeError::OtherClosure { span, wanted_at } => {
             let d = Diagnostic::error("each closure is a type of its own")

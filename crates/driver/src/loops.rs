@@ -52,7 +52,6 @@ fn work_out_lists(
 ) -> Result<Elements, Vec<Error>> {
     // The files of the C libraries, to call what's in them.
     let _ = libraries::check(&mut ast, toolchain);
-    ast.settle_enum_value_params(library.map_or(0, |_| ast.unit));
     let (resolved, unresolved) = match library {
         Some(library) => som_resolve::resolve_unit_after(&ast, &library.resolved),
         None => som_resolve::resolve_unit(&ast),

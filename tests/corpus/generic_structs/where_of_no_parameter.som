@@ -1,0 +1,9 @@
+// expect: error
+
+/// `K` is no parameter of `Stack`, nor in what the impl is of: a mistake, not one more.
+struct Stack<T> { items: List<T> }
+trait Total {}
+
+impl Total for Stack where K is Total {}
+
+fn main() -> i32 = 0

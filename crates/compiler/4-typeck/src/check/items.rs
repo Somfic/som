@@ -76,7 +76,7 @@ impl Checker<'_> {
         for (generic, &def) in generics.collect::<Vec<_>>() {
             if let Some(ty) = generic.ty {
                 let lowered = self.lower(ty);
-                // `S: FileState`: an enum whose variants hold nothing, one of them as the value.
+                // `S is FileState`: an enum whose variants hold nothing, one of them as the value.
                 let plain_enum = self.is_plain_enum(&self.u.get(lowered).clone());
                 // `path: string`, named in a type: text known while compiling.
                 let text = lowered == self.u.table.text;

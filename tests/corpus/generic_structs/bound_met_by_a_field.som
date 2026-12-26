@@ -4,11 +4,11 @@
 /// repeat them: `wrap` makes a `Holder<T>` of any `T` that has them.
 enum Light { Red, Green }
 
-struct Holder<L: Enum> {
+struct Holder<L is Enum> {
     held: L
 }
 
-fn wrap<T: Enum>(t: T) -> Holder<T> = Holder { held: t }
+fn wrap<T is Enum>(t: T) -> Holder<T> = Holder { held: t }
 
 fn main() -> i32 {
     let h = Holder { held: Light::Green }

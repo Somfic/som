@@ -2,7 +2,7 @@
 
 /// A `&T` meets an `Eq` bound when `T` does, comparing what they refer to, as `==` on
 /// references does; so does the `&T?` that `get` gives.
-fn same<T: Eq>(a: T, b: T) -> bool = a == b;
+fn same<T is Eq>(a: T, b: T) -> bool = a == b;
 
 fn two() -> List<string> {
     let mut values: List<string> = List::empty();

@@ -8,6 +8,8 @@ mod expand;
 mod expr;
 mod foreign;
 mod grammar;
+mod impl_params;
+mod impls;
 mod item;
 mod parallel;
 mod parens;
@@ -22,8 +24,10 @@ mod ty;
 
 pub use error::ParseError;
 pub use parens::{needless_parens, paren_replacement};
+pub use impl_params::{ImplParams, needless_impl_params};
 pub use self_type::could_be_self;
 pub use expand::{expand_for_new_structs, expand_reflected};
+pub use impls::settle_impls;
 
 use som_ast::{Ast, Item, Visibility};
 use som_base::{Source, Span};
@@ -61,6 +65,13 @@ pub fn stray_docs(ast: &Ast) -> Vec<som_base::Span> {
 
 /// Parses a single source as the root module of a new program.
 pub fn parse(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
+    let (mut ast, mut errors) = parse_as_written(source);
+    errors.extend(settle_impls(&mut ast));
+    (ast, errors)
+}
+
+/// [`parse`], without asking what its impls are of: only whether it's written right, for laying it out.
+pub fn parse_as_written(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
     let mut ast = Ast::default();
     let root = ast.add_module("", PathBuf::new());
     let errors = parse_file(source, &mut ast, root);

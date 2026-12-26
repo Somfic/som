@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// `N >= 2` lets `N` be 2, with no third cell: wrong in `Row::third<2>`, where it's used.
-impl<N: usize> Row<N> {
+impl Row {
     @if N >= 2 {
         pub prop third = .cells[2];
     }

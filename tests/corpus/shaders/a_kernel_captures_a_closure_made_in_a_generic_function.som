@@ -4,7 +4,7 @@
 /// else, its captures are uniforms, and a texture among them is bound, as `wgpu::Gpu::update` of a texture runs.
 use som::gpu
 
-fn run<K: fn(usize)>(kernel: K) -> i32 {
+fn run<K is fn(usize)>(kernel: K) -> i32 {
     let wgsl = gpu::compute(&kernel)
     if !wgsl.contains(&"textureLoad") { return 1 }
     gpu::each_uniform(&kernel, (i, name, value) => {
@@ -14,7 +14,7 @@ fn run<K: fn(usize)>(kernel: K) -> i32 {
     0
 }
 
-fn twice<F: fn(Vec2i, Vec4) -> Vec4>(seen: gpu::Texture<Vec4, gpu::Half>, change: F) -> i32 {
+fn twice<F is fn(Vec2i, Vec4) -> Vec4>(seen: gpu::Texture<Vec4, gpu::Half>, change: F) -> i32 {
     let read = (p: Vec2i) => change(p, seen.get(p))
     run((i: usize) => {
         let p = vec2i(i as i32, 0)

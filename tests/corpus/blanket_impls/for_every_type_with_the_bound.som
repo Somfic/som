@@ -1,6 +1,6 @@
 // expect: exit 12
 
-/// `impl<C: Sized2> Describe for C`: every type with `Sized2` has `describe`.
+/// `impl Describe for C where C is Sized2`: every type with `Sized2` has `describe`.
 trait Describe {
     pub fn describe(self: &Self) -> i32;
 }
@@ -9,7 +9,7 @@ trait Sized2 {
     pub prop size: i32;
 }
 
-impl<C: Sized2> Describe for C {
+impl Describe for C where C is Sized2 {
     fn describe(&self) -> i32 = self.size;
 }
 

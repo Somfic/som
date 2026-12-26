@@ -10,12 +10,12 @@ pub struct Indexed<T> {
     pub value: T
 }
 
-pub struct Take<I: Iterator> {
+pub struct Take<I is Iterator> {
     mod inner: I
     mod left: usize
 }
 
-impl<I: Iterator> Iterator for Take<I> {
+impl Iterator for Take {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
@@ -25,12 +25,12 @@ impl<I: Iterator> Iterator for Take<I> {
     }
 }
 
-pub struct Skip<I: Iterator> {
+pub struct Skip<I is Iterator> {
     mod inner: I
     mod left: usize
 }
 
-impl<I: Iterator> Iterator for Skip<I> {
+impl Iterator for Skip {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
@@ -42,13 +42,13 @@ impl<I: Iterator> Iterator for Skip<I> {
     }
 }
 
-pub struct TakeWhile<I: Iterator, P: Predicate<&I::Item>> {
+pub struct TakeWhile<I is Iterator, P is Predicate<&I::Item>> {
     mod inner: I
     mod predicate: P
     mod done: bool
 }
 
-impl<I: Iterator, P: Predicate<&I::Item>> Iterator for TakeWhile<I, P> {
+impl Iterator for TakeWhile {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
@@ -60,13 +60,13 @@ impl<I: Iterator, P: Predicate<&I::Item>> Iterator for TakeWhile<I, P> {
     }
 }
 
-pub struct SkipWhile<I: Iterator, P: Predicate<&I::Item>> {
+pub struct SkipWhile<I is Iterator, P is Predicate<&I::Item>> {
     mod inner: I
     mod predicate: P
     mod skipping: bool
 }
 
-impl<I: Iterator, P: Predicate<&I::Item>> Iterator for SkipWhile<I, P> {
+impl Iterator for SkipWhile {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
@@ -79,12 +79,12 @@ impl<I: Iterator, P: Predicate<&I::Item>> Iterator for SkipWhile<I, P> {
     }
 }
 
-pub struct Zip<A: Iterator, B: Iterator> {
+pub struct Zip<A is Iterator, B is Iterator> {
     mod a: A
     mod b: B
 }
 
-impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
+impl Iterator for Zip {
     type Item = Paired<A::Item, B::Item>
 
     fn next(&mut self) -> Paired<A::Item, B::Item>? {
@@ -94,12 +94,12 @@ impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
     }
 }
 
-pub struct WithIndex<I: Iterator> {
+pub struct WithIndex<I is Iterator> {
     mod inner: I
     mod index: usize
 }
 
-impl<I: Iterator> Iterator for WithIndex<I> {
+impl Iterator for WithIndex {
     type Item = Indexed<I::Item>
 
     fn next(&mut self) -> Indexed<I::Item>? {
@@ -110,13 +110,13 @@ impl<I: Iterator> Iterator for WithIndex<I> {
     }
 }
 
-pub struct Chain<A: Iterator, B: Iterator<Item = A::Item>> {
+pub struct Chain<A is Iterator, B is Iterator<Item = A::Item>> {
     mod a: A
     mod b: B
     mod first_done: bool
 }
 
-impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
+impl Iterator for Chain {
     type Item = A::Item
 
     fn next(&mut self) -> A::Item? {

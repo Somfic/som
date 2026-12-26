@@ -1,6 +1,6 @@
 // expect: exit 6
 
-/// `P: Test<I::Item>` on an impl is met through the `Iterator` impl that says what `I::Item`
+/// `P is Test<I::Item>` on an impl is met through the `Iterator` impl that says what `I::Item`
 /// is: `Where<Countdown, IsEven>` is an `Iterator`, as `IsEven` is `Test<i32>`.
 struct Countdown { n: i32 }
 
@@ -18,12 +18,12 @@ trait Test<T> {
     pub fn test(&self, value: &T) -> bool
 }
 
-struct Where<I: Iterator, P: Test<I::Item>> {
+struct Where<I is Iterator, P is Test<I::Item>> {
     inner: I
     test: P
 }
 
-impl<I: Iterator, P: Test<I::Item>> Iterator for Where<I, P> {
+impl Iterator for Where {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {

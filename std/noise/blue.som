@@ -198,7 +198,7 @@ pub fn bayer(pixel: Vec2i) -> f32 {
 }
 /// The spread (standard deviation) of what the box of 2 * `reach` + 1 pixels across round each pixel of the 64 by 64 pixels averages, of `number(x, y)`, which wraps at the edges: how
 /// much of a pattern a blur that size leaves.
-fn box_spread<F: fn(i32, i32) -> f32>(number: F, reach: i32) -> f32 {
+fn box_spread<F is fn(i32, i32) -> f32>(number: F, reach: i32) -> f32 {
     let mut values: [f32; 4096] = [0.0; 4096]
     for y in 0..64 { for x in 0..64 { values[blue_spot(x, y)] = number(x, y) } }
     let width = (2 * reach + 1) as f32

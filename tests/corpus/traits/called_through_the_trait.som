@@ -15,7 +15,7 @@ impl Reset for Counter {
     fn value(&self) -> i32 = .n;
 }
 
-fn clear<T: Reset>(value: &mut T) { Reset::reset(value); }
+fn clear<T is Reset>(value: &mut T) { Reset::reset(value); }
 
 fn main() -> i32 {
     let mut c = Counter { n: 2 };

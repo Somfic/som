@@ -120,7 +120,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             match found.why {
                 Why::Unbounded => d.with_hint(msg![
                     "ask it of the type parameter: ",
-                    code(format!("{}: {}", found.held, LangTrait::Parallel.name()))
+                    code(format!("{} is {}", found.held, LangTrait::Parallel.name()))
                 ]),
                 Why::RawPointer => d.with_hint(msg![
                     "if they may, say so above the struct it's in: ",
@@ -154,7 +154,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     .with_hint(msg![where_found(found), " may be a reference"])
                     .with_hint(msg![
                         "ask it of the type parameter: ",
-                        code(format!("{}: {}", found.held, LangTrait::Owned.name()))
+                        code(format!("{} is {}", found.held, LangTrait::Owned.name()))
                     ]),
                 Why::Any => d.with_hint(msg![where_found(found), " may hold a reference"]),
                 Why::Unknown => d.with_hint(msg![
@@ -384,7 +384,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ", and nothing else of type ",
                 code("Self"),
                 "; a generic function, ",
-                code(format!("fn f<T: {trait_}>")),
+                code(format!("fn f<T is {trait_}>")),
                 ", takes any type that implements it"
             ])
         }

@@ -20,17 +20,17 @@ trait Collect<T> {
     fn add(&mut self, value: T);
 }
 
-impl<T> Collect<T> for List<T> {
+impl Collect<T> for List {
     fn start() -> Self = List::empty();
     fn add(&mut self, value: T) = self.push(value);
 }
 
 trait Collecting: Iterator {
-    pub fn collect<C: Collect<Self::Item>>(self) -> C;
+    pub fn collect<C is Collect<Self::Item>>(self) -> C;
 }
 
-impl<I: Iterator> Collecting for I {
-    fn collect<C: Collect<I::Item>>(self) -> C {
+impl Collecting for I where I is Iterator {
+    fn collect<C is Collect<I::Item>>(self) -> C {
         let mut it = self;
         let mut all: C = Collect::start();
         loop {

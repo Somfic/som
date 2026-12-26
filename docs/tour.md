@@ -301,7 +301,7 @@ let w = Window { title: "som" }
 println("{w.width}x{w.height}")   // 800x600
 ```
 
-A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can make one: `@attribute(Struct | Enum)` above a trait lets `@Count` be written above structs and enums, and `@for T in @Count { impl Count for T where T: @fields Count { … } }` gives each of those the impls inside, which go through the fields.
+A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can make one: `@attribute(Struct | Enum)` above a trait lets `@Count` be written above structs and enums, and `@for T in @Count { impl Count for T where T is @fields Count { … } }` gives each of those the impls inside, which go through the fields.
 
 An attribute can be a struct too, and its fields are then what it takes, in their order:
 
@@ -388,7 +388,7 @@ let pet = Animal::Cat { name: "Tom", lives: 9 }
 println("{up} {is_upright(&Direction::South)} {pet.name}")
 ```
 
-A variant can have a value, of the type after the enum's name, which can be any type. `as` gives it, and nothing else does: `"{header}"` is still the variant's name, and a `Header` where a `string` is expected is an error. Integers can be left out, and count on from the one before, the first being 0; with any other type each variant has one. The enum has a `Cast` to that type, so it goes where a `T: Cast<string>` is asked for.
+A variant can have a value, of the type after the enum's name, which can be any type. `as` gives it, and nothing else does: `"{header}"` is still the variant's name, and a `Header` where a `string` is expected is an error. Integers can be left out, and count on from the one before, the first being 0; with any other type each variant has one. The enum has a `Cast` to that type, so it goes where a `T is Cast<string>` is asked for.
 
 ```som
 use som::io
@@ -583,7 +583,7 @@ use som::parallel
 let doubled = parallel::map(heights.len, i => heights[i] * 2.0)
 ```
 
-Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
+Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T is Parallel`. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
 
 A type that holds a raw pointer, of a C library say, can say itself that other threads may use what it points to, with `@Parallel` above it:
 
@@ -620,22 +620,29 @@ let mut job = load("moon")               // a `Job<Level>`, already asked for
 
 Type parameters, and value parameters such as `N: usize`. Both are worked out from use where possible. Generic code is compiled separately for each type it's used with.
 
+`:` gives the type of a value, as everywhere: `N: usize`. `is` says what a type is, the traits it has: `T is Compare + Copy`.
+
+An `impl` of a struct's bare name is of every one of them, with the struct's own parameters: `impl Stack` has `T`, and what `struct Stack<T>` says of it. `where` after it says more: `impl Hash for Stack where T is Hash` is only of stacks whose items are `Hash`. After a method's signature, it says what its `T` has to be for the type to have that method.
+
 ```som
 use som::io
 
 /// A type parameter: `Stack<i32>`, `Stack<string>`, …
 struct Stack<T> { items: List<T> }
 
-impl<T> Stack<T> {
+impl Stack {
     fn new() -> Stack<T> = Stack { items: List::empty() }
     fn push(&mut self, item: T) { .items.push(item) }
     fn pop(&mut self) -> T? = .items.pop()
+
+    /// Only a stack of what compares has it.
+    fn sort(&mut self) where T is Compare { .items.sort() }
 }
 
 /// A value parameter: the size is part of the type.
 struct Buffer<N: usize> { bytes: [u8; N], len: usize }
 
-impl<N: usize> Buffer<N> {
+impl Buffer {
     fn new() -> Buffer<N> = Buffer { bytes: [0; N], len: 0 }
     fn capacity(&self) -> usize = N
 }
@@ -647,7 +654,7 @@ fn sum<N: usize>(numbers: [i32; N]) -> i32 {
     total
 }
 
-fn largest<T: Compare + Copy>(a: T, b: T) -> T = if a > b a else b
+fn largest<T is Compare + Copy>(a: T, b: T) -> T = if a > b a else b
 
 let mut stack: Stack<string> = Stack::new()
 stack.push("a")
@@ -658,9 +665,11 @@ let small: Buffer<16> = Buffer::new()
 println("{top} {small.capacity()} {sum([1, 2, 3])} {largest(2.5, 1.0)}")   // b 16 6 2.5
 ```
 
+With arguments, an `impl` is of those alone: `impl Stack<i32>`. A name in them that isn't a type is a parameter once `where` names it, so a misspelled one is an error: `impl Hash for [T; N] where T is Hash, N: usize`, `impl Share for &T where T`. A bare name is every one even where the struct's parameters have defaults: a `Color` is a `Color<Opaque>`, but `impl Color` is of the translucent ones too, and `impl Color<Opaque>` isn't.
+
 ## 14. Traits
 
-A trait says what a type can do, and generic code asks for it with a bound (`S: Shape`). Operators, comparison and writing into text are all traits.
+A trait says what a type can do, and generic code asks for it with a bound (`S is Shape`). Operators, comparison and writing into text are all traits.
 
 ```som
 use som::io
@@ -685,7 +694,7 @@ impl Shape for Circle {
 }
 
 /// Any `S` that's a `Shape`: compiled once for each type it's used with.
-fn total<S: Shape>(shapes: &[S]) -> f64 {
+fn total<S is Shape>(shapes: &[S]) -> f64 {
     let mut sum = 0.0
     for s in shapes { sum += s.area() }
     sum
@@ -733,7 +742,7 @@ fn double(x: i32) -> i32 = x * 2
 fn twice(f: fn(i32) -> i32, x: i32) -> i32 = f(f(x))
 
 /// A closure can capture what's around it, so it's taken as anything callable that way.
-fn apply<F: fn(i32) -> i32>(f: F, x: i32) -> i32 = f(x)
+fn apply<F is fn(i32) -> i32>(f: F, x: i32) -> i32 = f(x)
 
 struct Button { clicks: i32, on_click: fn(i32) -> i32 }
 
@@ -941,7 +950,7 @@ again, as `--strict` shows without changing anything: `som check --strict`, or `
 
 ## 20. Typestate
 
-An enum value can be a type parameter, so a state can be part of a type. Each state has its own methods, and changing state consumes the old value, so a stale state can't be used.
+An enum value can be a type parameter, so a state can be part of a type. `impl Door` is of a door in any state, `impl Door<Open>` of an open one. Each state has its own methods, and changing state consumes the old value, so a stale state can't be used.
 
 ```som
 use som::io

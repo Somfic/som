@@ -71,6 +71,11 @@
           "match": "(?<![.\\w])(any|out)(?=[ \\t]+(?!(?:and|or|as|in|else)\\b)[A-Za-z_])"
         },
         {
+          "comment": "`T is Hash`, and `where` before what it says: only before a type's name, `where` after a space",
+          "name": "keyword.other.som",
+          "match": "(?<=[ \\t]|^)(where|is)(?=[ \\t]+[A-Z@&(*\\[]|[ \\t]+(?:fn|enum|any)\\b|[ \\t]+[a-z_]\\w*::)"
+        },
+        {
           "name": "constant.language.boolean.som",
           "match": "\\b(true|false|none)\\b"
         }

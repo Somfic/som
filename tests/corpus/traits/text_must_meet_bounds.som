@@ -4,6 +4,6 @@
 /// anything: `str` has no `Shout`.
 trait Shout { fn shout(&self) -> i32; }
 
-fn loud<T: Shout>(value: T) -> i32 { value.shout() }
+fn loud<T is Shout>(value: T) -> i32 { value.shout() }
 
 fn main() -> i32 { loud("hi") }

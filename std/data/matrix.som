@@ -19,7 +19,7 @@ pub type DMat4 = Matrix<4, 4, f64>
 
 // A column of a `Mat4` or a `DMat4`.
 fn column<T>(x: T, y: T, z: T, w: T) -> Vector<4, T> = Vector { components: [x, y, z, w] }
-fn column<T: Copy>(xyz: Vector<3, T>, w: T) -> Vector<4, T> = Vector { components: [xyz.x, xyz.y, xyz.z, w] }
+fn column<T is Copy>(xyz: Vector<3, T>, w: T) -> Vector<4, T> = Vector { components: [xyz.x, xyz.y, xyz.z, w] }
 
 /// A 4 by 4 matrix from its columns.
 pub fn mat4<T>(x: Vector<4, T>, y: Vector<4, T>, z: Vector<4, T>, w: Vector<4, T>) -> Matrix<4, 4, T> = Matrix {
@@ -33,7 +33,7 @@ pub fn mat3<T>(x: Vector<3, T>, y: Vector<3, T>, z: Vector<3, T>) -> Matrix<3, 3
 pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { columns: [x, y] }
 
 @for T in [f32, f64] {
-    impl<C: usize, R: usize> Matrix<C, R, T> {
+    impl Matrix<C, R, T> where C: usize, R: usize {
         /// Every number 0.
         pub fn zero() -> Self = Matrix { columns: [Vector::empty(0.0); C] }
 
@@ -60,7 +60,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
     }
 
-    impl<N: usize> Matrix<N, N, T> {
+    impl Matrix<N, N, T> where N: usize {
         /// 1 down the diagonal and 0 elsewhere: what multiplying by changes nothing.
         pub fn identity() -> Self {
             let mut made: Self = Matrix::zero()
@@ -73,18 +73,18 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
     }
 
-    impl<C: usize, R: usize> Default for Matrix<C, R, T> {
+    impl Default for Matrix<C, R, T> where C: usize, R: usize {
         fn default() -> Self = Matrix::zero()
     }
 
     /// The identity: a square matrix multiplied by it stays as it is.
-    impl<N: usize> One for Matrix<N, N, T> {
+    impl One for Matrix<N, N, T> where N: usize {
         fn one() -> Self = Matrix::identity()
     }
 
     /// A matrix times a vector of as many numbers as it has columns: each column times its
     /// number, added up.
-    impl<C: usize, R: usize> Multiply<Vector<C, T>, Vector<R, T>> for Matrix<C, R, T> {
+    impl Multiply<Vector<C, T>, Vector<R, T>> for Matrix<C, R, T> where C: usize, R: usize {
         fn multiply(&self, v: &Vector<C, T>) -> Vector<R, T> {
             let mut made: Vector<R, T> = Vector::empty(0.0)
             for k in 0..self.columns.len {
@@ -96,7 +96,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
 
     /// A `Matrix<K, R, T>` times a `Matrix<C, K, T>`: `K` columns on the left against `K` rows on the
     /// right. Each column of what comes made is the left matrix times that column on the right.
-    impl<K: usize, C: usize, R: usize> Multiply<Matrix<C, K, T>, Matrix<C, R, T>> for Matrix<K, R, T> {
+    impl Multiply<Matrix<C, K, T>, Matrix<C, R, T>> for Matrix<K, R, T> where K: usize, C: usize, R: usize {
         fn multiply(&self, other: &Matrix<C, K, T>) -> Matrix<C, R, T> {
             let mut made: Matrix<C, R, T> = Matrix::zero()
             for c in 0..other.columns.len {
@@ -107,7 +107,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
     }
 
     /// Every number times `by`.
-    impl<C: usize, R: usize> Multiply<T> for Matrix<C, R, T> {
+    impl Multiply<T> for Matrix<C, R, T> where C: usize, R: usize {
         fn multiply(&self, by: &T) -> Self {
             let mut made = *self
             for c in 0..made.columns.len {
@@ -117,7 +117,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
     }
 
-    impl<C: usize, R: usize> Add for Matrix<C, R, T> {
+    impl Add for Matrix<C, R, T> where C: usize, R: usize {
         fn add(&self, other: &Self) -> Self {
             let mut made = *self
             for c in 0..made.columns.len {
@@ -127,7 +127,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
     }
 
-    impl<C: usize, R: usize> Subtract for Matrix<C, R, T> {
+    impl Subtract for Matrix<C, R, T> where C: usize, R: usize {
         fn subtract(&self, other: &Self) -> Self {
             let mut made = *self
             for c in 0..made.columns.len {
@@ -287,7 +287,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
 }
 
 /// `m as Mat4`: the nearest `f32`s. What is drawn is placed from the camera first, where there is precision to spare.
-impl<C: usize, R: usize> Cast<Matrix<C, R, f32>> for Matrix<C, R, f64> {
+impl Cast<Matrix<C, R, f32>> for Matrix<C, R, f64> where C: usize, R: usize {
     fn cast(self) -> Matrix<C, R, f32> {
         let mut made: Matrix<C, R, f32> = Matrix::zero()
         for c in 0..made.columns.len { made.columns[c] = .columns[c] as Vector<R, f32> }

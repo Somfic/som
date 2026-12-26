@@ -2,7 +2,7 @@
 
 /// A `T?` meets an `Eq` bound when `T` does: the language compares them, two `none`s equal,
 /// a `none` and a value not, and two values with `T`'s own `==`.
-fn same<T: Eq>(a: T, b: T) -> bool = a == b;
+fn same<T is Eq>(a: T, b: T) -> bool = a == b;
 
 fn pick(n: i32) -> string? = if n > 0 "x" else none;
 fn count(n: i32) -> i32? = if n > 0 n else none;

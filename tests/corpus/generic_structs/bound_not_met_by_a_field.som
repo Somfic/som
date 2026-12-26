@@ -1,7 +1,7 @@
 // expect: error DoesNotImplement
 
-/// A struct's bounds hold for what it's made of: a `Parser<L: Enum>` isn't made of a `string`.
-struct Parser<L: Enum> {
+/// A struct's bounds hold for what it's made of: a `Parser<L is Enum>` isn't made of a `string`.
+struct Parser<L is Enum> {
     lol: L
 }
 

@@ -15,7 +15,7 @@ pub enum DefKind {
     Func(Id<Func>),
     /// A built-in type with methods of its own: `i32` in `impl i32 { … }`.
     Primitive(som_ast::Primitive),
-    /// `*[T]`, whose methods are in the standard library: `impl<T> *[T] { … }`.
+    /// `*[T]`, whose methods are in the standard library: `impl *[T] where T { … }`.
     PtrSlice,
     /// A struct, or an enum.
     Struct(Id<Struct>),
@@ -46,7 +46,7 @@ pub enum DefKind {
         index: usize,
     },
     /// The `index`th generic parameter of impl block `impl_` (see `Names::impls`), as its
-    /// target and associated types are written: `T` in `impl<T> Iterator for ListIntoIter<T>`.
+    /// target and associated types are written: `T` in `impl Iterator for ListIntoIter`.
     ImplParam {
         impl_: ImplId,
         index: usize,
@@ -161,7 +161,7 @@ pub struct ImplDef {
     pub methods: Vec<Id<Func>>,
     /// The associated types it says, `ImplType`s, in the order written.
     pub types: Vec<DefId>,
-    /// `impl<C: Index> IterRef for C`: the parameter it's for, any type meeting its bounds.
+    /// `impl IterRef for C where C is Index`: the parameter it's for, any type meeting its bounds.
     /// A type's own implementation of the trait comes before it.
     pub blanket: Option<DefId>,
     /// In `@for T in @Eq`: the attribute; it's only for types marked with it.
@@ -256,14 +256,14 @@ pub struct Names {
     impl_of: HashMap<Id<Func>, ImplId>,
     bounds: HashMap<DefId, Vec<DefId>>,
     field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
-    /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
+    /// `P is Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
     /// Functions with `@contract` → their `result`.
     results: HashMap<Id<Func>, DefId>,
     /// Functions with `@contract kernel(i) => …` → for each, in order, the parameter it's
     /// said of, by its place among them, and what it names what it's called with.
     call_facts: HashMap<Id<Func>, Vec<(Option<usize>, Vec<DefId>)>>,
-    /// `I: Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
+    /// `I is Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
     /// places among the trait's, and the types written.
     assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, Id<TypeExpr>)>>,
     /// Anonymous functions → their definitions, parameters, and the variables around them
@@ -272,7 +272,7 @@ pub struct Names {
     closure_params: HashMap<Id<Expr>, Vec<DefId>>,
     #[units(elements)]
     captures: HashMap<Id<Expr>, Vec<DefId>>,
-    /// `F: fn(&T) -> bool` → how an `F` is called, for `F`.
+    /// `F is fn(&T) -> bool` → how an `F` is called, for `F`.
     signatures: HashMap<DefId, Id<TypeExpr>>,
     /// `T::Item`, `Self::Item` → the type parameter or `Self` it's of.
     projection_bases: HashMap<Id<TypeExpr>, DefId>,
@@ -986,7 +986,7 @@ impl Names {
         self.field_bounds.keys().copied()
     }
 
-    /// `T: @fields Eq`: the traits each of `T`'s fields has to have, each with whether only
+    /// `T is @fields Eq`: the traits each of `T`'s fields has to have, each with whether only
     /// the fields seen from the implementation count (`@pub_fields`).
     pub fn field_bounds(&self, param: DefId) -> &[(DefId, bool)] {
         self.field_bounds
@@ -1002,7 +1002,7 @@ impl Names {
     }
 
     /// What `param`'s bound by `trait_` says the trait's associated types are, by their place:
-    /// `[(0, T)]` for `I: Iterator<Item = T>`.
+    /// `[(0, T)]` for `I is Iterator<Item = T>`.
     pub fn assoc_bounds(&self, param: DefId, trait_: DefId) -> &[(usize, Id<TypeExpr>)] {
         (self.assoc_bounds.get(&(param, trait_))).map_or(&[], Vec::as_slice)
     }

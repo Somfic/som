@@ -12,10 +12,10 @@ trait Shape {
 }
 struct Sq { a: i32 }
 impl Shape for Sq { fn scaled(&self, n: i32) -> i32 = .a * n }
-fn through<S: Shape>(s: &S, n: i32) -> i32 = s.scaled(n)
+fn through<S is Shape>(s: &S, n: i32) -> i32 = s.scaled(n)
 fn direct(s: &Sq, n: i32) -> i32 = s.scaled(n)
 fn boxed(s: &any Shape, n: i32) -> i32 = s.scaled(n)
-fn gen<T: Copy, N: usize>(xs: [T; N], i: usize) -> T = xs[i]
+fn gen<T is Copy, N: usize>(xs: [T; N], i: usize) -> T = xs[i]
 fn par(n: i32) { let mut xs = [1, 2, 3]; @parallel for x in &mut xs { *x = *x / n } }
 fn both(i: usize) -> bool { let xs = [1, 2, 3]; i < 5 && xs[i] == 1 }
 fn early(i: usize) -> i32 { let mut s = 0; let xs = [1, 2, 3]; for k in 0..i { s += xs[k] } s }

@@ -5,7 +5,7 @@
 /// or what uses it would decide it, perhaps not as the instance does.
 type Paint<N: usize = 3> = distinct Vector<N, f32>;
 
-impl<N: usize> Paint<N> {
+impl Paint {
     @if N == 4 {
         pub prop last: f32 = (*self as Vec4).w;
         pub prop twice_last = .last * 2.0;

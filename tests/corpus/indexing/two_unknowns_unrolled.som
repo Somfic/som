@@ -4,7 +4,7 @@ struct Vector<N: usize> {
     components: [i32; N],
 }
 
-impl<N: usize> Vector<N> {
+impl Vector {
     /// The components back to front, `@for` written out: `N - 1 - i` proven for each copy.
     pub fn reversed_sum(&self) -> i32 {
         let mut sum = 0;

@@ -41,16 +41,16 @@ for s in &shapes {
   it's an error at the `any` (`NotAny`), naming the method. A method with a body in the
   trait is called with `Self` the `any`, through the others.
 
-Compared with a generic function, `fn f<T: Shape>`: that's compiled for each type it's used
+Compared with a generic function, `fn f<T is Shape>`: that's compiled for each type it's used
 with, so one call takes one type; an `any` takes any, chosen as the program runs, at the cost
 of a call through an address and the value on the heap.
 
-## `any Shape` or `<T: Shape>`
+## `any Shape` or `<T is Shape>`
 
 One rule: **ask whether the type can differ, as the program runs, in the one place you're
 writing.** A place is a parameter, a field, a list's elements, a variable or a return.
 
-- **It can't: write `<T: Shape>`.** The caller knows the type, so it's compiled for that type,
+- **It can't: write `<T is Shape>`.** The caller knows the type, so it's compiled for that type,
   with no heap and no call through an address. This is every parameter by default, and every
   `List<T>` whose elements are all one type.
 - **It can: write `any Shape`.** A `List<any Shape>` holding circles and squares, a field set
@@ -64,7 +64,7 @@ Two more things settle it:
 - If it's a parameter, make it generic even if an `any` would fit: the caller can still pass
   an `any Shape` to it, since an `any Shape` is a `Shape`.
 
-So `any` is for holding or returning a mix, and `<T: Shape>` is for everything else.
+So `any` is for holding or returning a mix, and `<T is Shape>` is for everything else.
 
 ## How it's built
 

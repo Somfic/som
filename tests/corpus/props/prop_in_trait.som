@@ -12,6 +12,6 @@ impl Area for Rect {
     prop area: i32 = self.w * self.h;
 }
 
-fn area_of<T: Area>(shape: &T) -> i32 = shape.area;
+fn area_of<T is Area>(shape: &T) -> i32 = shape.area;
 
 fn main() -> i32 = area_of(&Rect { w: 3, h: 4 });

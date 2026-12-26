@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn a_bound_completes_aliases_of_functions_types() {
-        let labels = labels_at_end("type Count = i32;\nfn main() -> i32 = 0;\nfn keep<P: Pre");
+        let labels = labels_at_end("type Count = i32;\nfn main() -> i32 = 0;\nfn keep<P is Pre");
         assert!(labels.iter().any(|l| l == "Predicate"), "{labels:?}");
         assert!(labels.iter().any(|l| l == "Iterator"), "{labels:?}");
         assert!(!labels.iter().any(|l| l == "Count"), "{labels:?}");

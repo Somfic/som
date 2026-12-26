@@ -11,7 +11,7 @@ impl Test<i32> for IsEven {
     fn test(&self, value: &i32) -> bool = *value % 2 == 0;
 }
 
-fn check<P: Test<bool>>(test: &P) -> bool = test.test(&true);
+fn check<P is Test<bool>>(test: &P) -> bool = test.test(&true);
 
 fn main() {
     let ok = check(&IsEven {});

@@ -20,7 +20,7 @@ impl Cast<Kelvin> for Celsius {
 }
 
 /// A bound on `Cast` takes what has one.
-fn in_feet<T: Cast<Feet>>(length: T) -> f64 {
+fn in_feet<T is Cast<Feet>>(length: T) -> f64 {
     let feet = length as Feet;
     feet.value
 }

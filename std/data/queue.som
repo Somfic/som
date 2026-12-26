@@ -5,7 +5,7 @@ pub struct Queue<T> {
     len: usize
 }
 
-impl<T> Queue {
+impl Queue {
     pub prop is_empty = .len == 0
     prop capacity = .mem.capacity
     prop is_full = .len == .capacity
@@ -68,11 +68,11 @@ impl<T> Queue {
     }
 }
 
-impl<T> Sized for Queue<T> {
+impl Sized for Queue {
     prop len = .len
 }
 
-impl<T> Index for Queue<T> {
+impl Index for Queue {
     type Item = T
 
     fn at(&self, index: usize) -> &T {
@@ -81,7 +81,7 @@ impl<T> Index for Queue<T> {
     }
 }
 
-impl<T> IndexMut for Queue<T> {
+impl IndexMut for Queue {
     fn at_mut(&mut self, i: usize) -> &mut T {
         let slot = .slot(i)
         .mem.slots.at_mut(slot)
@@ -93,19 +93,19 @@ pub struct QueueIntoIter<T> {
     queue: Queue<T>
 }
 
-impl<T> IterOwned for Queue<T> {
+impl IterOwned for Queue {
     type Iter = QueueIntoIter<T>
 
     fn into_iter(self) -> QueueIntoIter<T> = QueueIntoIter { queue: self }
 }
 
-impl<T> Iterator for QueueIntoIter<T> {
+impl Iterator for QueueIntoIter {
     type Item = T
 
     fn next(&mut self) -> T? = .queue.dequeue()
 }
 
-impl<T> Drop for Queue<T> {
+impl Drop for Queue {
     fn drop(&mut self) {
         for i in 0..self.len {
             let slot = .slot(i)

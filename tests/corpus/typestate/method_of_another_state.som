@@ -5,7 +5,7 @@ enum FileState { Open, Closed }
 
 struct File<S: FileState> { fd: i32 }
 
-impl<S: FileState> File<S> {
+impl File {
     fn fd(&self) -> i32 = .fd;
     fn state(&self) -> FileState = S;
 }

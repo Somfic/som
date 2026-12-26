@@ -5,7 +5,7 @@
 /// those that are structs of the program's own, `camera.pos`), or a shader written as a
 /// closure (each of its captures). Written out for each type while compiling: no list, no
 /// loop. A field the GPU can't take is left out here; compiling the shader says why.
-pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
+pub fn each_uniform<U, F is fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
     // The compiler gives each instance its own body.
     @fail "`each_uniform` is written by the compiler"
 }
@@ -98,27 +98,27 @@ impl From<&Vector<4, f32>> for Uniform {
     fn from(value: &Vector<4, f32>) -> Self = Vec4([value.x, value.y, value.z, value.w])
 }
 
-impl<N: usize> From < &[Vector<2, f32>; N] > for Uniform {
-    fn from(value: &[Vector<2, f32>; N]) -> Uniform = Numbers(
+impl From<&[Vector<2, f32>; N]> for Uniform where N: usize {
+    fn from(value: &[Vector<2, f32>; N]) -> Self = Numbers(
         Numbers { size: 2, ints: false, count: N as i32, data: value as * }
     )
 }
 
-impl<N: usize> From < &[Vector<3, f32>; N] > for Uniform {
-    fn from(value: &[Vector<3, f32>; N]) -> Uniform = Numbers(
+impl From<&[Vector<3, f32>; N]> for Uniform where N: usize {
+    fn from(value: &[Vector<3, f32>; N]) -> Self = Numbers(
         Numbers { size: 3, ints: false, count: N as i32, data: value as * }
     )
 }
 
-impl<N: usize> From < &[Vector<4, f32>; N] > for Uniform {
-    fn from(value: &[Vector<4, f32>; N]) -> Uniform = Numbers(
+impl From<&[Vector<4, f32>; N]> for Uniform where N: usize {
+    fn from(value: &[Vector<4, f32>; N]) -> Self = Numbers(
         Numbers { size: 4, ints: false, count: N as i32, data: value as * }
     )
 }
 
 /// An array of `f32`s, `[f32; 16]`; or, 2 to 4 of them, a vector (`[f32; 3]` is a `vec3`).
-impl<N: usize> From < &[f32; N] > for Uniform {
-    fn from(value: &[f32; N]) -> Uniform {
+impl From<&[f32; N]> for Uniform where N: usize {
+    fn from(value: &[f32; N]) -> Self {
         @if N >= 2 && N <= 4 {
             return Numbers(Numbers { size: N as i32, ints: false, count: 1, data: value as * })
         } else {
@@ -127,15 +127,15 @@ impl<N: usize> From < &[f32; N] > for Uniform {
     }
 }
 
-impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform {
-    fn from(value: &Matrix<C, R>) -> Uniform = Matrix(
+impl From<&Matrix<C, R>> for Uniform where C: usize, R: usize {
+    fn from(value: &Matrix<C, R>) -> Self = Matrix(
         Numbers { size: R as i32, ints: false, count: C as i32, data: value as * }
     )
 }
 
 /// An array of `u32`s, `[u32; 16]`; or, 2 to 4 of them, a vector (`vec3<u32>`).
-impl<N: usize> From < &[u32; N] > for Uniform {
-    fn from(value: &[u32; N]) -> Uniform {
+impl From<&[u32; N]> for Uniform where N: usize {
+    fn from(value: &[u32; N]) -> Self {
         @if N >= 2 && N <= 4 {
             return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
         } else {
@@ -145,8 +145,8 @@ impl<N: usize> From < &[u32; N] > for Uniform {
 }
 
 /// An array of `i32`s, `[i32; 16]`; or, 2 to 4 of them, a vector (`vec3<i32>`).
-impl<N: usize> From < &[i32; N] > for Uniform {
-    fn from(value: &[i32; N]) -> Uniform {
+impl From<&[i32; N]> for Uniform where N: usize {
+    fn from(value: &[i32; N]) -> Self {
         @if N >= 2 && N <= 4 {
             return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
         } else {
@@ -156,13 +156,13 @@ impl<N: usize> From < &[i32; N] > for Uniform {
 }
 
 /// A vector of `i32`s, `Vec2i`: a `vec2<i32>`, its components one after another.
-impl<N: usize> From<&Vector<N, i32>> for Uniform {
-    fn from(value: &Vector<N, i32>) -> Uniform =
+impl From<&Vector<N, i32>> for Uniform where N: usize {
+    fn from(value: &Vector<N, i32>) -> Self =
     Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
 }
 
 /// A vector of `u32`s: a `vec2<u32>`, its components one after another.
-impl<N: usize> From<&Vector<N, u32>> for Uniform {
-    fn from(value: &Vector<N, u32>) -> Uniform =
+impl From<&Vector<N, u32>> for Uniform where N: usize {
+    fn from(value: &Vector<N, u32>) -> Self =
     Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
 }

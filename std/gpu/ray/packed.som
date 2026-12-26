@@ -264,7 +264,7 @@ impl Layout for Traced {
 
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed
 /// meshes it goes near, and each one's tree, in its own space, the triangles.
-fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
+fn trace<S is Layout>(scene: &S, ray: Ray) -> Hit? {
     let shallow: Stack<SCENE_DEPTH> = Stack {}
     walk(scene, 0, ray, shallow, (scene, i, far) => {
         let p = scene.item(i) else return none
@@ -314,7 +314,7 @@ fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
 }
 
 /// Whether `ray` meets any triangle at all in a laid out scene.
-fn blocked<S: Layout>(scene: &S, ray: Ray) -> bool {
+fn blocked<S is Layout>(scene: &S, ray: Ray) -> bool {
     let shallow: Stack<SCENE_DEPTH> = Stack {}
     any(scene, 0, ray, shallow, (scene, i) => {
         let p = scene.item(i) else return false

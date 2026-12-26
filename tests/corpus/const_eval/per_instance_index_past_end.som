@@ -6,7 +6,7 @@ struct Row<N: usize> {
 
 /// In each instance, `N` is known: `.cells[N]` is one past the end of every one, said as the
 /// instance's.
-impl<N: usize> Row<N> {
+impl Row {
     fn last(&self) -> i32 {
         @if N >= 1 {
             return .cells[N];

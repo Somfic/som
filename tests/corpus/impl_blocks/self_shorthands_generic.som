@@ -2,7 +2,7 @@
 
 struct Pair<T> { a: T, b: T }
 
-impl<T> Pair<T> {
+impl Pair {
     fn swapped(self) -> Self { Pair { a: self.b, b: self.a } }
     fn first(&self) -> &T { &self.a }
 }

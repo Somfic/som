@@ -20,7 +20,7 @@ impl Shape for Rect {
     fn double(self: &Self) -> i32 { 1000 }
 }
 
-fn total_area<S: Shape>(shapes: &List<S>) -> i32 {
+fn total_area<S is Shape>(shapes: &List<S>) -> i32 {
     let mut total = 0;
     for s in shapes {
         total = total + s.area();
@@ -33,7 +33,7 @@ impl Eq for Square {
 }
 
 /// Sums anything iterable whose items are i32 references.
-fn sum_refs<I: Iterator>(it: I) -> i32 { 0 }
+fn sum_refs<I is Iterator>(it: I) -> i32 { 0 }
 
 fn main() -> i32 {
     let squares: List<Square> = [Square { side: 2 }, Square { side: 3 }];

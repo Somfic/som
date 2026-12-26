@@ -5,7 +5,7 @@
 /// there to use.
 struct Holder<T> { inner: List<T>? }
 
-impl<T> Holder<T> {
+impl Holder {
     fn count(&mut self) -> usize {
         if .inner { return .inner.len }
         0

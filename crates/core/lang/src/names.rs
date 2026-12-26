@@ -79,8 +79,10 @@ pub fn is_std_module(name: &str) -> bool {
             .strip_prefix(PRELUDE_MODULE)
             .is_some_and(|rest| rest.starts_with("::"))
 }
-/// `impl Eq for T where T: @fields Eq`: read as a keyword only after an impl's target.
+/// `impl Hash for Stack where T is Hash`: read as a keyword only after an impl's target or a function's signature.
 pub const WHERE_KEYWORD: &str = "where";
+/// `T is Hash`: read as a keyword only after a type parameter's name.
+pub const IS_KEYWORD: &str = "is";
 /// The function that makes an attribute's struct of what `@Range(0, 120)` gives it, field by
 /// field: a name nothing can write.
 pub const ATTRIBUTE_NEW: &str = "@new";

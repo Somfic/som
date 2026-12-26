@@ -29,28 +29,28 @@ pub trait IndexMut: Index {
     }
 }
 
-impl<T: Index> IterRef for T {
+impl IterRef for T where T is Index {
     type Iter = IndexIter<T>
 
     fn iter(&self) -> IndexIter<T> = IndexIter::of(self)
 }
 
-impl<T: IndexMut> IterMut for T {
+impl IterMut for T where T is IndexMut {
     type Iter = IndexIterMut<T>
 
     fn iter_mut(&mut self) -> IndexIterMut<T> = IndexIterMut::of(self)
 }
 
-pub struct IndexIter<T: Index> {
+pub struct IndexIter<T is Index> {
     of: &T
     index: usize
 }
 
-impl<T: Index> IndexIter<T> {
+impl IndexIter {
     pub fn of(values: &T) -> Self = IndexIter { of: values, index: 0 }
 }
 
-impl<T: Index> Iterator for IndexIter<T> {
+impl Iterator for IndexIter {
     type Item = &T::Item
 
     fn next(&mut self) -> &T::Item? {
@@ -60,16 +60,16 @@ impl<T: Index> Iterator for IndexIter<T> {
     }
 }
 
-pub struct IndexIterMut<T: IndexMut> {
+pub struct IndexIterMut<T is IndexMut> {
     of: &mut T
     index: usize
 }
 
-impl<T: IndexMut> IndexIterMut<T> {
+impl IndexIterMut {
     pub fn of(values: &mut T) -> Self = IndexIterMut { of: values, index: 0 }
 }
 
-impl<T: IndexMut> Iterator for IndexIterMut<T> {
+impl Iterator for IndexIterMut {
     type Item = &mut T::Item
 
     fn next(&mut self) -> &mut T::Item? {

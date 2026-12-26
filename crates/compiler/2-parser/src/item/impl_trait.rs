@@ -1,17 +1,26 @@
 use som_ast::{
-    AssocType, Bound, Const, Expr, Func, Generic, Id, Ident, Impl, Path, Trait, TraitAlias,
+    AssocType, Bound, Const, Expr, Func, Generic, Id, Ident, Impl, ImplHeader, Path, Said, Trait, TraitAlias,
     TypeExpr,
 };
 use som_base::message::code;
-use som_base::msg;
+use som_base::{Span, msg};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
+use super::attribute::merged;
 use super::signature;
 use crate::Parser;
 use crate::report::RecoveryLevel;
 
 pub(super) type TraitRef = (Path, Vec<Id<TypeExpr>>);
+
+/// What `impl<…>` says: none of it, mostly.
+struct Params {
+    /// The `impl`.
+    after: Span,
+    span: Option<Span>,
+    said: Vec<(Generic, Span)>,
+}
 
 /// What an `impl` block holds.
 #[derive(Default)]
@@ -23,34 +32,94 @@ struct Members {
 }
 
 impl Parser<'_> {
-    /// `impl<T> Pair<T> { … }`, or `impl<T> Iterator for ListIntoIter<T> { type Item = T; … }`.
+    /// `impl Pair { … }`, or `impl Iterator for ListIntoIter { type Item = T; … }`: of every one, whatever its
+    /// parameters are. `impl File<Open>` is of that one alone, and `impl Hash for [T; N] where T is Hash, N: usize`
+    /// names the parameters itself. `impl<T is Hash>` says what that `where` does.
     pub(super) fn parse_impl(&mut self) -> Option<Impl> {
         self.expect(TokenKind::Impl, "an impl block")?;
-        let generics = self.parse_generics(false)?;
-        let generics = self.attribute_for_generics(generics);
+        let params = self.parse_impl_params()?;
         // `impl i32 { … }`: methods for a built-in type.
         if !self.at(TokenKind::Ident) {
             let ty = self.parse_type()?;
             let target = self.type_as_path(ty);
-            return self.parse_impl_body(generics, None, target, Vec::new(), Some(ty));
+            return self.parse_impl_body(params, None, target, (Vec::new(), None), Some(ty));
         }
         let first = self.parse_path("a struct or trait name")?;
-        let first_args = self.parse_type_args()?;
+        let first_args = self.parse_target_args()?;
         if !self.eat(TokenKind::For) {
-            return self.parse_impl_body(generics, None, first, first_args, None);
+            return self.parse_impl_body(params, None, first, first_args, None);
         }
         // `Iterator for ListIntoIter<T>`: what came first was the trait. `T?` is a type, not a
         // struct's name.
-        let trait_ = Some((first, first_args));
+        let trait_ = Some((first, first_args.0));
         if self.at(TokenKind::Ident) && self.peek_nth(1) != TokenKind::Question {
             let target = self.parse_path("a struct name")?;
-            let target_args = self.parse_type_args()?;
-            return self.parse_impl_body(generics, trait_, target, target_args, None);
+            let target_args = self.parse_target_args()?;
+            return self.parse_impl_body(params, trait_, target, target_args, None);
         }
         // A type that isn't a struct: `bool`, `[T; N]`, `&T`, a slice's `[T]`.
         let ty = self.with_flag(|c| &mut c.impl_target, true, |p| p.parse_type())?;
         let target = self.type_as_path(ty);
-        self.parse_impl_body(generics, trait_, target, Vec::new(), Some(ty))
+        self.parse_impl_body(params, trait_, target, (Vec::new(), None), Some(ty))
+    }
+
+    /// The `<T is Hash>` of `impl<T is Hash>`, if it's there.
+    fn parse_impl_params(&mut self) -> Option<Params> {
+        let start = self.current_span();
+        let mut params = Params { after: self.previous_span(), span: None, said: Vec::new() };
+        if !self.eat(TokenKind::LessThan) {
+            return Some(params);
+        }
+        params.said = self.parse_comma_list(TokenKind::GreaterThan, |p| {
+            let start = p.current_span();
+            let generic = p.parse_param_said("a parameter's name")?;
+            Some((generic, p.span_from(&start)))
+        })?;
+        self.expect(TokenKind::GreaterThan, "a closing angle bracket for type parameters")?;
+        params.span = Some(self.span_from(&start));
+        Some(params)
+    }
+
+    /// An impl's header as written, after its `impl`: none for what an `@for` writes out, whose parts are from
+    /// different places in the file.
+    fn impl_header(
+        &self,
+        after: &Span,
+        params: Option<Span>,
+        args: Option<Span>,
+        target_end: Span,
+        said: &[(Generic, Span)],
+    ) -> Option<ImplHeader> {
+        let to = self.previous_span();
+        let end = |span: &Span| span.start_offset + span.length;
+        let parts = [Some(after), params.as_ref(), args.as_ref(), Some(&target_end), Some(&to)];
+        let parts: Vec<&Span> = parts.into_iter().flatten().collect();
+        let in_file = parts.is_sorted_by_key(|p| end(p))
+            && parts.into_iter().chain(said.iter().map(|(_, span)| span)).all(|p| {
+                p.source.identifier() == after.source.identifier() && (end(after)..=end(&to)).contains(&end(p))
+            });
+        in_file.then(|| ImplHeader {
+            header: Span::from_range(end(after)..end(&to), to.source.clone()),
+            params,
+            args,
+            target_end: end(&target_end),
+            said: (said.iter())
+                .map(|(g, span)| Said {
+                    name: g.name.name.clone(),
+                    span: span.clone(),
+                    plain: g.ty.is_none() && g.bounds.is_empty() && g.signature.is_none(),
+                    typed: g.ty.is_some(),
+                })
+                .collect(),
+        })
+    }
+
+    /// `<T>` after what an impl is of, and where it is.
+    fn parse_target_args(&mut self) -> Option<(Vec<Id<TypeExpr>>, Option<Span>)> {
+        let start = self.current_span();
+        let written = self.at(TokenKind::LessThan);
+        let args = self.parse_type_args()?;
+        Some((args, written.then(|| self.span_from(&start))))
     }
 
     /// A type that isn't a struct, named by its text, for showing.
@@ -68,14 +137,22 @@ impl Parser<'_> {
     /// An impl block's `{ … }`, after its header.
     fn parse_impl_body(
         &mut self,
-        mut generics: Vec<Generic>,
+        params: Params,
         trait_: Option<TraitRef>,
         target: Path,
-        target_args: Vec<Id<TypeExpr>>,
+        (target_args, args): (Vec<Id<TypeExpr>>, Option<Span>),
         target_ty: Option<Id<TypeExpr>>,
     ) -> Option<Impl> {
         self.check_attribute_impl(trait_.is_some() && target_ty.is_none(), &target);
-        self.parse_where_clause(&mut generics)?;
+        let target_end = self.previous_span();
+        let mut each = params.said;
+        each.extend(self.parse_where_said()?);
+        let written = self.impl_header(&params.after, params.span, args, target_end, &each);
+        let said = merged(each.into_iter().map(|(generic, _)| generic));
+        let generics = self.attribute_for_generics(said.clone());
+        let bare = target_ty.is_none()
+            && target_args.is_empty()
+            && !matches!(&target.segments[..], [only] if generics.iter().any(|g| g.name.name == only.name));
         let (attribute, optional) = self.attribute_of_impl();
         self.expect(TokenKind::OpenBrace, "an impl block")?;
         let mut members = Members::default();
@@ -116,7 +193,7 @@ impl Parser<'_> {
             if trait_.is_some() && self.visibility != som_ast::Visibility::Private {
                 self.not_in_trait_impl(start, trait_.as_ref().map(|(t, _)| t));
             }
-            self.parse_impl_member(&mut members, &generics)?;
+            self.parse_impl_member(&mut members)?;
             let defaults = std::mem::take(&mut self.default_funcs);
             match trait_.is_some() {
                 true => self.no_defaults_in_trait_impl(&members, defaults),
@@ -136,6 +213,8 @@ impl Parser<'_> {
             target,
             target_args,
             target_ty,
+            bare,
+            wheres: said,
             trait_,
             types: members.types,
             generics,
@@ -145,6 +224,7 @@ impl Parser<'_> {
             close,
             attribute,
             optional,
+            written,
         })
     }
 
@@ -220,7 +300,7 @@ impl Parser<'_> {
     }
 
     /// A method, property, associated type or constant, after who can see it.
-    fn parse_impl_member(&mut self, members: &mut Members, generics: &[Generic]) -> Option<()> {
+    fn parse_impl_member(&mut self, members: &mut Members) -> Option<()> {
         // `pub use Vec3::{mix, clamp};`: the methods a distinct type has of the one it's like.
         if self.eat(TokenKind::Use) {
             let mut segments = vec![self.parse_ident("the type whose methods it uses")?];
@@ -253,10 +333,7 @@ impl Parser<'_> {
             members.types.push((name, ty));
         } else if self.at_const(0) {
             match self.parse_const() {
-                Some(id) => {
-                    self.check_impl_const(id, generics);
-                    members.consts.push(id);
-                }
+                Some(id) => members.consts.push(id),
                 None => self.recover(RecoveryLevel::Member),
             }
         } else if self.at_fn() || self.at(TokenKind::Prop) || self.c_style_fn(0) {
@@ -269,25 +346,6 @@ impl Parser<'_> {
             self.recover(RecoveryLevel::Member);
         }
         Some(())
-    }
-
-    /// A constant's type and value can't depend on the block's parameters: it's one value,
-    /// not one per type the block is for.
-    fn check_impl_const(&mut self, id: Id<Const>, generics: &[Generic]) {
-        let Some(first) = generics.first() else {
-            return;
-        };
-        let span = self.ast.consts[id].name.span.clone();
-        self.error(
-            span,
-            "a constant can't be in an impl block with type parameters",
-            msg![
-                "it would be one value for every ",
-                code(first.name.name.to_string()),
-                "; put it outside the block, as a module's constant"
-            ],
-            None,
-        );
     }
 
     /// `trait Iterator { type Item; fn next(self: &mut Self) -> Item?; }`. A method without a
@@ -468,6 +526,7 @@ impl Parser<'_> {
             },
             ty: None,
             default: None,
+            from: None,
             signature: None,
             bounds: std::iter::once(Path {
                 segments: vec![trait_name.clone()],

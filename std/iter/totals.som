@@ -5,12 +5,12 @@ pub trait Sum<Item> {
     fn plus(&self, item: &Item) -> Self
 }
 
-impl<T: Add + Default> Sum<T> for T {
+impl Sum<T> for T where T is Add + Default {
     fn start() -> T = Default::default()
     fn plus(&self, item: &T) -> T = Add::add(self, item)
 }
 
-impl<T: Add + Default> Sum<&T> for T {
+impl Sum<&T> for T where T is Add + Default {
     fn start() -> T = Default::default()
     fn plus(&self, item: & &T) -> T = Add::add(self, *item)
 }
@@ -22,23 +22,23 @@ pub trait Product<Item> {
     fn times(&self, item: &Item) -> Self
 }
 
-impl<T: Multiply + One> Product<T> for T {
+impl Product<T> for T where T is Multiply + One {
     fn start() -> T = One::one()
     fn times(&self, item: &T) -> T = Multiply::multiply(self, item)
 }
 
-impl<T: Multiply + One> Product<&T> for T {
+impl Product<&T> for T where T is Multiply + One {
     fn start() -> T = One::one()
     fn times(&self, item: & &T) -> T = Multiply::multiply(self, *item)
 }
 
 /// Text made of `Item`s, anything `Display`, one after another. What `.join()` needs of what it gives.
 pub trait Joined<Item> {
-    fn joined<I: Iterator<Item = Item>>(values: I, between: Self) -> Self
+    fn joined<I is Iterator<Item = Item>>(values: I, between: Self) -> Self
 }
 
-impl<T: Display> Joined<T> for string {
-    fn joined<I: Iterator<Item = T>>(values: I, between: string) -> string {
+impl Joined<T> for string where T is Display {
+    fn joined<I is Iterator<Item = T>>(values: I, between: string) -> string {
         let mut joined = ""
         for value, i in values {
             if i > 0 { joined += between }

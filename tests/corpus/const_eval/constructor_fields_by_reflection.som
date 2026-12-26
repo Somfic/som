@@ -13,7 +13,7 @@ impl Make for f32 { fn make(n: i32) -> f32 = n as f32 * 0.5; }
 
 /// A struct marked `@Make`, of what's made from a number, is made from one: each field from it.
 @for T in @Make {
-    impl Make for T where T: @fields Make {
+    impl Make for T where T is @fields Make {
         fn make(n: i32) -> T = T { @for f in T { f: Make::make(n), } };
     }
 }

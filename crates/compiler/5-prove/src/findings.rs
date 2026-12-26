@@ -856,7 +856,7 @@ impl Prover<'_> {
             else {
                 continue;
             };
-            // `c.get(i)` of a `C: Index`: `c[i]` isn't read through a bound, only through an
+            // `c.get(i)` of a `C is Index`: `c[i]` isn't read through a bound, only through an
             // `impl`, so there's nothing shorter to write.
             let mut of = self.typed.expr(receiver);
             if let Ty::Ref { to, .. } = *self.typed.ty(of) {

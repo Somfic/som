@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// Wrong only for a `Row<2>`, which nothing has: never checked for one.
-impl<N: usize> Row<N> {
+impl Row {
     @if N >= 2 {
         pub prop third = .cells[2];
     }

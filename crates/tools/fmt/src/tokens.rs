@@ -37,6 +37,9 @@ pub(crate) struct Tok {
     pub spaced_after: bool,
     /// Whether it is a `.name` on a line of its own that goes on a chain of calls.
     pub chain: bool,
+    /// Whether it's the `where` after an impl's target or a function's signature, or in what that says.
+    pub starts_where: bool,
+    pub in_where: bool,
     /// Where it starts on its line, from 0.
     pub col: usize,
     pub role: Role,
@@ -52,6 +55,7 @@ impl Tok {
     pub fn continues_line(&self) -> bool {
         match self.kind {
             TokenKind::Else | TokenKind::As => true,
+            _ if self.in_where => true,
             _ => self.chain || matches!(self.role, Role::Binary(_)) && self.spaced_after,
         }
     }
@@ -87,6 +91,8 @@ pub(crate) fn tokens(source: &str, lexed: &[Token], dropped: &HashSet<usize>) ->
             spaced,
             spaced_after: false,
             chain: false,
+            starts_where: false,
+            in_where: false,
             col: start - line_starts[line_of(start)],
             role: Role::Plain,
         });
@@ -99,7 +105,36 @@ pub(crate) fn tokens(source: &str, lexed: &[Token], dropped: &HashSet<usize>) ->
     let mut toks = glued(toks);
     roles(&mut toks);
     chains(&mut toks);
+    wheres(&mut toks);
     toks
+}
+
+/// Marks each `where T is Hash, N: usize`, up to the `{` or `=` after it: only there is a `where` followed by a
+/// name.
+fn wheres(toks: &mut [Tok]) {
+    for i in 1..toks.len() {
+        let starts = toks[i].text == som_lang::WHERE_KEYWORD
+            && toks[i - 1].kind != TokenKind::Dot
+            && (toks.get(i + 1)).is_some_and(|t| {
+                t.kind == TokenKind::Ident && t.newlines == 0 && t.text.starts_with(|c: char| c.is_uppercase())
+            });
+        if !starts {
+            continue;
+        }
+        toks[i].starts_where = true;
+        let mut generic = 0usize;
+        for tok in &mut toks[i..] {
+            match tok.role {
+                Role::GenericOpen => generic += 1,
+                Role::GenericClose => generic = generic.saturating_sub(1),
+                _ => {}
+            }
+            if generic == 0 && matches!(tok.kind, TokenKind::OpenBrace | TokenKind::Equals) || tok.is_comment() {
+                break;
+            }
+            tok.in_where = true;
+        }
+    }
 }
 
 /// Marks the `<` and `>` around type arguments: a `<` right after a name, `List<`, `impl<`,
@@ -159,6 +194,8 @@ fn generic_close(toks: &[Tok], open: usize) -> Option<usize> {
             TokenKind::CloseParen | TokenKind::CloseBracket => {
                 brackets = brackets.checked_sub(1)?;
             }
+            // `From<[T; N]>`: an array's length is after one.
+            TokenKind::Semicolon if brackets > 0 => {}
             TokenKind::OpenBrace
             | TokenKind::CloseBrace
             | TokenKind::Semicolon

@@ -153,6 +153,7 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::NeedlessComma(_)
             | Warning::NeedlessQualifier(_)
             | Warning::CouldBeSelf(_)
+            | Warning::NeedlessImplParams(_)
             | Warning::Unused(_)
             | Warning::Suspicious(_)
             | Warning::Signature(_)

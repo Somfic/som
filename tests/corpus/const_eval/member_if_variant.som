@@ -10,7 +10,7 @@ struct Paint<A: Alpha> {
 
 /// An `@if` can compare an enum value parameter with one of the enum's variants: only a
 /// translucent `Paint` has `opacity`.
-impl<A: Alpha> Paint<A> {
+impl Paint {
     @if A == Alpha::Translucent {
         pub prop opacity = .alpha;
     }

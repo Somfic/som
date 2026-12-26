@@ -17,7 +17,7 @@ impl Named<i32> for B {
     fn id(&self) -> string = "own"
 }
 
-fn known<T: Named<i32>>(t: &T) -> string = t.id();
+fn known<T is Named<i32>>(t: &T) -> string = t.id();
 
 fn main() -> i32 {
     if known(&A {}) != "a" { return 1; }

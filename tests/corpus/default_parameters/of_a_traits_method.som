@@ -9,7 +9,7 @@ trait Scale<T> {
 
 struct Box<A> { size: i32, of: A }
 
-impl<A> Scale<string> for Box<A> {
+impl Scale<string> for Box {
     fn scale(&self, by: i32, more: string?) -> i32 = if more { 0 } else { .size * by }
 }
 
@@ -21,7 +21,7 @@ impl Grow for i32 {
     fn grown(&self, by: i32) -> i32 = *self + by
 }
 
-fn grown<G: Grow>(g: &G) -> i32 = g.grown() + g.grown(2)
+fn grown<G is Grow>(g: &G) -> i32 = g.grown() + g.grown(2)
 
 fn main() -> i32 {
     let b = Box { size: 2, of: true }

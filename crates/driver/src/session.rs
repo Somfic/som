@@ -122,12 +122,11 @@ impl Session {
 
     /// The standard library for `options`' system, checked now.
     pub fn check(options: &Options) -> Result<Session, Failed> {
-        let (mut ast, errors) =
+        let (ast, errors) =
             timings::time_in(Some("std"), "parse", || load::load_std(&options.toolchain));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
-        ast.settle_enum_value_params(0);
         let (resolved, errors) =
             timings::time_in(Some("std"), "resolve", || som_resolve::resolve_unit(&ast));
         if !errors.is_empty() {
@@ -175,7 +174,7 @@ impl Session {
     ) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
         let before = som_comptime::times_opened();
-        let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
+        let (ast, errors) = timings::time_in(Some(name), "parse", || {
             crate::loops::written_out(Some(self), toolchain, |elements| {
                 load::load_unit_on(&self.ast, name, folder, root, toolchain, elements)
             })
@@ -183,7 +182,6 @@ impl Session {
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
-        ast.settle_enum_value_params(ast.unit);
         let (resolved, errors) = timings::time_in(Some(name), "resolve", || {
             som_resolve::resolve_unit_after(&ast, &self.resolved)
         });

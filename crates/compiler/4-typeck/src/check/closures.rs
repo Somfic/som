@@ -275,7 +275,7 @@ impl Checker<'_> {
     }
 
     /// What a closure written where `expected` is expected should take and give, if that's
-    /// known and takes `count` values, as for `F: fn(&T) -> bool`.
+    /// known and takes `count` values, as for `F is fn(&T) -> bool`.
     fn wanted_signature(
         &mut self,
         expected: TypeId,

@@ -39,7 +39,7 @@ pub enum Outcome<T> {
 }
 
 /// `fail value`: an `Error` holding `value`.
-fn error_of<E: Display>(value: E) -> Error {
+fn error_of<E is Display>(value: E) -> Error {
     let data = mem::alloc<ErrorData>()
     data.put(ErrorData { what: value, context: List::empty(), cause: List::empty() })
     Error { data }
@@ -55,7 +55,7 @@ fn error_context(error: Error, text: string) -> Error {
 
 /// `fail value` of another type in the `else` of a failure: `value` fails in its place, and
 /// the failure is kept as why.
-fn error_caused<E: Display>(cause: Error, value: E) -> Error {
+fn error_caused<E is Display>(cause: Error, value: E) -> Error {
     let error = error_of(value)
     let held = error.data.at_mut()
     held.cause.push(cause)

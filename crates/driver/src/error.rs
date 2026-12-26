@@ -118,9 +118,12 @@ pub enum Warning {
     /// `Key::` of `Key::W`, where `W` alone names the same variant: the only enum in scope
     /// with one of that name, or the type matched decides. Likewise only shown faded.
     NeedlessQualifier(som_base::Span),
-    /// `Http` in `impl Http { fn new() -> Http … }`, or `List<T>` in `impl<T> List<T>`: the
+    /// `Http` in `impl Http { fn new() -> Http … }`, or `List<T>` in `impl List`: the
     /// block's own type, which `Self` names. A hint; `som format` writes it too.
     CouldBeSelf(som_base::Span),
+    /// `impl<T> List<T>`, which `impl List` says too. Only shown faded, unless it's a bound that goes
+    /// in a `where`. `som format` writes it too.
+    NeedlessImplParams(som_parser::ImplParams),
     /// Code that does nothing: a variable nothing reads, a needless `mut`, an unused `use` or
     /// private item, code never reached, a needless `else`, `== true`. Likewise only shown
     /// faded.
@@ -156,6 +159,7 @@ impl Warning {
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
             Warning::NeedlessQualifier(_) => "NeedlessQualifier".to_string(),
             Warning::CouldBeSelf(_) => "CouldBeSelf".to_string(),
+            Warning::NeedlessImplParams(_) => "NeedlessImplParams".to_string(),
             Warning::Unused(u) => format!("{:?}", u.kind),
             Warning::Suspicious(s) => format!("{:?}", s.kind),
             Warning::Signature(h) => format!("{:?}", h.kind),
@@ -218,6 +222,16 @@ impl Warning {
             Warning::Signature(h) => h.to_diagnostic(),
             Warning::Shorter(s) => s.to_diagnostic(),
             Warning::Drafted(d) => d.to_diagnostic(),
+            Warning::NeedlessImplParams(p) => {
+                let (what, at) = match p.needless.first() {
+                    Some(first) => (msg!["these parameters aren't needed"], first),
+                    None => (msg!["an impl's bounds go in a ", code(som_lang::WHERE_KEYWORD)], &p.header),
+                };
+                let short = code(format!("impl{}", p.shorter));
+                Diagnostic::hint(what)
+                    .with_label(Label::primary(at.clone(), msg!["it's the same as ", short.clone()]))
+                    .with_fix(Fix::replace(msg!["write ", short], p.header.clone(), p.shorter.clone()))
+            }
             Warning::CouldBeSelf(span) => {
                 let own = som_lang::SELF_TYPE;
                 Diagnostic::hint(msg![code(span.get_text().to_string()), " can be ", code(own)])
@@ -270,6 +284,7 @@ impl Warning {
             | Warning::NeedlessSemicolon(span)
             | Warning::NeedlessComma(span)
             | Warning::NeedlessQualifier(span) => vec![span.clone()],
+            Warning::NeedlessImplParams(p) => p.needless.clone(),
             Warning::Unused(u) => u.faded.clone(),
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
@@ -290,7 +305,7 @@ impl Warning {
                 | Warning::NeedlessComma(_)
                 | Warning::NeedlessQualifier(_)
                 | Warning::Unused(_)
-        )
+        ) || matches!(self, Warning::NeedlessImplParams(p) if !p.needless.is_empty())
     }
 }
 

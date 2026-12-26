@@ -17,7 +17,7 @@ struct Celsius { degrees: i32 }
 impl From<Celsius> for i32 {
     fn from(c: Celsius) -> i32 { c.degrees }
 }
-fn any<T: Merge>(a: T, b: T) -> T { a.merge(&b) }
+fn any<T is Merge>(a: T, b: T) -> T { a.merge(&b) }
 fn main() -> i32 {
     let mut r = 0;
     if true.merge(&false) { r = r + 1; }

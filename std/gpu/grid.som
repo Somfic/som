@@ -1,7 +1,7 @@
 //! Cells of numbers on a grid, as a texture or a buffer holds them, read alike.
 
 /// What a shader can look cells up in, by column `x` and row `y`: a `Grid` on the CPU, the
-/// `Texture` it's loaded into on the GPU. Code written for any `M: Cells` (a raycast through a
+/// `Texture` it's loaded into on the GPU. Code written for any `M is Cells` (a raycast through a
 /// level, say) runs on both, the game passing its `Grid` and a shader its `Texture`.
 pub trait Cells {
     /// What's in cell (`x`, `y`): from 0 to 255, and 0 outside.
@@ -62,7 +62,7 @@ impl Cells for Grid {
     }
 }
 
-impl Cells for Texture {
+impl Cells for Texture<Color<Translucent>> {
     /// Its pixel (`x`, `y`)'s red, from 0 to 255: a loaded `Grid`'s cell. Only on the GPU.
     fn cell(&self, x: i32, y: i32) -> i32 {
         @if GPU {

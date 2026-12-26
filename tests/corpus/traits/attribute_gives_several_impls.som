@@ -18,14 +18,14 @@ impl Shown for i32 { fn shown(&self) -> i32 = 10; }
 struct Data {}
 
 @for T in @Data {
-    impl Count for T where T: @fields Count {
+    impl Count for T where T is @fields Count {
         fn count(&self) -> i32 {
             let mut n = 0;
             @for f in T { n = n + self.f.count(); }
             n
         }
     }
-    @if T: @fields Shown {
+    @if T is @fields Shown {
         impl Shown for T {
             fn shown(&self) -> i32 {
                 let mut n = 0;

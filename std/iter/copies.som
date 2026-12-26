@@ -1,6 +1,6 @@
 /// A copy of what each reference `inner` gives refers to. What an iterator's methods get of a
 /// list or an array of values that copy: `numbers.where(x => x > 2)`, `x` an `i32`.
-pub struct Copies<I: Iterator, T: CopyOf<I::Item>> {
+pub struct Copies<I is Iterator, T is CopyOf<I::Item>> {
     mod inner: I
 }
 
@@ -9,11 +9,11 @@ pub trait CopyOf<Item> {
     fn copy_of(item: Item) -> Self
 }
 
-impl<T: Copy> CopyOf<&T> for T {
+impl CopyOf<&T> for T where T is Copy {
     fn copy_of(item: &T) -> T = *item
 }
 
-impl<I: Iterator, T: CopyOf<I::Item>> Iterator for Copies<I, T> {
+impl Iterator for Copies {
     type Item = T
 
     fn next(&mut self) -> T? {
@@ -23,4 +23,4 @@ impl<I: Iterator, T: CopyOf<I::Item>> Iterator for Copies<I, T> {
 }
 
 /// What the compiler wraps `numbers.iter()` in for `numbers.where(…)`, its values copying.
-mod fn copies<I: Iterator, T: CopyOf<I::Item>>(inner: I) -> Copies<I, T> = Copies { inner }
+mod fn copies<I is Iterator, T is CopyOf<I::Item>>(inner: I) -> Copies<I, T> = Copies { inner }

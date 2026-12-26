@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// An enum is shown as its variant's name, whatever the variant holds; one that implements
-/// `Display` itself is shown its own way. `impl<T: enum> Display for T` in the standard
+/// `Display` itself is shown its own way. `impl Display for T where T is enum` in the standard
 /// library.
 enum Instruction { ClearScreen, Jump(u16), Draw { x: u8, y: u8 } }
 

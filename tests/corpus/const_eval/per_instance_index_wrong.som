@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// `N >= 2` lets `N` be 2, where there's no third cell: said as `Row::third<2>`'s.
-impl<N: usize> Row<N> {
+impl Row {
     fn third(&self) -> i32 {
         @if N >= 2 {
             return .cells[2];

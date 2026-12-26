@@ -4,7 +4,7 @@
 /// captures are uniforms too, named after it, `light.gain`, and the host sets them.
 use som::gpu
 
-fn shade<L: fn(f32) -> f32>(light: L) -> i32 {
+fn shade<L is fn(f32) -> f32>(light: L) -> i32 {
     let draw = (frag: gpu::Fragment) => {
         let seen = light(frag.uv.x)
         rgba(seen, seen, 0.0, 1.0)

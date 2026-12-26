@@ -5,7 +5,7 @@ struct Vector<T> {
     b: T
 }
 
-impl<T> Vector<T> {
+impl Vector {
     fn swapped(self: Vector<T>) -> Vector<T> { Vector { a: self.b, b: self.a } }
     fn first(self: &Vector<T>) -> &T { &self.a }
 }

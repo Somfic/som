@@ -355,7 +355,7 @@ impl Tree {
 
     /// The nearest item `ray` meets: `meet` says where along it an item is met, given an item
     /// and how far the nearest hit so far is, if it's nearer than that.
-    pub fn walk<F: fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? {
+    pub fn walk<F is fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? {
         let deep: Stack<DEPTH> = Stack {}
         walk(self, 0, ray, deep, (tree, i, far) => {
             let item = tree.item(i) else return none
@@ -364,7 +364,7 @@ impl Tree {
     }
 
     /// The item nearest to `point` within `reach`, and how far it is: `distance` says how far an item is, given the item and how far the nearest so far is, if it's nearer than that.
-    pub fn near<F: fn(u32, f32) -> f32?>(&self, point: Vec3, reach: f32, distance: F) -> (u32, f32)? {
+    pub fn near<F is fn(u32, f32) -> f32?>(&self, point: Vec3, reach: f32, distance: F) -> (u32, f32)? {
         let deep: Stack<DEPTH> = Stack {}
         let found = nearest(self, 0, point, reach, deep, (tree, i, within) => {
             let item = tree.item(i) else return none
@@ -375,7 +375,7 @@ impl Tree {
     }
 
     /// Whether `ray` meets any item at all: `meets` says whether it meets an item.
-    pub fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
+    pub fn any<F is fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
         let deep: Stack<DEPTH> = Stack {}
         any(self, 0, ray, deep, (tree, i) => {
             let item = tree.item(i) else return false

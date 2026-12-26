@@ -69,7 +69,7 @@ A *static* expression is one the compiler can work out without running the progr
 
 - literals, and arrays and structs of statically known values
 - constants, and `usize::MAX` and the other limits
-- a generic value parameter (`N` in `impl<N: usize, T>`), in monomorphized code
+- a generic value parameter (`N` in `struct Buffer<N: usize>`), in monomorphized code
 - calls whose arguments are all statically known
 - `@const` anything
 - the built-ins in [section 5](#5-built-ins)
@@ -156,7 +156,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 ### Unrolled loops
 
 ```rust
-impl<N: usize> Vector<N, f32> {
+impl Vector<N, f32> where N: usize {
     pub prop magnitude {
         let mut sum = 0.0
         @for i in 0..N { sum = sum + .components[i] * .components[i] }
@@ -170,7 +170,7 @@ Each copy has `i` as a known number, so `.components[i]` needs nothing from the 
 ### Branches only some types have
 
 ```rust
-impl<N: usize, T: Copy> Vector<N, T> {
+impl Vector where T is Copy {
     @if N >= 3 {
         pub prop z = .components[2]
     }
@@ -544,7 +544,7 @@ resolved in the function's scope, and only then checked and proven as above.
 **Pass 2: members only some instances have.** Done:
 
 ```
-impl<N: usize> Row<N> {
+impl Row {
     @if N >= 3 {
         pub prop third = .cells[2]
         pub fn sum3(&self) -> i32 = .cells[0] + .cells[1] + .cells[2]
@@ -555,7 +555,7 @@ impl<N: usize> Row<N> {
     }
 }
 
-impl<T> Pair<T> {
+impl Pair {
     @if T == i32 { pub fn sum(&self) -> i32 = .a + .b }
 }
 ```
@@ -696,7 +696,7 @@ The standard library's `Copy` (an empty body), `Eq` and `Hash` are written this 
 pub trait Eq { fn eq(&self, other: &Self) -> bool }
 
 @for T in @Eq {
-    impl Eq for T where T: @fields Eq {
+    impl Eq for T where T is @fields Eq {
         fn eq(&self, other: &T) -> bool = match self {
             @for v in T {
                 v(mine) => match other {
@@ -718,7 +718,7 @@ pub trait Eq { fn eq(&self, other: &Self) -> bool }
   `T`; `where` also bounds an ordinary impl's parameters.
 - **Required or optional.** An impl whose `where` a marked type's fields can't meet, whatever
   its type arguments, is an error at the mark, `DeriveUnmet` (fields of a type parameter are
-  left to each use, where `Pair<fn()>` simply isn't `Eq`). Inside `@if T: @fields Hash { … }`
+  left to each use, where `Pair<fn()>` simply isn't `Eq`). Inside `@if T is @fields Hash { … }`
   the impls are optional (`Impl::optional`): bounded by the `@if`'s condition, and left out
   for a type that doesn't meet it, rather than an error.
 - **Marked, not automatic.** A struct never starts copying or comparing because of what's in
@@ -741,7 +741,7 @@ pub trait Eq { fn eq(&self, other: &Self) -> bool }
   or `none`. Over `@itself(T)` it's the type's own. The call is by what it is, not by its name
   (`Written::Attribute`), so an `@for` in another module reads it too. It's worked out each time
   it's read.
-- **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
+- **The bound.** `T is @fields Trait` is on `T`'s fields, not `T`: the implementation is a
   marked struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
   this implementation itself, a field's type parameters read as the type gives them
   (`Pair<i32>`'s `T` is `i32`). The numbers' built-in operators count (`i32` is `Eq`), and
@@ -765,7 +765,7 @@ pub trait Eq { fn eq(&self, other: &Self) -> bool }
   what each `b.f` is: `k => { @for f in v { let b.f = Read::read()? } v(b) }`, tuple or named,
   in whichever module the enum is (`traits/variants_made_of_values_in_another_module`). An arm written by reflection that some copies
   never reach isn't an error (`Ast::reflected_bodies`): `_ => false` above, for a struct.
-- **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
+- **Hash** hashes the variant's index, then each field; `impl Hash for &T where T is Hash` hashes
   what a reference refers to, since a binding of a field that doesn't copy is one.
 
 Anyone can write their own: `@attribute(Struct | Enum)` above `trait Count` and `@for T in @Count { impl Count
@@ -781,10 +781,10 @@ for T where T: @fields Count { … } }`, then `@Count` above a type
   `wgpu::Room`, `let cells: Cells = gpu.room(count)` (`const_eval/constructor_fields_by_reflection.som`).
 
 A field of a type parameter has what the parameter's bounds give it (`Impls::param_bounds`),
-so in a function where `T: Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their
-items are (the standard library's `impl<T: Eq, N: usize> Eq for [T; N]`), so a struct holding
+so in a function where `T is Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their
+items are (the standard library's `impl Eq for [T; N] where T is Eq, N: usize`), so a struct holding
 one is, `Vector` among them. A `@fields` bound anywhere but on the `T` of an impl inside an
-`@for T in @Name` is an error (`FieldsBoundMisplaced`), `impl<T: @fields Eq> Eq for T`
+`@for T in @Name` is an error (`FieldsBoundMisplaced`), `impl Eq for T where T is @fields Eq`
 written on its own among them.
 
 ### 4.8 Other things left for later
@@ -1059,7 +1059,7 @@ constants, and only the branch picked is checked and lowered.
 
 **Step 12. `@for` over a generic parameter.** `step_12_generic_for.som`
 ```rust
-impl<N: usize> Vector<N, f32> {
+impl Vector<N, f32> where N: usize {
     pub prop magnitude {
         let mut sum = 0.0
         @for i in 0..N { sum = sum + .components[i] * .components[i] }
@@ -1076,7 +1076,7 @@ one term less another and a number (`N - 1 - i < N` is `0 - i <= 0`).
 
 **Step 13. Generating items.** `step_13_items.som`
 ```rust
-impl<N: usize, T: Copy> Vector<N, T> {
+impl Vector where T is Copy {
     @if N >= 3 { pub prop z = .components[2] }
 }
 

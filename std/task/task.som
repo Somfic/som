@@ -49,7 +49,7 @@ fn drop_made<T>(at: *) {
 /// Has `work(given)` done beside the program, after the jobs asked for before it. `given` is moved
 /// in, and holds no reference: the job may outlive the function that asks for it. What several jobs
 /// use goes in an `Arc`.
-pub fn run<I: Parallel + Owned, T: Parallel>(given: I, work: fn(I) -> T) -> Job<T> {
+pub fn run<I is Parallel + Owned, T is Parallel>(given: I, work: fn(I) -> T) -> Job<T> {
     let made = mem::alloc<T>()
     let with = mem::alloc<Work<I, T>>()
     with.put(Work { given, work, made })
@@ -57,7 +57,7 @@ pub fn run<I: Parallel + Owned, T: Parallel>(given: I, work: fn(I) -> T) -> Job<
     Job { job, made, taken: false }
 }
 
-impl<T> Job<T> {
+impl Job {
     /// What it made, the first time it's asked after it's done, and `none` before and from then on.
     /// It never waits.
     pub fn poll(&mut self) -> T? {
@@ -82,6 +82,6 @@ impl<T> Job<T> {
     }
 }
 
-impl<T> Drop for Job<T> {
+impl Drop for Job {
     fn drop(&mut self) = som_threads_job_leave(.job, .taken)
 }

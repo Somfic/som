@@ -572,6 +572,8 @@ impl Loader {
             std,
             false,
         );
+        let errors = som_parser::settle_impls(&mut self.ast);
+        self.errors.extend(errors.into_iter().map(LoadError::Parse));
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         targets::decide(&mut self.ast, self.toolchain.target.os());
@@ -687,11 +689,13 @@ impl Loader {
         }
     }
 
-    /// With `new_unit`, the earlier units' `@for` over a generic `T`, for this unit's structs
-    /// too; then this unit's own `@for v in Kind { … }`, now that every module, and `Kind`,
+    /// With `new_unit`, this unit's impls get their parameters, and the earlier units' `@for` over a generic `T` are written out for this
+    /// unit's structs too; then this unit's own `@for v in Kind { … }`, now that every module, and `Kind`,
     /// is loaded.
     fn expand(&mut self, new_unit: bool) {
         if new_unit {
+            let errors = som_parser::settle_impls(&mut self.ast);
+            self.errors.extend(errors.into_iter().map(LoadError::Parse));
             let errors = som_parser::expand_for_new_structs(&mut self.ast);
             self.errors.extend(errors.into_iter().map(LoadError::Parse));
         }

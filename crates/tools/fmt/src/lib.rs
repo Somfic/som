@@ -6,7 +6,7 @@
 //! so laying a file out could change what it means: each layout is parsed again, and kept only
 //! if it's the same program, the same tokens, and laid out again, the same text.
 //!
-//! Before that, a type named in its own impl block is written `Self`.
+//! Before that, a type named in its own impl block is written `Self`, and `impl<T> List<T>` is `impl List`.
 
 mod doc;
 mod layout;
@@ -71,7 +71,7 @@ pub struct Formatted {
 }
 
 pub fn format_report(source: &str, options: &Options) -> Result<Formatted, Error> {
-    let source = with_self(source.replace("\r\n", "\n"));
+    let source = as_said_shortest(source.replace("\r\n", "\n"));
     let original = Parsed::reference(&source);
     if let Some(first) = original.errors.first() {
         return Err(Error::Parse {
@@ -99,18 +99,21 @@ pub fn format_report(source: &str, options: &Options) -> Result<Formatted, Error
     Err(Error::Unsafe(why))
 }
 
-/// `source` with `Self` where a type is named in its own impl block. As it is if it doesn't
-/// parse, or wouldn't then.
-fn with_self(source: String) -> String {
+/// `source` with `Self` where a type is named in its own impl block, and without the parameters an impl
+/// needn't write. As it is if it doesn't parse, or wouldn't then.
+fn as_said_shortest(source: String) -> String {
     let parse = |text: &str| som_parser::parse(Arc::new(Source::from_raw(text)));
     let (ast, errors) = parse(&source);
-    let spans = som_parser::could_be_self(&ast);
-    if !errors.is_empty() || spans.is_empty() {
+    let own = som_parser::could_be_self(&ast).into_iter().map(|span| (span, som_lang::SELF_TYPE.to_string()));
+    let params = som_parser::needless_impl_params(&ast).into_iter().map(|p| (p.header, p.shorter));
+    let mut edits: Vec<_> = own.chain(params).collect();
+    if !errors.is_empty() || edits.is_empty() {
         return source;
     }
+    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start_offset));
     let mut written = source.clone();
-    for span in spans.iter().rev() {
-        written.replace_range(span.start_offset..span.start_offset + span.length, som_lang::SELF_TYPE);
+    for (span, text) in edits {
+        written.replace_range(span.start_offset..span.start_offset + span.length, &text);
     }
     match parse(&written).1.is_empty() {
         true => written,
@@ -175,7 +178,7 @@ impl Parsed {
     fn of(source: &str) -> Parsed {
         let file = Arc::new(Source::from_raw(source));
         let tokens = som_lexer::lex(file.clone());
-        let (ast, errors) = som_parser::parse(file);
+        let (ast, errors) = som_parser::parse_as_written(file);
         let mut needless_semicolons: Vec<usize> = (som_parser::needless_semicolons(&ast).iter())
             .map(|span| span.start_offset)
             .collect();
@@ -288,7 +291,7 @@ fn check(original: &Parsed, laid_out: &str, way: Way, options: &Options) -> Resu
 /// goes wrong (`examples/one.rs`).
 #[doc(hidden)]
 pub fn attempts(source: &str, options: &Options) -> Vec<(String, Option<String>, Option<String>)> {
-    let source = with_self(source.replace("\r\n", "\n"));
+    let source = as_said_shortest(source.replace("\r\n", "\n"));
     let original = Parsed::reference(&source);
     [(Way::Layout, "layout"), (Way::Lines, "lines")]
         .into_iter()

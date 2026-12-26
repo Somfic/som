@@ -30,4 +30,4 @@ pub trait Choice {
 }
 
 /// The variant `i`th of `T`, if there is one: a trait's function with no `self` is called through a type parameter.
-pub fn nth<T: Choice>(i: usize) -> T? = T::made(i);
+pub fn nth<T is Choice>(i: usize) -> T? = T::made(i);

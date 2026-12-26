@@ -7,7 +7,7 @@
 pub struct Alloc<T> {
     pub slots: *[T]
 }
-impl<T> Alloc<T> {
+impl Alloc {
     pub prop capacity = .slots.capacity
 
     @effect .capacity = 0
@@ -25,7 +25,7 @@ impl<T> Alloc<T> {
     pkg fn owning(slots: *[T]) -> Self = Alloc { slots }
 }
 
-impl<T: Copy> Alloc<T> {
+impl Alloc where T is Copy {
     /// Room for `capacity` `T`s, a copy of `value` in each.
     @effect .capacity = capacity
     pub fn filled(capacity: usize, value: T) -> Self {
@@ -35,6 +35,6 @@ impl<T: Copy> Alloc<T> {
     }
 }
 
-impl<T> Drop for Alloc<T> {
+impl Drop for Alloc {
     fn drop(self: &mut Self) = .slots.free()
 }

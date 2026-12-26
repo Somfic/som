@@ -278,11 +278,11 @@ fn a_get_whose_index_is_always_inside_is_an_index() {
 
 #[test]
 fn a_get_of_a_type_parameter_is_not_an_index() {
-    // `self[i]` of a `C: Index` isn't read through the bound: the `get` stays.
+    // `self[i]` of a `C is Index` isn't read through the bound: the `get` stays.
     let source = "trait Total {\n\
                       pub fn total(&self) -> i32\n\
                   }\n\
-                  impl<C: Index<Item = i32>> Total for C {\n\
+                  impl Total for C where C is Index<Item = i32> {\n\
                       fn total(&self) -> i32 {\n\
                           let mut t = 0\n\
                           for i in 0..self.len {\n\

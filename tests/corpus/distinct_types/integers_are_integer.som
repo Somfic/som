@@ -5,7 +5,7 @@
 /// every integer, `Default` and `One`, which `sum` and `product` start from.
 type Score = distinct u8;
 
-fn largest_plus<T: Integer>(a: T, b: T, extra: T) -> T {
+fn largest_plus<T is Integer>(a: T, b: T, extra: T) -> T {
     let larger = if a < b { b } else { a };
     larger + extra
 }

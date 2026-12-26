@@ -3,7 +3,7 @@
 /// The implementation says what the struct's type arguments are: a `Boxed` from an integer.
 struct Boxed<T> { value: T }
 
-impl<T> From<T> for Boxed<T> {
+impl From<T> for Boxed {
     fn from(value: T) -> Boxed<T> { Boxed { value: value } }
 }
 

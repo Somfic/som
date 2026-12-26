@@ -78,12 +78,12 @@ impl Drop for Loud {
 
 pub struct Pair<T> { pub a: T, pub b: T }
 
-impl<T: Copy> Pair<T> {
+impl Pair where T is Copy {
     pub fn first(&self) -> T = self.a
     pub fn swapped(&self) -> Pair<T> = Pair { a: self.b, b: self.a }
 }
 
-pub fn twice<F: fn(i32) -> i32>(f: F, x: i32) -> i32 = f(f(x))
+pub fn twice<F is fn(i32) -> i32>(f: F, x: i32) -> i32 = f(f(x))
 
 @require i < 3
 pub fn at(i: usize) -> i32 {
@@ -260,7 +260,7 @@ fn an_edited_package_is_what_the_program_is_built_with() {
     both.prints(LIB, "= f(f(x))", "= f(f(f(x)))", "4 14 9 20");
     both.prints(LIB, "pub @const SIDES: i32 = 4", "pub @const SIDES: i32 = 5", "3 14 9 20");
     both.prints(LIB, "pub struct Pair<T> { pub a: T, pub b: T }", "pub struct Pair<T> { pub b: T, pub a: T }", "3 14 9 20");
-    both.fails(LIB, "pub fn twice<F: fn(i32) -> i32>(f: F, x: i32)", "pub fn twice<F: fn(i32) -> i32>(f: F, x: i32, y: i32)", "twice");
+    both.fails(LIB, "pub fn twice<F is fn(i32) -> i32>(f: F, x: i32)", "pub fn twice<F is fn(i32) -> i32>(f: F, x: i32, y: i32)", "twice");
     both.prints(MAIN, "SPEED: i32 = 1", "SPEED: i32 = 2", "5 14 9 20");
 }
 

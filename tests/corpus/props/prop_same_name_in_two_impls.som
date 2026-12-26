@@ -2,11 +2,11 @@
 
 struct Vector<N: usize, T> { values: [T; N] }
 
-impl<T: Copy> Vector<2, T> {
+impl Vector<2, T> where T is Copy {
     prop last = self.values[1];
 }
 
-impl<T: Copy> Vector<3, T> {
+impl Vector<3, T> where T is Copy {
     prop last = self.values[2];
 }
 

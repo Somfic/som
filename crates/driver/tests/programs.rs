@@ -566,8 +566,12 @@ fn a_type_named_in_its_own_impl_block_could_be_self() {
              fn new() -> Http { Http { n: 1 } }\n\
              fn size() -> usize = som::mem::size_of<Self>()\n\
          }\n\
+         @attribute(Struct)\n\
+         pub struct Marked {}\n\
          enum Shape { Circle(r: i32), Empty }\n\
          impl Shape { fn empty() -> Shape = Shape::Empty }\n\
+         struct Held<T = i32> { it: T }\n\
+         impl Held { fn same(self) -> Held<T> = self\n fn one() -> Held = Held { it: 1 } }\n\
          fn main() -> i32 { let _s = Shape::empty(); Http::new().n + Http::size() as i32 }\n";
     std::fs::write(&file, source).unwrap();
     let analysis = analyze(&program_root(&file), &Options::default());
@@ -578,9 +582,39 @@ fn a_type_named_in_its_own_impl_block_could_be_self() {
             _ => None,
         })
         .collect();
-    // Not `Shape::Empty`, of which `Empty` alone is said to do.
-    assert_eq!(found, ["Http", "Http", "Shape"]);
+    // Not `Shape::Empty`, of which `Empty` alone is said to do, nor `Held`, which is `Held<i32>`.
+    assert_eq!(found, ["Http", "Http", "Shape", "Held<T>"]);
     assert_eq!(needless_qualifiers(source), ["Shape::"]);
+}
+
+#[test]
+fn an_impls_parameters_that_are_its_structs_are_needless() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    let source = "use held\n\
+         impl<T> held::Held<T> { pub fn get(&self) -> i32 = 1 }\n\
+         trait Twice { pub fn twice(&self) -> i32 }\n\
+         impl<T is Copy> Twice for held::Held<T> { fn twice(&self) -> i32 = 4 }\n\
+         impl held::Held { pub fn two(&self) -> i32 = 2 }\n\
+         fn main() -> i32 { let h = held::Held { it: 1 }; h.get() + h.two() + h.twice() }\n";
+    std::fs::write(&file, source).unwrap();
+    std::fs::create_dir(dir.path().join("held")).unwrap();
+    std::fs::write(dir.path().join("held/held.som"), "pub struct Held<T> { pub it: T }\n").unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    let found: Vec<(Vec<String>, String)> = (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessImplParams(p) => {
+                let faded = w.faded().iter().map(|s| s.get_text().to_string()).collect();
+                Some((faded, p.shorter.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found, [
+        (vec!["<T>".to_string(), "<T>".to_string()], " held::Held".to_string()),
+        (Vec::new(), " Twice for held::Held where T is Copy".to_string()),
+    ]);
 }
 
 /// What's faded as doing nothing, each as its kind and the text faded.
@@ -842,7 +876,7 @@ fn the_name_an_at_for_gives_each_variant_is_not_unused() {
     let found = unused(&[(
         "main.som",
         "enum Kind { Red, Green }\n\
-         fn named<T: enum>(k: T) -> usize = match k { @for v in T { v => @name(v).len, } }\n\
+         fn named<T is enum>(k: T) -> usize = match k { @for v in T { v => @name(v).len, } }\n\
          fn main() -> i32 = named(Kind::Green) as i32 - 5\n",
     )]);
     assert_eq!(kinds(&found, "UnusedVariable"), Vec::<String>::new());
@@ -886,7 +920,7 @@ fn a_parameter_named_by_a_contract_or_a_part_is_not_unused() {
     let found = unused(&[(
         "main.som",
         "@contract kernel(i) => i < count, \"one of the runs\"\n\
-         fn each<F: fn(usize)>(count: usize, kernel: F) {}\n\
+         fn each<F is fn(usize)>(count: usize, kernel: F) {}\n\
          fn open(path: string, scale: f32) -> usize = path.len\n\
          fn main() -> i32 {\n\
              each(3, (_i) => {})\n\

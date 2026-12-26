@@ -1,7 +1,7 @@
 use som_ast::{Bound, BoundOn, Expr, Func, Generic, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::{Fix, msg};
-use som_lang::Builtin;
+use som_lang::{Builtin, IS_KEYWORD};
 use som_lexer::TokenKind;
 
 use super::signature;
@@ -61,6 +61,7 @@ impl Parser<'_> {
         };
         let defaults = std::mem::take(&mut self.param_defaults);
         let from_params = self.values_from_params(&mut generics, &params, returns);
+        let wheres = self.parse_where_clause()?;
         let body = self.parse_body(if prop { "property" } else { "function" })?;
         if returns.is_some() {
             self.settled_tail_returns(body);
@@ -76,6 +77,7 @@ impl Parser<'_> {
             self.param_default_funcs(defaults, &name, generics_at, &from_params, &mut params);
         let func = Func {
             generics,
+            wheres,
             params,
             from_params,
             returns,
@@ -167,6 +169,7 @@ impl Parser<'_> {
             bounds: Vec::new(),
             signature: None,
             default: None,
+            from: None,
         }
     }
 
@@ -436,41 +439,61 @@ impl Parser<'_> {
         Some(params)
     }
 
-    fn parse_generic(&mut self, with_defaults: bool, defaulted: &mut bool) -> Option<Generic> {
-        let name = self.parse_ident("a generic parameter name")?;
-        let (mut ty, mut bounds, mut signature) = (None, Vec::new(), None);
+    /// `T`, `T is Hash + Eq` or `N: usize`: a type parameter, with what it has to be, or a value parameter and
+    /// its type. `F is fn(&T) -> bool` is one that can be called so.
+    pub(super) fn parse_param_said(&mut self, what: &str) -> Option<Generic> {
+        let mut generic = Generic {
+            name: self.parse_ident(what)?,
+            ty: None,
+            bounds: Vec::new(),
+            signature: None,
+            default: None,
+            from: None,
+        };
         if self.eat(TokenKind::Colon) {
-            // `N: usize` is a value parameter; `T: Hash + Eq` a type that has to implement
-            // traits; `F: fn(&T) -> bool` one that can be called so.
-            if self.at_primitive_type() {
-                ty = Some(self.parse_type()?);
-            } else {
-                loop {
-                    if self.at(TokenKind::Fn) {
-                        let at = self.current_span();
-                        let written = self.parse_type()?;
-                        if signature.replace(written).is_some() {
-                            self.error_at(
-                                self.span_from(&at),
-                                "a parameter is called one way",
-                                "a second way to call it",
-                            );
-                        }
-                    } else {
-                        bounds.push(self.parse_bound()?);
+            generic.ty = Some(self.parse_type()?);
+        } else if self.ident_ahead(0) == Some(IS_KEYWORD) {
+            self.advance();
+            loop {
+                if self.at(TokenKind::Fn) {
+                    let at = self.current_span();
+                    let written = self.parse_type()?;
+                    if generic.signature.replace(written).is_some() {
+                        self.error_at(
+                            self.span_from(&at),
+                            "a parameter is called one way",
+                            "a second way to call it",
+                        );
                     }
-                    if !self.eat(TokenKind::Plus) {
-                        break;
-                    }
+                } else if matches!(self.peek(), TokenKind::Primitive(_)) {
+                    self.error_at(
+                        self.current_span(),
+                        msg![code(IS_KEYWORD), " names a trait, not one type"],
+                        msg![
+                            "an impl for this type alone names it: ",
+                            code(format!("impl List<{}> {{ … }}", self.peek_token().text))
+                        ],
+                    );
+                    self.advance();
+                } else {
+                    generic.bounds.push(self.parse_bound()?);
+                }
+                if !self.eat(TokenKind::Plus) {
+                    break;
                 }
             }
         }
+        Some(generic)
+    }
+
+    fn parse_generic(&mut self, with_defaults: bool, defaulted: &mut bool) -> Option<Generic> {
+        let generic = self.parse_param_said("a generic parameter name")?;
         let mut default = None;
         let at = self.current_span();
         if self.eat(TokenKind::Equals) {
             // A value parameter's is a value: `N: usize = 3`.
             default = Some(
-                match ty.is_some()
+                match generic.ty.is_some()
                     && matches!(
                         self.peek(),
                         TokenKind::Int | TokenKind::True | TokenKind::False
@@ -490,18 +513,12 @@ impl Parser<'_> {
         } else if *defaulted && with_defaults {
             // `<A = i32, B>`: which one does `<u8>` give?
             self.error_at(
-                name.span.clone(),
+                generic.name.span.clone(),
                 "a parameter without a default can't come after one with a default",
                 "give it a default, or move it before those that have one",
             );
         }
-        Some(Generic {
-            name,
-            ty,
-            bounds,
-            signature,
-            default,
-        })
+        Some(Generic { default, ..generic })
     }
 
     /// `Hash`, or a trait given arguments: `Call<&I::Item, bool>`.
@@ -516,7 +533,7 @@ impl Parser<'_> {
         if on != BoundOn::Type {
             self.advance();
         }
-        // `T: enum`: the standard library's `Enum`, which every enum has, by its full name.
+        // `T is enum`: the standard library's `Enum`, which every enum has, by its full name.
         let trait_ = if on == BoundOn::Type && self.at(TokenKind::Enum) {
             let span = self.current_span();
             self.advance();
@@ -550,6 +567,7 @@ impl Parser<'_> {
             span,
             on,
             as_type,
+            from: None,
         })
     }
 

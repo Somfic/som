@@ -2,6 +2,6 @@
 
 use som::task
 
-fn later<T: Parallel>(value: T) -> Job<i32> = task::run(value, _value => 1)
+fn later<T is Parallel>(value: T) -> Job<i32> = task::run(value, _value => 1)
 
 fn main() { let _job = later(1) }

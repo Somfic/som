@@ -1167,7 +1167,7 @@ pub(crate) fn named_constants(
     let plain_impl = |c: Id<som_ast::Const>| {
         (ast.modules.iter().flat_map(|m| &m.items)).any(|item| {
             matches!(item, som_ast::Item::Impl(i)
-                if i.consts.contains(&c) && i.target_args.is_empty() && i.trait_.is_none())
+                if i.consts.contains(&c) && i.generics.is_empty() && i.trait_.is_none())
         })
     };
     let mut consts: HashMap<TypeId, Vec<Id<som_ast::Const>>> = HashMap::new();

@@ -278,7 +278,7 @@ fn a_borrow_where_the_value_is_expected_loses_its_ampersand() {
 
 #[test]
 fn a_reference_to_a_type_parameter_needs_copy_first() {
-    // Requiring `T: Copy` needs the standard library's `Copy`, which these tests don't load:
+    // Requiring `T is Copy` needs the standard library's `Copy`, which these tests don't load:
     // without it there's no fix. The corpus has the rest.
     assert_eq!(mismatch_fix("fn f<T>(x: &T) -> T { x } fn main() {}"), None);
 }
@@ -299,7 +299,7 @@ fn moving_a_type_parameter_out_of_a_reference_is_an_error_even_unused() {
         matches!(errs[..], [TypeError::MoveOutOfReference { .. }]),
         "{errs:?}"
     );
-    // A borrow is fine. (`T: Copy` is too: see the corpus, which has the standard library.)
+    // A borrow is fine. (`T is Copy` is too: see the corpus, which has the standard library.)
     assert!(
         errors("struct P<T> { v: T } fn f<T>(p: &P<T>) -> &T { &p.v } fn main() {}").is_empty()
     );

@@ -29,9 +29,9 @@ fn halt() {
     c::abort()
 }
 
-pub fn assert_eq<T: Eq>(actual: T, expected: T) = assert_eq(actual, expected, "unmet assertion")
+pub fn assert_eq<T is Eq>(actual: T, expected: T) = assert_eq(actual, expected, "unmet assertion")
 
-pub fn assert_eq<T: Eq>(actual: T, expected: T, error_message: string) {
+pub fn assert_eq<T is Eq>(actual: T, expected: T, error_message: string) {
     if actual != expected @fail error_message
 }
 

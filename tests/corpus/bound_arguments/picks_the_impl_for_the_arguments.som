@@ -15,9 +15,9 @@ impl Score<bool> for Judge {
     fn score(&self, value: bool) -> i32 = if value { 10 } else { 0 };
 }
 
-fn of_number<J: Score<i32>>(judge: &J) -> i32 = judge.score(11);
+fn of_number<J is Score<i32>>(judge: &J) -> i32 = judge.score(11);
 
-fn of_flag<J: Score<bool>>(judge: &J) -> i32 = judge.score(true);
+fn of_flag<J is Score<bool>>(judge: &J) -> i32 = judge.score(true);
 
 fn main() -> i32 {
     let judge = Judge {};

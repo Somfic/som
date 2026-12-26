@@ -4,7 +4,7 @@
 /// every parameter has one: `Holder` is `Holder<i32>`, though `make` could make any.
 struct Holder<T = i32> { value: T }
 
-fn make<T: Default>() -> Holder<T> = Holder { value: T::default() }
+fn make<T is Default>() -> Holder<T> = Holder { value: T::default() }
 
 fn main() -> i32 {
     let h: Holder = make()

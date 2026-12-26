@@ -191,7 +191,7 @@ mod tests {
                           impl Size for Small { fn size(&self) -> i32 = one() }\n\
                           impl Size for Big { fn size(&self) -> i32 = one() + one() }\n\
                           fn one() -> i32 = 1\n\
-                          fn any_size<T: Size>(t: &T) -> i32 = t.size()\n\
+                          fn any_size<T is Size>(t: &T) -> i32 = t.size()\n\
                           @const LIMIT: i32 = @one()\n\
                           fn main() -> i32 { let s = Small { x: 1 }; any_size(&s) + s.size() + Big { x: LIMIT }.size() }\n";
 

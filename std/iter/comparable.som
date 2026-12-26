@@ -4,11 +4,11 @@ pub trait Comparable<Item>: Compare {
     fn of(item: Item) -> Self
 }
 
-impl<T: Compare> Comparable<T> for T {
+impl Comparable<T> for T where T is Compare {
     fn of(item: T) -> T = item
 }
 
-impl<T: Compare + Copy> Comparable<&T> for T {
+impl Comparable<&T> for T where T is Compare + Copy {
     fn of(item: &T) -> T = *item
 }
 
@@ -26,14 +26,14 @@ impl Truth<&bool> for bool {
     fn truth(item: & &bool) -> bool = **item
 }
 
-impl<T> Truth<T?> for bool {
+impl Truth<T?> for bool where T {
     fn truth(item: &(T?)) -> bool {
         let _held = item else return false
         true
     }
 }
 
-impl<T> Truth<&(T?)> for bool {
+impl Truth<&(T?)> for bool where T {
     fn truth(item: & &(T?)) -> bool {
         let _held = *item else return false
         true

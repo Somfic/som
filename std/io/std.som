@@ -1,11 +1,11 @@
 use som::c
 
-pub fn println<T: Display>(value: T) {
+pub fn println<T is Display>(value: T) {
     let text = "{value}"
     c::printf("%s\n", text.c_str)
 }
 
-pub fn print<T: Display>(value: T) {
+pub fn print<T is Display>(value: T) {
     let text = "{value}"
     c::printf("%s", text.c_str)
 }

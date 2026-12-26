@@ -1,8 +1,8 @@
 // expect: exit 13
 
-/// `T: Integer` is enough to compare, test for equality and add: `Integer` requires
+/// `T is Integer` is enough to compare, test for equality and add: `Integer` requires
 /// `Compare`, `Eq` and `Add`.
-fn largest_plus<T: Integer>(a: T, b: T, extra: T) -> T {
+fn largest_plus<T is Integer>(a: T, b: T, extra: T) -> T {
     if a == b { return a; }
     let larger = if a < b { b } else { a };
     larger + extra

@@ -46,10 +46,6 @@ impl Parser<'_> {
         }
     }
 
-    pub(crate) fn at_primitive_type(&self) -> bool {
-        matches!(self.peek(), TokenKind::Primitive(_))
-    }
-
     /// `<A, B>` after a struct's name in a type, if it's there. An argument is a type, or a
     /// value: `Buffer<64>`, `Socket<true>`.
     pub(crate) fn parse_type_args(&mut self) -> Option<Vec<Id<TypeExpr>>> {

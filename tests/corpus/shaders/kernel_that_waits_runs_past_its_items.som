@@ -6,7 +6,7 @@
 use som::gpu;
 
 @contract kernel(i) => i < items.len, "a position in it"
-fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+fn fill<F is fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
 
 fn main() {
     let weights: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };

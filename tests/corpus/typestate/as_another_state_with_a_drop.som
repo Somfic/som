@@ -11,7 +11,7 @@ impl Guard<Held> {
     fn release(self) -> Guard<Free> = self as Guard<Free>;
 }
 
-impl<L: Lock> Drop for Guard<L> {
+impl Drop for Guard {
     fn drop(&mut self) {
         *.drops = *.drops + 1;
     }

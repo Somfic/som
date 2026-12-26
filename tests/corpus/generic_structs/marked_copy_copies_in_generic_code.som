@@ -1,12 +1,12 @@
 // expect: exit 0
 
-/// A generic struct marked `@Copy` copies in code that asks `P: Copy`, as it does where `P` is known.
+/// A generic struct marked `@Copy` copies in code that asks `P is Copy`, as it does where `P` is known.
 @Copy
 struct Made<P> { version: u32, pipeline: P, spare: P?, both: [P; 2] }
 
 struct Holds<P> { current: Made<P>, all: List<Made<P>> }
 
-impl<P: Copy> Holds<P> {
+impl Holds where P is Copy {
     fn start(&mut self, first: Made<P>) {
         .current = first
         .all.push(first)

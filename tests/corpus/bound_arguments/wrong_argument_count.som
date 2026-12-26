@@ -5,4 +5,4 @@ trait Test<T> {
     fn test(&self, value: &T) -> bool;
 }
 
-fn check<P: Test<i32, bool>>(test: &P) -> bool = test.test(&1);
+fn check<P is Test<i32, bool>>(test: &P) -> bool = test.test(&1);

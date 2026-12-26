@@ -2,10 +2,10 @@
 
 use som_ast::{
     BinOp, Const, Expr, Func, Generic, Id, Ident, Impl, Item, Path, Pattern, PatternFields, Stmt,
-    Trait, TypeExpr,
+    ModuleId, Trait, TypeExpr,
 };
 use som_base::message::code;
-use som_base::msg;
+use som_base::{Fix, Span, msg};
 use std::collections::HashMap;
 
 use crate::error::AttributePlace;
@@ -285,7 +285,7 @@ impl<'a> Resolver<'a> {
     }
 
     /// Each trait's supertraits, before anything that could name a type through one:
-    /// `C::Item` of a `C: IndexMut` is `Index`'s, wherever the two are written.
+    /// `C::Item` of a `C is IndexMut` is `Index`'s, wherever the two are written.
     fn resolve_supers(&mut self) {
         let ast = self.ast;
         let from = self.from.unit;
@@ -346,7 +346,7 @@ impl<'a> Resolver<'a> {
 
     /// Generic parameters `generics`, defined as `defs`: their types, defaults and bounds.
     /// Every bound's trait comes before any bound's arguments, which can name what another
-    /// parameter's trait has: `P: Call<&I::Item, bool>`.
+    /// parameter's trait has: `P is Call<&I::Item, bool>`.
     fn resolve_generics(&mut self, generics: &'a [Generic], defs: &[DefId]) {
         let mut given = Vec::new();
         let mut called = Vec::new();
@@ -354,10 +354,14 @@ impl<'a> Resolver<'a> {
         let mut assoc_given = Vec::new();
         for (generic, &def) in generics.iter().zip(defs) {
             if let Some(signature) = generic.signature {
-                called.push((def, signature));
+                called.push((def, signature, generic.from));
             }
             if let Some(ty) = generic.ty {
-                self.resolve_type(ty);
+                if let Some(error) = self.trait_as_type(generic, ty) {
+                    self.errors.push(error);
+                    continue;
+                }
+                self.seen_from(generic.from, |r| r.resolve_type(ty));
             }
             if let Some(default) = generic.default {
                 self.resolve_type(default);
@@ -365,15 +369,15 @@ impl<'a> Resolver<'a> {
             let mut traits = Vec::new();
             let mut of_fields = Vec::new();
             for bound in &generic.bounds {
-                // `P: Predicate`, an alias of a function's type: called that way.
-                if let Some(signature) = self.signature_alias(bound) {
+                // `P is Predicate`, an alias of a function's type: called that way.
+                if let Some(signature) = self.seen_from(bound.from, |r| r.signature_alias(bound)) {
                     match bound.args.is_empty() {
                         true => aliased.push((def, signature)),
-                        false => called.push((def, signature)),
+                        false => called.push((def, signature, bound.from)),
                     }
                     continue;
                 }
-                let Some(trait_) = self.resolve_path(&bound.trait_, Expect::Trait) else {
+                let Some(trait_) = self.seen_from(bound.from, |r| r.resolve_path(&bound.trait_, Expect::Trait)) else {
                     continue;
                 };
                 if bound.on != som_ast::BoundOn::Type {
@@ -382,10 +386,10 @@ impl<'a> Resolver<'a> {
                 }
                 traits.push(trait_);
                 if !bound.args.is_empty() {
-                    given.push((def, trait_, &bound.args));
+                    given.push((def, trait_, bound));
                 }
                 if !bound.assoc.is_empty() {
-                    assoc_given.push((def, trait_, &bound.assoc));
+                    assoc_given.push((def, trait_, bound));
                 }
             }
             if !traits.is_empty() {
@@ -395,17 +399,17 @@ impl<'a> Resolver<'a> {
                 self.names.set_field_bounds(def, of_fields);
             }
         }
-        for (def, trait_, args) in given {
-            args.iter().for_each(|&arg| self.resolve_type(arg));
-            self.names.set_bound_args(def, trait_, args.clone());
+        for (def, trait_, bound) in given {
+            self.seen_from(bound.from, |r| bound.args.iter().for_each(|&arg| r.resolve_type(arg)));
+            self.names.set_bound_args(def, trait_, bound.args.clone());
         }
-        for (def, trait_, assoc) in assoc_given {
+        for (def, trait_, bound) in assoc_given {
             let DefKind::Trait(t) = self.names.def(trait_).kind else {
                 continue;
             };
             let mut found = Vec::new();
-            for (name, ty) in assoc {
-                self.resolve_type(*ty);
+            for (name, ty) in &bound.assoc {
+                self.seen_from(bound.from, |r| r.resolve_type(*ty));
                 let index = (self.names.trait_types(t).iter())
                     .position(|&d| self.names.def(d).name == name.name);
                 match index {
@@ -424,8 +428,8 @@ impl<'a> Resolver<'a> {
             }
             self.names.set_assoc_bounds(def, trait_, found);
         }
-        for (def, signature) in called {
-            self.resolve_type(signature);
+        for (def, signature, from) in called {
+            self.seen_from(from, |r| r.resolve_type(signature));
             self.names.set_signature(def, signature);
         }
         // Already resolved where the alias is: in a trait, of its own `Self`.
@@ -434,8 +438,52 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// For a bound naming an alias of a function's type, `P: Predicate`: that type; given
-    /// arguments, `P: Predicate<&T>`, the bound itself read as a type, the alias expanded with
+    /// `T: Hash`: a trait where the type of a value goes, which `is` says of a type.
+    fn trait_as_type(&self, generic: &Generic, ty: Id<TypeExpr>) -> Option<ResolveError> {
+        let TypeExpr::Named { path, .. } = &self.ast.types[ty] else {
+            return None;
+        };
+        let [only] = &path.segments[..] else {
+            return None;
+        };
+        if self.lookup(&only.name, Expect::Type).is_some() {
+            return None;
+        }
+        self.lookup(&only.name, Expect::Trait)?;
+        let name = &generic.name;
+        let to = Span::from_range(
+            name.span.start_offset + name.span.length..only.span.start_offset,
+            name.span.source.clone(),
+        );
+        let written = format!("{} is {}", name.name, only.name);
+        Some(ResolveError::UnknownType {
+            name: only.name.to_string(),
+            span: only.span.clone(),
+            help: Some(msg![
+                "it's a trait: ",
+                code(":"),
+                " gives the type of a value, ",
+                code("N: usize"),
+                ", and ",
+                code(som_lang::IS_KEYWORD),
+                " what a type is"
+            ]),
+            fixes: vec![Fix::replace(msg!["change to ", code(written)], to, " is ".to_string())],
+        })
+    }
+
+    /// `look`, naming what's seen in module `from`, if it's not this one: what a struct says of its parameters,
+    /// for an impl of it elsewhere.
+    fn seen_from<T>(&mut self, from: Option<ModuleId>, look: impl FnOnce(&mut Self) -> T) -> T {
+        let here = self.cx.module;
+        self.cx.module = from.unwrap_or(here);
+        let found = look(self);
+        self.cx.module = here;
+        found
+    }
+
+    /// For a bound naming an alias of a function's type, `P is Predicate`: that type; given
+    /// arguments, `P is Predicate<&T>`, the bound itself read as a type, the alias expanded with
     /// them when lowered.
     fn signature_alias(&self, bound: &som_ast::Bound) -> Option<Id<TypeExpr>> {
         let [name] = &bound.trait_.segments[..] else {

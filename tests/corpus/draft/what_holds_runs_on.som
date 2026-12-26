@@ -31,7 +31,7 @@ fn narrow(n: i64) -> u8 { let b: u8 = n; b }
 fn less(n: i32) -> i32 = below(n)
 
 @draft
-fn nth<T: Copy>(xs: &List<T>, i: usize) -> T = xs[i]
+fn nth<T is Copy>(xs: &List<T>, i: usize) -> T = xs[i]
 
 fn main() -> i32 {
     let bag = Bag { items: [1, 2, 3] }

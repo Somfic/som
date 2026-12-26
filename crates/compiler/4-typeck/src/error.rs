@@ -537,7 +537,7 @@ pub enum TypeError {
         instead: Option<String>,
         span: Span,
     },
-    /// `where(is_odd)` for an `F: fn(&i32) -> bool` of what isn't called that way.
+    /// `where(is_odd)` for an `F is fn(&i32) -> bool` of what isn't called that way.
     NotCalledSo {
         ty: Message,
         signature: String,
@@ -608,7 +608,7 @@ pub enum TypeError {
         name: String,
         span: Span,
     },
-    /// `T: @fields Eq` anywhere but the parameter an implementation for every type is for.
+    /// `T is @fields Eq` anywhere but the parameter an implementation for every type is for.
     FieldsBoundMisplaced {
         name: String,
         span: Span,
@@ -706,7 +706,7 @@ pub enum TypeError {
         span: Span,
     },
     /// A method or property only some of the struct's types have: `x` in
-    /// `impl<T> Vector<T, 1>`.
+    /// `impl Vector<T, 1> where T`.
     NotOnImplTarget {
         ty: Message,
         /// `"method"` or `"property"`.
@@ -725,7 +725,7 @@ pub enum TypeError {
         parens: Option<Span>,
     },
     /// `*item` of a `&T`, in generic code where `T` may be a type that moves: taking it would
-    /// leave the reference's owner with a value someone else now owns. `fix` requires `T: Copy`.
+    /// leave the reference's owner with a value someone else now owns. `fix` requires `T is Copy`.
     MoveOutOfReference {
         place: String,
         ty: Message,

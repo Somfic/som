@@ -454,7 +454,7 @@ mod tests {
     fn closure_parameters_are_hinted_with_their_types() {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.som");
-        let text = "fn apply<F: fn(i32, i32) -> i32>(f: F) -> i32 = f(1, 2);\n\
+        let text = "fn apply<F is fn(i32, i32) -> i32>(f: F) -> i32 = f(1, 2);\n\
                     fn main() -> i32 {\n    let a: &[i32] = [1, 2, 3, 4];\n    \
                     let b = a.iter().where(x => *x % 2 == 0);\n    \
                     apply((m, n: i32) => m + n)\n}\n";
@@ -512,7 +512,7 @@ mod tests {
                     fn nothing() { }\n\
                     impl Rect {\n    prop half = self.w / 2;\n    prop pair: Pair = Pair { a: self.w };\n}\n\
                     struct Pair<T> { a: T }\n\
-                    impl<T> Pair<T> {\n    fn of(a: T) = Pair { a: a };\n    fn other(self) = Pair { a: 1 };\n}\n\
+                    impl Pair {\n    fn of(a: T) = Pair { a: a };\n    fn other(self) = Pair { a: 1 };\n}\n\
                     fn main() -> i32 { double(Rect { w: 1 }.area) }\n";
         std::fs::write(&main, text).unwrap();
         let analysis = som_driver::analyze(&dir, &som_driver::Options::default());

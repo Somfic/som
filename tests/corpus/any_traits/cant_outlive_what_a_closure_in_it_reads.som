@@ -2,10 +2,10 @@
 
 /// A closure lends what it captures, and so does an `any` holding one.
 trait Work { pub fn go(&self) -> usize }
-struct Task<F: fn() -> usize> { run: F }
-impl<F: fn() -> usize> Work for Task<F> { fn go(&self) -> usize = (.run)() }
+struct Task<F is fn() -> usize> { run: F }
+impl Work for Task { fn go(&self) -> usize = (.run)() }
 
-fn later<F: fn() -> usize>(run: F) -> any Work = Task { run }
+fn later<F is fn() -> usize>(run: F) -> any Work = Task { run }
 
 fn made() -> any Work {
     let mut xs: List<i32> = List::empty()

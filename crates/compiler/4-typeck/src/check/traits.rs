@@ -168,14 +168,14 @@ impl Checker<'_> {
             let trait_ = def.trait_;
             let blanket = def.blanket;
             let target = match (block.target_ty, blanket) {
-                // `impl<C: Index> IterRef for C`: for its parameter, whatever it turns out to be.
+                // `impl IterRef for C where C is Index`: for its parameter, whatever it turns out to be.
                 (_, Some(param)) => Some(self.u.intern(Ty::Param(param))),
                 (Some(ty), None) => Some(self.lower(ty)),
                 (None, None) => def
                     .owner
                     .and_then(|owner| match self.names.def(owner).kind {
                         DefKind::Struct(s) => {
-                            // `impl<T> Pair<T>` written as `impl Pair`: its parameters, in order.
+                            // `impl Pair<T> where T` written as `impl Pair`: its parameters, in order.
                             let expected = self.names.struct_params(s).len();
                             // `impl Quat` of a `Quat<T = f32>` is of a `Quat<f32>`, its default.
                             let by_defaults = params.is_empty()
@@ -196,7 +196,7 @@ impl Checker<'_> {
                             };
                             Some(self.u.intern(Ty::Struct(owner, args)))
                         }
-                        // A distinct type: itself, with its arguments; `impl<N: usize> Color<N>`
+                        // A distinct type: itself, with its arguments; `impl Color<N> where N: usize`
                         // written as `impl Color` takes the block's parameters in order.
                         DefKind::Distinct { .. } => {
                             let expected =
@@ -610,7 +610,7 @@ impl Checker<'_> {
     /// implementation: `ListIntoIter<i32>::Item` is `i32`. One of a type parameter, or of a type
     /// not known yet, stays as it is.
     /// `ty` with the associated types of blanket impl `index`'s own trait, of its parameter
-    /// `target`, as it says them: `C::Iter` in `impl<C: Index> IterRef for C`'s methods is
+    /// `target`, as it says them: `C::Iter` in `impl IterRef for C where C is Index`'s methods is
     /// its `type Iter`. Nothing else knows them: `C` could be any type.
     fn own_assoc(&mut self, index: ImplId, target: TypeId, ty: TypeId) -> TypeId {
         let ty = self.u.shallow(ty);
@@ -649,7 +649,7 @@ impl Checker<'_> {
         else {
             return inner;
         };
-        // `J::Item` of `J: Iterator<Item = T>`: the `T` the bound says.
+        // `J::Item` of `J is Iterator<Item = T>`: the `T` the bound says.
         if let Ty::Param(param) = *self.u.shallow_ty(base)
             && let Some(said) = self.assoc_bounds.get(&(param, trait_))
             && let Some(&(_, ty)) = said.iter().find(|&&(i, _)| i == index)
@@ -708,7 +708,7 @@ impl Checker<'_> {
         if self.is_by_contents(trait_) && !matches!(self.u.get(ty), Ty::Param(_)) {
             return self.unfit(ty, trait_).is_none();
         }
-        // `T: enum`: every enum is one, and nothing else.
+        // `T is enum`: every enum is one, and nothing else.
         if self.names.lang_of(trait_) == Some(LangTrait::Enum)
             && !matches!(self.u.get(ty), Ty::Param(_) | Ty::Error)
         {
@@ -751,7 +751,7 @@ impl Checker<'_> {
     }
 
     /// The traits blanket implementations give type parameter `param`, its bounds meeting
-    /// theirs: `Adapters` for `I: Iterator`, through `impl<I: Iterator> Adapters for I`.
+    /// theirs: `Adapters` for `I is Iterator`, through `impl Adapters for I where I is Iterator`.
     fn blanket_traits_of(&self, param: DefId) -> Vec<DefId> {
         (self.impls.iter())
             .filter(|info| info.attribute.is_none())
@@ -771,7 +771,7 @@ impl Checker<'_> {
     }
 
     /// What a bound written without arguments gives its trait, for `this`: its defaults, when
-    /// it has parameters and each has one. `T: Multiply` is `T: Multiply<T, T>`, not any
+    /// it has parameters and each has one. `T is Multiply` is `T is Multiply<T, T>`, not any
     /// `Multiply`, which `string`'s `Multiply<usize>` would be. Otherwise none, any will do.
     fn default_bound_args(&mut self, trait_: DefId, this: TypeId, span: Span) -> Vec<TypeId> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
@@ -784,7 +784,7 @@ impl Checker<'_> {
         self.trait_args(trait_, t, this, Vec::new(), span)
     }
 
-    /// Struct `s`'s type arguments `args` have to meet their bounds: `Parser<L: Enum>` isn't
+    /// Struct `s`'s type arguments `args` have to meet their bounds: `Parser<L is Enum>` isn't
     /// made of a `string`. Checked once they're known.
     pub(super) fn require_struct_bounds(&mut self, s: Id<som_ast::Struct>, args: &[TypeId], span: Span) {
         let names = self.names;
@@ -848,7 +848,7 @@ impl Checker<'_> {
                 self.deferred
                     .obligations
                     .push((arg, trait_, given, span.clone(), Some(func)));
-                // `J: Iterator<Item = A::Item>`: what's given for `J` gives those.
+                // `J is Iterator<Item = A::Item>`: what's given for `J` gives those.
                 for (index, said) in self
                     .assoc_bounds
                     .get(&(param, trait_))
@@ -875,7 +875,7 @@ impl Checker<'_> {
 
     /// `ty`, a bound of `param`, in terms of the parameters of the method `param` is of. Each
     /// method of an impl has its own copies of the impl's parameters, but a bound written on
-    /// the impl, `impl<T, F: fn(usize) -> T>`, is one type for all of them, resolved to one
+    /// the impl, `impl  where T, F is fn(usize) -> T`, is one type for all of them, resolved to one
     /// method's `T`: each other method's copy of a parameter of the impl is its own.
     fn in_own_method(&mut self, param: DefId, ty: TypeId) -> TypeId {
         let names = self.names;
@@ -961,7 +961,7 @@ impl Checker<'_> {
         }
     }
 
-    /// What each function given for an `F: fn(&T) -> O` gives, for `O`: told before
+    /// What each function given for an `F is fn(&T) -> O` gives, for `O`: told before
     /// `check_called` does, as a closure's is, so `let text: string = numbers.map(to_char)`
     /// knows what it collects. Left to `check_called` to report what doesn't fit.
     pub(super) fn infer_from_called(&mut self) {
@@ -978,9 +978,9 @@ impl Checker<'_> {
         }
     }
 
-    /// What's given for `F: fn(&T) -> bool` has to be called so: a function that is, its
+    /// What's given for `F is fn(&T) -> bool` has to be called so: a function that is, its
     /// address, or a parameter called so too. Working that out can decide a generic
-    /// function's type arguments: `to_text` given for an `F: fn(i32) -> string`.
+    /// function's type arguments: `to_text` given for an `F is fn(i32) -> string`.
     pub(super) fn check_called(&mut self) {
         for (ty, signature, span) in std::mem::take(&mut self.deferred.called) {
             let ty = self.normalize_assoc(ty);
@@ -1007,7 +1007,7 @@ impl Checker<'_> {
 
     /// Lowers what every bound gives its trait, `[&I::Item, bool]` for `P: Call<&I::Item,
     /// bool>`, with the trait's defaults for what it leaves out.
-    /// Each impl's bounds on its parameters with their arguments, `S: Holds<T>`, which
+    /// Each impl's bounds on its parameters with their arguments, `S is Holds<T>`, which
     /// `lower_bound_args` has lowered, for an impl to be taken only where they're met.
     pub(super) fn note_impl_bound_args(&mut self) {
         for (index, _) in self.own_impls() {
@@ -1091,7 +1091,7 @@ impl Checker<'_> {
     }
 
     /// What bounds say associated types are, now that the types given are known: `J::Item`
-    /// has to be the `A::Item` of `J: Iterator<Item = A::Item>`.
+    /// has to be the `A::Item` of `J is Iterator<Item = A::Item>`.
     pub(super) fn check_assoc_equal(&mut self) {
         for (found, said, span) in std::mem::take(&mut self.deferred.assoc_equal) {
             let found = self.normalize_assoc(found);
@@ -1243,7 +1243,7 @@ impl Checker<'_> {
     }
 
     /// `let a = [1, 2, 3].product();`: the types implementing `trait_<given>`, for a type
-    /// nothing else decides. `Product<&i32>` only `impl<T: Multiply + One> Product<&T> for T`
+    /// nothing else decides. `Product<&i32>` only `impl Product<&T> for T where T is Multiply + One`
     /// gives, for `i32`.
     fn implementers(&mut self, trait_: DefId, given: &[TypeId]) -> Implementers {
         // Without arguments nothing narrows it; a language trait numbers have built in, which
@@ -1279,7 +1279,7 @@ impl Checker<'_> {
             if !fits {
                 continue;
             }
-            // `impl<T> Test<i32> for T`: any type is one.
+            // `impl Test<i32> for T where T`: any type is one.
             let Some(bound) = bound.into_iter().collect::<Option<Vec<TypeId>>>() else {
                 return Implementers::Many;
             };

@@ -4,7 +4,7 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
 
 ## Compile-time evaluation
 
-- [x] **A default method of a generic trait calling another method of the trait panicked lowering.** `trait Named<F> { pub fn name(&self) -> string; pub fn id(&self) -> string = self.name() }` with `impl Named<i32> for A`: "no implementation of trait method `name` for <A, {unknown}>" at `6-lower/src/instances.rs`, whether the value was an `any Named<i32>` or a `T: Named<i32>`. A trait without parameters was fine. Inside a trait's methods `Self` has the trait as a bound (`bodies.rs`) but nothing said with what arguments, so `settle_trait_args` left the call's `F` undecided; `lower_bound_args` now records `Self: Named<F>` with the method's own copies of the trait's parameters. Test: `any_traits/default_method_of_a_generic_trait_calls_the_trait` (2026-12-07).
+- [x] **A default method of a generic trait calling another method of the trait panicked lowering.** `trait Named<F> { pub fn name(&self) -> string; pub fn id(&self) -> string = self.name() }` with `impl Named<i32> for A`: "no implementation of trait method `name` for <A, {unknown}>" at `6-lower/src/instances.rs`, whether the value was an `any Named<i32>` or a `T is Named<i32>`. A trait without parameters was fine. Inside a trait's methods `Self` has the trait as a bound (`bodies.rs`) but nothing said with what arguments, so `settle_trait_args` left the call's `F` undecided; `lower_bound_args` now records `Self: Named<F>` with the method's own copies of the trait's parameters. Test: `any_traits/default_method_of_a_generic_trait_calls_the_trait` (2026-12-07).
 - [ ] Loading a model while compiling, `@obj::Model::read("sponza.obj")` (2026-12-04, from
   `example/sponza`): today it can't be. A result can't hold a `List` (`ConstHoldsMemory`): bake
   lists into the program as static arrays. The interpreter would take minutes over a 30 MB file
@@ -84,8 +84,8 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
   Fixed (2026-12-06): `text_parts` counts the braces nested in a value.
 - [x] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
   Fixed (2026-12-06): "a `match` arm can't have a guard", once, with how to write it; the rest of the `match` is read.
-- [x] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
-  Fixed (2026-12-06): a bound written without arguments takes the trait's defaults, `T: Multiply` is `Multiply<T, T>`, so `string`'s `Multiply<usize>` isn't one.
+- [x] **A bound a type doesn't meet crashes lowering.** `fn square<T is Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
+  Fixed (2026-12-06): a bound written without arguments takes the trait's defaults, `T is Multiply` is `Multiply<T, T>`, so `string`'s `Multiply<usize>` isn't one.
 - [x] **A list literal can't make a `List<any Trait>` of different types.** `let names: List<any MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29). Fixed (2026-12-06): a collection literal's elements are what's expected of them when that's an `any`, through `&[…]` too (`any_traits/list_literal_of_different_types`).
 - [x] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29). Works now (2026-12-06): a temporary's loans end when it won't be read again (`borrow_check/lookup_by_a_reference_to_a_temporary`).
 - [x] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@contract result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29). Both proven now (2026-12-08).
@@ -214,7 +214,7 @@ needed by the `@gpu` work too.
 - [x] **`[0 as u32; DEPTH]` in a shader is "the GPU has no `i128`".** The literal before `as` is taken as an `i128` instead of the type it's converted to; on the CPU it's fine. `std/gpu/ray/ray.som`'s walk writes `let mut stack: [u32; DEPTH] = [0; DEPTH]` instead (2026-12-04).
   Fixed (2026-12-06): a literal that fits the type it's converted to is of that type.
 - [ ] **A closure in a shader can't capture a buffer.** One capturing a `&gpu::Buffer`, or a struct holding one, is "the GPU has no a `&Buffer<Instance>` inside a struct" (the wording's off too: "no a"). A closure's captures are a struct, and a reference to a buffer can't be in one, though a function taking it as a `&` parameter is bound. `std/gpu/ray/ray.som` passes the scene to its closures as a parameter instead, `(scene, item, far) => …` (2026-12-04).
-  Partly fixed (2026-12-19): a shader or kernel that captures a closure and calls it, `light(x)`, as a kernel given `L: fn(Vec2i) -> Vec4` does in `post::Exposure`, with the closure capturing `&gpu::Image`s. It was "the host can't give the GPU `light`": `uniform_leaves` (`6-lower/src/uniforms.rs`) went into a closure only at the top, and dereferenced lent captures only there; and the shader's `own_struct` left a closure out, so its handles weren't bound by their path. Now a closure is gone into at any depth, as a struct is, and its lent captures are what they refer to. Corpus: `shaders/a_shader_closure_calls_a_closure_it_captures`; `post/tests.som` runs one on a GPU. The case above, a closure capturing a struct that holds buffers, is not looked at again.
+  Partly fixed (2026-12-19): a shader or kernel that captures a closure and calls it, `light(x)`, as a kernel given `L is fn(Vec2i) -> Vec4` does in `post::Exposure`, with the closure capturing `&gpu::Image`s. It was "the host can't give the GPU `light`": `uniform_leaves` (`6-lower/src/uniforms.rs`) went into a closure only at the top, and dereferenced lent captures only there; and the shader's `own_struct` left a closure out, so its handles weren't bound by their path. Now a closure is gone into at any depth, as a struct is, and its lent captures are what they refer to. Corpus: `shaders/a_shader_closure_calls_a_closure_it_captures`; `post/tests.som` runs one on a GPU. The case above, a closure capturing a struct that holds buffers, is not looked at again.
 - [ ] **A kernel can't capture a `&` to a struct of buffers.** In `fn check(traced: &ray::Traced) { gpu.fill(&mut seen, (p) => traced.trace(…)) }`, it's "`Traced::trace(…)` is given a buffer that isn't one captured"; capturing the struct itself, where it's owned, works. `example/raytrace` fills its picture in `main` because of it (2026-12-04).
 - [ ] `@vertex` shaders, and drawing a vertex+fragment pair (meshes).
 - [x] Textures: `gpu::Texture` uniforms → `sampler2D`, `t.sample(uv)`, raylib adapter binds them (2026-11-21).
@@ -268,7 +268,7 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [x] A texture in a nested uniform struct: declared as `<Struct>_uniform` with its sampler, made without it, read as `material.image` (2026-11-21).
 - [x] Shaders as closures: captures are the uniforms (`gpu::Shader::closure`, `RaylibShader::empty()` + `fullscreen(closure)`); `gpu::each_uniform`'s body is written by lowering for each struct or closure, names and all (2026-11-21).
 - [ ] Arrays of structs as uniforms; a texture in a struct the uniforms hold twice.
-- [x] A shader closure's parameter type is inferred, `(frag) =>`: `RaylibShader::empty()` is in an impl bounded by `U: fn(Fragment) -> Vector<4, f32>`, which gives `U`'s variable that signature (2026-11-22).
+- [x] A shader closure's parameter type is inferred, `(frag) =>`: `RaylibShader::empty()` is in an impl bounded by `U is fn(Fragment) -> Vector<4, f32>`, which gives `U`'s variable that signature (2026-11-22).
 - [ ] Calling `each` with the old two-parameter callback says "can't match an unknown type" about the `match` inside, not that the callback takes three.
 - [x] Capturing `g` (which doesn't copy) in a shader closure: the error names the parts it reads that copy, `let camera = g.camera;` (2026-11-22).
 - [x] Disjoint captures, for every closure: one reading `g.camera` of a `g` that doesn't copy captures `g.camera` (the shortest part read that copies, else what's read, lent), so `g` can change while the closure lives. typeck works out the parts (`ClosureSig::captures`, `uses`); lowering reads each from its place (2026-11-22).
@@ -410,7 +410,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] Tuples go up to 8 values (`Tuple2` to `Tuple8`, written out by hand). An `@for N in 2..9`
       around items that can write a struct's generics and fields N times, or variadic generics,
       would end both the limit and the copies.
-- [ ] A struct given where `T: enum` is needed says "`Point` doesn't implement `Enum`"; it
+- [ ] A struct given where `T is enum` is needed says "`Point` doesn't implement `Enum`"; it
       would read better as "`Point` isn't an enum".
 
 ## Facts above variants (2026-12-01)
@@ -437,12 +437,12 @@ matched to parameters by their enum: `Color<Linear>`.)
 ## Integers of any width (2026-12-01)
 
 - [ ] `impl u8 { … }`'s methods, `min`, `max`, `pow`, `gcd`, `abs`, are written per width
-      (`@for T in [u8, …]`): a `u4` has none. An `impl<T: Integer> T { … }` would give
+      (`@for T in [u8, …]`): a `u4` has none. An `impl T where T is Integer { … }` would give
       every width them, if inherent blanket impls existed.
 - [ ] `u4::parse` and the like: `parse.som` has `i32`, `u8` and `usize` only.
 - [ ] A `u4` is shown through `i128`: dividing by 10 at 128 bits, slower than it needs.
-- [ ] `T: Integer` lets generic code convert with `as`; not yet arithmetic on `T` itself,
-      `a + b` of two `T`s, without `T: Add`.
+- [ ] `T is Integer` lets generic code convert with `as`; not yet arithmetic on `T` itself,
+      `a + b` of two `T`s, without `T is Add`.
 - [ ] A user type named `u4` can't be named: the width wins.
 - [ ] `@const SIZE = (width: 64, height: 32)` fixes its numbers as `i32` where it's defined:
       `byte % SIZE.width` is "can't apply `%` to `u8` and `i32`", where `@const W = 64`
@@ -918,7 +918,7 @@ they may come from that.
 - [ ] **`@name(v)` and `v(b)` inside `@for f in v { … }` aren't expanded;** `b.f` in a variant arm is
   only rewritten after an earlier `v(b)` in the same body; `let mut b.f = none` inside the loop
   declares a local named after the field (`b__0`).
-- [x] **`@if T: Enum { … } else { … }` in an attribute loop panics the parser** ("the parser is
+- [x] **`@if T is Enum { … } else { … }` in an attribute loop panics the parser** ("the parser is
   stuck"); `@if` alone works. `@for (i, T) in [u8, u16] { … }` at item level is rejected; `@Dessert`
   can't be written qualified (`@dessert::Dessert`: "missing `(`").
   Fixed (2026-12-06) as far as the panic: an `else` there is an error saying it can't be said yet.
@@ -1343,7 +1343,7 @@ False errors (safe, but rejected):
 - [ ] **A trait's methods are file-private or `pub`, nothing between.** `mod fn` in a trait is an error ("a trait's methods are as visible as the trait"), yet a method without `pub` can't be called with `.` from another file of the same module. Splitting `wgpu.som` made `Attribute::format`/`bytes` (a `pub` trait) and `Texel`'s methods `pub` only so `material.som` could call them, which puts them in the package's API. `mod fn` in a trait should mean callable within the module.
 
 ### Found writing vertex shaders as closures (2026-12-18)
-- [ ] **`gpu::Shaders` doesn't tie its two closures together.** Nothing in `Shaders<V, F>` says that what `V` passes on is what `F` takes: only `Material::closures`' bounds do, so `gpu::vertex(&pair)` alone takes any pair. `passed: 0.0` in a vertex closure that isn't bounded is an `f64`, and the shader compiler then says it can't be passed on. A struct can't bound its type parameters by each other (`V: fn(A) -> Vertex<S>, F: fn(S) -> P`, with `S` not a parameter of the struct).
+- [ ] **`gpu::Shaders` doesn't tie its two closures together.** Nothing in `Shaders<V, F>` says that what `V` passes on is what `F` takes: only `Material::closures`' bounds do, so `gpu::vertex(&pair)` alone takes any pair. `passed: 0.0` in a vertex closure that isn't bounded is an `f64`, and the shader compiler then says it can't be passed on. A struct can't bound its type parameters by each other (`V is fn(A) -> Vertex<S>, F is fn(S) -> P`, with `S` not a parameter of the struct).
 - [ ] **A closure asked for alone and as one of a `gpu::Shaders` is compiled once, as the pair's.** `mir.paired` is keyed by the shader's function, as `mir.stages` is. Rarely hit (a pair is written as a struct literal), but the request should be the key, not the shader.
 - [ ] **`Material::closures` draws a colour only.** No `closure_targets` (`Targets<T>`) or depth-only one yet. It compiles the pair in `load`, where `gpu::vertex(uniforms)` is instantiated for every material's `U`, the plain structs' too, which only fail if run (they aren't: their sources are set where they're made).
 
@@ -1361,8 +1361,8 @@ False errors (safe, but rejected):
 - [x] **A struct written without its arguments in a `let` annotation ignored their defaults**: `let cube: gpu::Cube = gpu.cube(8, 2)` left `T` and `S` to be worked out, and nothing did. One whose every parameter has a default is now that type; `List`, with none, is still worked out from the value.
 - [x] **`Color<Linear>` was ambiguous where the program had a variant `Linear` of its own** (rndr wrote `Color<ColorSpace::Linear>`): a bare variant argument is now looked up in the enum of the parameter it goes to, `S: ColorSpace` (`Names::value_type`), placed as typeck places it.
 
-- [x] **An impl's bounds on its parameters weren't checked when it was taken for a type.** `impl<T: Four> Can for W<T>` made `W<B>` a `Can` though `B` isn't `Four`, and an inherent impl's methods (`impl<T, S: Can<T>> Box<T, S>`) were a type's whose arguments didn't meet them, so `mask.written()` compiled for a byte mask. Fixed in typeck (`ImplInfo::bounds`, checked in `find_impl_within`), which found that a distinct integer wasn't `Copy` to a blanket impl's bound (`Score: CopyOf<&Score>`), fixed too.
-- [x] **An impl's bound with arguments was checked as the trait alone**: `impl<T, S: Holds<T>> …` took `S` for any `Holds`. Its arguments are now what the impl's parameters were matched to (`impls::applied`), `I::Item` through the impl that gives it. Bounds written on an impl were resolved once per method, naming the last method's copy of the impl's parameters; `Checker::in_impl` maps them back. Still any: an argument made of known types into one that's never been made, `Holds<Vec<Foo>>` with no `Vec<Foo>` anywhere, as the impl lookup can't make types.
+- [x] **An impl's bounds on its parameters weren't checked when it was taken for a type.** `impl Can for W<T> where T is Four` made `W<B>` a `Can` though `B` isn't `Four`, and an inherent impl's methods (`impl Box<T, S> where T, S is Can<T>`) were a type's whose arguments didn't meet them, so `mask.written()` compiled for a byte mask. Fixed in typeck (`ImplInfo::bounds`, checked in `find_impl_within`), which found that a distinct integer wasn't `Copy` to a blanket impl's bound (`Score: CopyOf<&Score>`), fixed too.
+- [x] **An impl's bound with arguments was checked as the trait alone**: `impl  where T, S is Holds<T> …` took `S` for any `Holds`. Its arguments are now what the impl's parameters were matched to (`impls::applied`), `I::Item` through the impl that gives it. Bounds written on an impl were resolved once per method, naming the last method's copy of the impl's parameters; `Checker::in_impl` maps them back. Still any: an argument made of known types into one that's never been made, `Holds<Vec<Foo>>` with no `Vec<Foo>` anywhere, as the impl lookup can't make types.
 
 - [ ] **An `@for f in T` loop variable replaces `f` in a path too.** In `@for f in T { Fmt::f(&s.f) }` the trait method `Fmt::f` became `Fmt::<field>` ("cannot find function `Fmt::impossible`"). A loop variable should only stand for itself where it's a whole name, not a segment of `Trait::f`. Worked around by naming the method otherwise.
 - [ ] **An `extern` function couldn't take type parameters.** `extern "wgsl" { fn textureSample(texture: &gpu::Texture, …) }` took only the default `Texture`; the parser now reads `fn textureSample<T, S>(texture: &gpu::Texture<T, S>, …)`, which the shader compiler doesn't mind, as WGSL's takes any texture. A C extern with type parameters means nothing and isn't refused.
@@ -1380,12 +1380,12 @@ False errors (safe, but rejected):
 
 - [x] **A struct fragment output drew every field to a 32-bit target and packed them into an `Image<T>`**: a struct marked `@Targets`, of `Texture<T, S>`s and a `DepthMap`, is drawn to a field a texture, each kept as its `S` says (`gpu.targets`, `Material::draw`). Done 2026-12-19; rndr's G-buffer doesn't use it yet.
 - [x] **No integer textures**: `Texture<u32>` (`gpu::Unsigned`, R32Uint) and `Texture<i32>`, `<Vec2i>`, `<Vec4i>` (`gpu::Signed`) are textures now, `get` loads them (`Texel::load`, WGSL `texture_2d<u32>` and `<i32>`, a bind group layout of that sample type). `sample` on one is a WGSL error, not a Fluent one. Done 2026-12-19.
-- [ ] **Calling `S::kind()` from an impl's method made a struct of targets crash the compiler**: `impl<T: Texel, S: Holds<T> + Drawable> Target for Texture<T, S> { fn made(…) = gpu.drawable(…, format_of(T::channels(), S::kind() else Stored::Byte), true) }`, which a `@Targets` struct's generated impl calls, panicked in `som_lower` ("MIR only has concrete types", `with_type_args`). Workaround: the method calls a function with the parameters of its own (`bare_texture`, `texture_part`) as `blank` has. Not reduced: the same shape with traits and structs of its own, no `som::gpu`, compiles and runs (2026-12-23).
+- [ ] **Calling `S::kind()` from an impl's method made a struct of targets crash the compiler**: `impl Target for Texture where S is Drawable { fn made(…) = gpu.drawable(…, format_of(T::channels(), S::kind() else Stored::Byte), true) }`, which a `@Targets` struct's generated impl calls, panicked in `som_lower` ("MIR only has concrete types", `with_type_args`). Workaround: the method calls a function with the parameters of its own (`bare_texture`, `texture_part`) as `blank` has. Not reduced: the same shape with traits and structs of its own, no `som::gpu`, compiles and runs (2026-12-23).
 
 ### Found moving rndr's G-buffer to a struct of textures (2026-12-19)
 
 - [x] (done: `gpu.draw_ms(&targets)`, be50c28e) **The G-buffer's draw time isn't reported**: `Gpu::draw_ms` and `pack_ms` belonged to an `Image`'s `Rendered`, which a draw to a struct of targets (`Surfaces`) doesn't make, so the real-time renderer's "raster" pass has no `gpu_ms` (`--profile` still times its render passes), the viewer's row says 0, and reallife's `Pack` pass is gone with the packing. A timer for the draws to a struct of targets (the first draw's start to the last's end) would give it back.
-- [ ] **`fit` and `fit_points` of a struct of targets are `fit_targets` and `fit_points_targets`**: written `fit<T: Targets>(&mut self, set: &mut T)` beside the `Image` and `Texture` ones, a call on a `Texture` was "ambiguous call to `Gpu::fit_points`", as if the bound `T: Targets` didn't tell a `&mut Texture<_, _>` from it. An overload that is the only one whose bound holds should be picked.
+- [ ] **`fit` and `fit_points` of a struct of targets are `fit_targets` and `fit_points_targets`**: written `fit<T is Targets>(&mut self, set: &mut T)` beside the `Image` and `Texture` ones, a call on a `Texture` was "ambiguous call to `Gpu::fit_points`", as if the bound `T is Targets` didn't tell a `&mut Texture<_, _>` from it. An overload that is the only one whose bound holds should be picked.
 - [ ] **`Surfaces` is `@Copy`**, as `Image` is, because a viewer's uniform struct holds it by value; a copy of it is a second owner of the same textures, which `&mut` doesn't stop. The same of every handle type.
 
 ### Found making the G-buffer's depth reversed (2026-12-19)
@@ -1442,7 +1442,7 @@ False errors (safe, but rejected):
   read of it, and the harmonics summed on the GPU from the cube instead of on the CPU (which marches 3456 directions each time the hour changes).
   Done the same day: `Air` (`Marched` on the CPU, the table on the GPU) and `Harmonics::of_cube`; the ground is marched overhead again.
 - [ ] "error: a shader can't keep a buffer in a variable" comes with no place and no shader named: it was `Harmonics::of_cube`'s kernel passing a closure
-  that captured the sky's cube to a generic `row_sum<L: fn(Vec3) -> Vec3>` (fine when a closure is only captured, as `Exposure::meter`'s is). Worked round with a
+  that captured the sky's cube to a generic `row_sum<L is fn(Vec3) -> Vec3>` (fine when a closure is only captured, as `Exposure::meter`'s is). Worked round with a
   trait (`Seen`, implemented for the cube). The error should say where, and a closure passed down a call could be allowed as one captured is.
 
 - [x] **A struct literal whose first field is a shorthand on a line of its own doesn't parse**: `Side {\n    face\n    roughness: 0.0 … }` is "expected `;` or `}`", the `{` taken for a block. `face,` with a comma parses, so `sky.som` writes `cube,`/`face,`/`sun,` first, which the formatter keeps but nothing else in the literal has. A `Name {` followed by a name and a newline could be a literal, as it is once a later field has a `:`. Fixed (2026-12-21): a first field written as just its name on a line of its own, with another field on the next line, is a struct literal, and the formatter no longer adds a `,` after it.
@@ -1525,7 +1525,7 @@ False errors (safe, but rejected):
 
 ### Found writing ecs events (2026-12-20)
 
-- [ ] A trait impl's method and an inherent method of the same name on one generic type make a call ambiguous: `impl<T> Bus for Events<T> { fn update(&mut self) = Events::update(self) }` beside `Events::update` gave "ambiguous call to `Events::update`" (candidates: the two). Expected the inherent method to win, or `Events::update(self)` to pick it. Workaround: the trait method is called `end_frame` and calls `self.update()`.
+- [ ] A trait impl's method and an inherent method of the same name on one generic type make a call ambiguous: `impl Bus for Events<T> where T { fn update(&mut self) = Events::update(self) }` beside `Events::update` gave "ambiguous call to `Events::update`" (candidates: the two). Expected the inherent method to win, or `Events::update(self)` to pick it. Workaround: the trait method is called `end_frame` and calls `self.update()`.
 
 ### Found making the spells glue and example (2026-12-20)
 
@@ -1580,7 +1580,7 @@ False errors (safe, but rejected):
 - [x] **No infinity for floats** (`f32::INFINITY`, `f64::INFINITY`, and nothing for `MAX`/`MIN` of a float either). The planner's `plan_with` wanted "this action is not possible here" from a cost callback; wrote it as a negative cost. Expected `f32::INFINITY` as the cost. Fixed (2026-12-21): `f32` and `f64` have `MAX`, `MIN`, `EPSILON`, `INFINITY` and `NEG_INFINITY` (the last two not in a shader, whose WGSL has no way to write one).
 - [x] **`use som::hash` is "module not found" and the hint doesn't say `Hash`, `Hasher` and `Eq` need no `use`.** The hint lists `List`, `Map`, `string`, `Rc` but a trait for `impl Hash for T` is in scope too. Cheap to add to the list, since `impl Hash for` is what someone reaching for `som::hash` is about to write. Fixed (2026-12-21): the hint names `Hash`, `Eq` and `Display`.
 - [x] **`for i in 0...n` (three dots) is "missing `{`, expected an opening brace for the for body"** at the `0`, which doesn't say the range is what's wrong. A typo, but a likelier one than most: say "ranges are `a..b`". Fixed (2026-12-21): `...` where a range goes is "a range has two dots, not three", with a fix, and read as `..`.
-- [ ] **`List` has no `Eq`/`Hash`**, so a struct holding one can't be `@Eq @Hash` and a state used as a `Map` key (`goap::Facts`) needs both impls by hand, field by field. A `List<T: Eq>` comparing item by item and a `List<T: Hash>` hashing them in order would make `@Eq @Hash` work over it, as it does for arrays.
+- [ ] **`List` has no `Eq`/`Hash`**, so a struct holding one can't be `@Eq @Hash` and a state used as a `Map` key (`goap::Facts`) needs both impls by hand, field by field. A `List<T is Eq>` comparing item by item and a `List<T is Hash>` hashing them in order would make `@Eq @Hash` work over it, as it does for arrays.
 
 ### Found holding a crossbow in first person (2026-12-21)
 
@@ -1643,9 +1643,9 @@ False errors (safe, but rejected):
 
 ### Found making `Quat` and `Matrix` generic (2026-12-22)
 
-- [ ] **`impl<T: Copy> Copy for Column<T>` isn't known of a `T: Copy` in generic code**: in `impl<T: Copy> Table<T> { fn first(&self) -> Column<T> = .columns[0] }`
+- [ ] **`impl Copy for Column<T> where T is Copy` isn't known of a `T is Copy` in generic code**: in `impl Table<T> where T is Copy { fn first(&self) -> Column<T> = .columns[0] }`
       with `columns: [Column<T>; 2]`, it's "cannot move `self.columns[_]` out of a reference". An `[T; 2]` there is copied fine. So `Matrix`'s functions are written per
-      type (`@for T in [f32, f64]` in `std/data/matrix.som`) and not with bounds (`T: Default + Add + Multiply + Copy`), as `Vector`'s operators are.
+      type (`@for T in [f32, f64]` in `std/data/matrix.som`) and not with bounds (`T is Default + Add + Multiply + Copy`), as `Vector`'s operators are.
 
 ### Found porting ssa's `orbit` (2026-12-22)
 
@@ -1660,7 +1660,7 @@ False errors (safe, but rejected):
 
 ### Found designing threads (2026-12-22)
 
-- [x] **An `any` could outlive what the value in it refers to**: `fn boxed<W: Work>(w: W) -> any Work = w`, then `boxed(Look { at: &xs })` given back from the function
+- [x] **An `any` could outlive what the value in it refers to**: `fn boxed<W is Work>(w: W) -> any Work = w`, then `boxed(Look { at: &xs })` given back from the function
       `xs` is in, compiled, and read `xs` after it was freed. The same through a variable, or with a closure. Fixed (2026-12-22): lowering records the types made each `any`
       (`Mir::any_holds`) and which `any` a value is moved into (`Body::moved_into`), and the borrow checker follows both.
 - [ ] **A conflict with a borrow that lasts until something is dropped says the wrong thing**: for `let a = look(&xs)`, then `xs.push(3)`, with `a` dropped at the end of `main`
@@ -1675,7 +1675,7 @@ False errors (safe, but rejected):
 - [ ] **`som test std` fails `blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise`**: the blue picture's averages "spread by inf, white noise's by 0", though every number is from 0 to 1 (2026-12-23, `27e463d0`). `box_spread` gives it, called three times with a closure each.
 - [x] A kernel's counts in `--profile` were nonsense (a function run once an item 2,343 times): its group's counters weren't cleared. And a shader that takes derivatives had none named, as the profiler stops reading at the first line that isn't a comment.
 - [ ] The importer of C headers skips a macro that names an enum's constant (`#define CLOCK_MONOTONIC _CLOCK_MONOTONIC`): `std/c/macos.som` has `CLOCK_MONOTONIC` and `CLOCK_REALTIME` written in by hand, which importing it again would lose.
-- [x] A generic struct marked `@Copy` moved in generic code that asks `P: Copy`: what stands in for `P` there wasn't seen as `P`.
+- [x] A generic struct marked `@Copy` moved in generic code that asks `P is Copy`: what stands in for `P` there wasn't seen as `P`.
 - [ ] `--profile`'s hint for `@variant` only sees `bool` uniforms: not `u.mode == RAYS`, nor a choice read from an array by a layer that differs per pixel, which is what sand's ripples in every ground pixel were.
 - [ ] `@variant` goes by whole numbers and `bool`s. An `enum` with no fields could pick a version too, but is no uniform yet at all ("the host can't give the GPU `mode`"): it would be its number, a `u32`, in `each_uniform` and in the uniforms' struct. A comparison (`u.count > 4`) should make two versions, not one for each count: the `// variants:` line would say what's compared with (`5>4`), and `wgpu`'s `variants.som`, which reads it, work it out. Until then, a `bool` uniform set on the CPU.
 - [ ] 16-bit numbers in shaders (`f16`, WGSL's `enable f16`): measured on FSR 3's last step before building any. Half as wide was 0.257 ms against 0.251 as generated and 0.237 written by hand in 32 bits on an RTX 5070 Ti, and about 6.1 ms against 6.8 for all of FSR 3 on an M1. Not worth it for this; an AMD card, or an older one, wasn't tried.
@@ -1723,11 +1723,28 @@ False errors (safe, but rejected):
 - [ ] **What's known of a slice of slots isn't followed through a chain**: `to.part(at, 4).put(0, x)` doesn't know the part has 4,
   where `let part = to.part(at, 4)` and `part.put(0, x)` does.
 
+### Found making an impl bring in its struct's parameters (2026-12-26)
+
+- [ ] **`where` can't compare**: `where S == Open || S == Paused`, `where T is u8` and `where I::Item is i32` are errors. A method for
+  two states of three is written in an impl for each.
+- [ ] **A method of a trait's impl can't have a `where`**, nor can a trait's method: what it asks for goes after the impl's target.
+- [ ] **What a trait needs and what an enum's variants are still come after a `:`**, `trait IndexMut: Index` and `enum Key: i32`, where a
+  bound is `T is Index`.
+- [ ] **`impl Color` is of every `Color`, where the type `Color` is `Color<Opaque>`**, its parameters' defaults. An impl for the default
+  alone writes it out, `impl Texel for Color<Opaque>`.
+- [ ] **Renaming a type parameter in the editor only renames where it's declared**: `struct Held<T> { it: T }` becomes
+  `struct Held<Item> { it: T }`, and the impls that bring `T` in keep it too. Its uses aren't among a name's occurrences.
+
 ### Found making a type in its own impl block `Self` (2026-12-26)
 
 - [ ] A pattern doesn't take `Self`: `match self { Self::Circle(r) => … }` in `impl Shape` is "expected a pattern", and
   so is `Self { n }` in `impl Http`, though both are fine as values. Expected them to mean the block's type. Until then
   a variant is written alone, `Circle(r)`, and a struct by its name, which `CouldBeSelf` and `som format` leave as it is.
+- [ ] **`som check --hints --fix` breaks `wgpu`**: `size_of<T>()` and `slot.capacity < size` end up an `i32` beside a `usize`, and
+  `update_texture` is no longer given a `&mut` it takes. Expected it to check as before.
+- [ ] **It also writes `for c in text.chars() if !ok.contains(&"{c}") return false`**, which is "missing `{`": a body without braces isn't
+  read after a `for`'s `if`. Found in `registry/update.som`.
+
 
 ### Found checking an `@if` around items for every system (2026-12-26)
 

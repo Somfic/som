@@ -18,7 +18,7 @@ impl Named for P {
     fn name(&self) -> i32 = 2
 }
 
-fn named<T: Named>(t: &T) -> i32 = t.name()
+fn named<T is Named>(t: &T) -> i32 = t.name()
 
 fn main() -> i32 {
     let p = P { x: 0 }

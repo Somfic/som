@@ -2,7 +2,7 @@
 
 struct Vector<T, N: usize> { values: [T; N] }
 
-impl<T> Vector<T, 1> {
+impl Vector<T, 1> where T {
     prop x: i32 { 4 }
 }
 

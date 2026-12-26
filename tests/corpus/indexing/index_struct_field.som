@@ -2,7 +2,7 @@
 
 struct Vector<N: usize, T> { values: [T; N] }
 
-impl<T: Copy> Vector<3, T> {
+impl Vector<3, T> where T is Copy {
     prop y: T { self.values[1] }
 }
 

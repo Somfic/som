@@ -32,7 +32,7 @@ pub trait Seeing<S> {
     pub fn rows(&self) -> usize
 }
 
-impl<S> Seeing<S> for Image<S> {
+impl Seeing<S> for Image<S> where S {
     fn at(&self, p: Vec2i) -> S = .get(p)
     fn columns(&self) -> usize = .width
     fn rows(&self) -> usize = .height
@@ -78,7 +78,7 @@ impl Reprojection {
 
     /// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame before:
     /// a surface the same way round and in the same plane, as it was then.
-    pub fn same_surface<S: Seen, I: Seeing<S>>(last: &I, here: &S, q: Vec2i, depth: f32) -> bool {
+    pub fn same_surface<S is Seen, I is Seeing<S>>(last: &I, here: &S, q: Vec2i, depth: f32) -> bool {
         let there = last.at(q)
         return false if there.is_sky()
         let normal = there.facing()
@@ -92,7 +92,7 @@ impl Reprojection {
     /// each frame, and at an edge that is a surface one frame and another the next (a picture looking through somewhere
     /// else in each pixel does that), asking would start it again each time. Where the camera has moved, the pixel is
     /// looked for where it was, and a surface that wasn't there is nowhere.
-    pub fn of<S: Seen, I: Seeing<S>>(
+    pub fn of<S is Seen, I is Seeing<S>>(
         last: &I
         from: Camera
         now: Camera
@@ -102,7 +102,7 @@ impl Reprojection {
 
     /// `of`, for a surface seen through a picture that looks through somewhere else in each pixel (`shift`: how far, in pixels right and down,
     /// the picture is moved from where its pixels' middles are): the place the surface was is moved by it, to where the middle of the pixel was.
-    pub fn of_shifted<S: Seen, I: Seeing<S>>(
+    pub fn of_shifted<S is Seen, I is Seeing<S>>(
         last: &I
         from: Camera
         now: Camera
@@ -116,7 +116,7 @@ impl Reprojection {
 
     /// Where the surface `here` was in `last`, the picture of what the frame before saw, whose camera was `from`: its
     /// size is the picture's then. Anywhere, in a shader too.
-    pub fn find<S: Seen, I: Seeing<S>>(last: &I, from: Camera, here: &S) -> Self = Self::find_shifted(
+    pub fn find<S is Seen, I is Seeing<S>>(last: &I, from: Camera, here: &S) -> Self = Self::find_shifted(
         last
         from
         here
@@ -125,7 +125,7 @@ impl Reprojection {
 
     /// `find`, with the place moved `shift` pixels right and down: a surface is found by where it is, and a pixel that looks through somewhere
     /// else than its middle (`shift` is how far) shows what is `shift` before it, so the pixel's own middle is `shift` after.
-    pub fn find_shifted<S: Seen, I: Seeing<S>>(last: &I, from: Camera, here: &S, shift: Vec2) -> Self {
+    pub fn find_shifted<S is Seen, I is Seeing<S>>(last: &I, from: Camera, here: &S, shift: Vec2) -> Self {
         let width = last.columns() as f32
         let height = last.rows() as f32
         let c = from.project(here.before(), width, height)

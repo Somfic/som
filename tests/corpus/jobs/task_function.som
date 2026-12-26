@@ -43,7 +43,7 @@ fn build(id: i32, ground: Arc<Ground>, name: string) -> string = "{name} {id} {g
 @task fn nothing(_n: i32) {}
 
 @task
-fn first<T: Parallel + Owned>(a: T, _b: T) -> T = a
+fn first<T is Parallel + Owned>(a: T, _b: T) -> T = a
 
 @task
 fn half(n: i32) -> i32!{

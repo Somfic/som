@@ -1,0 +1,20 @@
+// expect: exit 9
+
+/// `impl<T is Copy>` says what `where T is Copy` does after it.
+struct Pair<T> { a: T, b: T }
+
+trait Total { pub fn total(&self) -> i32 }
+
+impl<T> Pair<T> {
+    fn swapped(self) -> Pair<T> = Pair { a: self.b, b: self.a }
+}
+
+impl<T is Copy> Total for Pair<T> {
+    fn total(&self) -> i32 = 2
+}
+
+impl<T, N: usize> Total for [T; N] {
+    fn total(&self) -> i32 = N as i32
+}
+
+fn main() -> i32 = Pair { a: 3, b: 4 }.swapped().a + Pair { a: 1, b: 2 }.total() + [1, 2, 3].total()

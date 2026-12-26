@@ -1,0 +1,31 @@
+// expect: exit 12
+
+/// `impl File` is of a file in any state, `S` the one it's in, and dropped in any; `impl File<Open>` of an open one.
+@Eq
+enum FileState { Open, Closed }
+
+struct File<S: FileState> { fd: i32, drops: &mut i32 }
+
+impl File {
+    fn is_open(&self) -> bool = S == FileState::Open
+}
+
+impl File<Open> {
+    fn open(fd: i32, drops: &mut i32) -> File<Open> = File { fd, drops }
+    fn close(self) -> File<Closed> = self as File<Closed>
+}
+
+impl Drop for File {
+    fn drop(&mut self) { *.drops += 1 }
+}
+
+fn main() -> i32 {
+    let mut drops = 0
+    {
+        let open = File::open(4, &mut drops)
+        if !open.is_open() { return 1 }
+        let closed = open.close()
+        if closed.is_open() { return 2 }
+    }
+    11 + drops
+}

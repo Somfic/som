@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// In a function where `T: Eq`, a `Pair<T>` or `Maybe<T>` is `Eq` by its fields too: a field of
+/// In a function where `T is Eq`, a `Pair<T>` or `Maybe<T>` is `Eq` by its fields too: a field of
 /// a type parameter has what the parameter's bounds give it.
 @Copy @Eq
 struct Pair<T> { first: T, second: T }
@@ -9,10 +9,10 @@ struct Pair<T> { first: T, second: T }
 enum Maybe<T> { Nothing, Just(T) }
 
 /// `Pair<T>` is `Eq` here because `T` is.
-fn same_pair<T: Eq + Copy>(a: Pair<T>, b: Pair<T>) -> bool = a == b;
-fn same_maybe<T: Eq + Copy>(a: Maybe<T>, b: Maybe<T>) -> bool = a == b;
-fn needs_eq<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
-fn passes_on<T: Eq + Copy>(a: Pair<T>) -> bool = needs_eq(&a, &a);
+fn same_pair<T is Eq + Copy>(a: Pair<T>, b: Pair<T>) -> bool = a == b;
+fn same_maybe<T is Eq + Copy>(a: Maybe<T>, b: Maybe<T>) -> bool = a == b;
+fn needs_eq<T is Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+fn passes_on<T is Eq + Copy>(a: Pair<T>) -> bool = needs_eq(&a, &a);
 
 fn main() -> i32 {
     if !same_pair(Pair { first: 1, second: 2 }, Pair { first: 1, second: 2 }) { return 1; }

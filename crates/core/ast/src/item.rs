@@ -121,6 +121,12 @@ pub struct Impl {
     /// A type that isn't a struct: `bool` in `impl Add for bool`. `target` is then just its
     /// text, for showing.
     pub target_ty: Option<Id<TypeExpr>>,
+    /// `impl Drop for Rc`: the name alone, for every `Rc`, whose parameters are the struct's own. Settled once
+    /// every module is loaded (`som_parser::settle_impls`), which gives `generics` and `target_args` them: then it isn't
+    /// bare, unless there's no such struct.
+    pub bare: bool,
+    /// What its `where` says, as written: `T is Hash`, `N: usize`. `generics` say it too.
+    pub wheres: Vec<Generic>,
     pub trait_: Option<(Path, Vec<Id<TypeExpr>>)>,
     pub types: Vec<(Ident, Id<TypeExpr>)>,
     pub generics: Vec<Generic>,
@@ -134,9 +140,34 @@ pub struct Impl {
     pub close: som_base::Span,
     /// In `@for T in @Eq { … }`: the attribute whose marked types it's for.
     pub attribute: Option<Ident>,
+    /// Where its parameters are written: none for one the compiler makes.
+    pub written: Option<ImplHeader>,
     /// Inside an `@if` there: left out for a type whose fields don't meet its bounds, rather
     /// than an error.
     pub optional: bool,
+}
+
+/// An impl block's header as written.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct ImplHeader {
+    /// From after `impl` to the end of what its `where` says.
+    pub header: som_base::Span,
+    /// The `<T>` of `impl<T> List<T>`, which says what a `where` would, and that of `List<T>`.
+    pub params: Option<som_base::Span>,
+    pub args: Option<som_base::Span>,
+    /// Where in the file the target ends, its arguments with it.
+    pub target_end: usize,
+    pub said: Vec<Said>,
+}
+
+/// What an impl's header says of a parameter: `T is Hash`, `N: usize`, or only `T`, `plain`.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct Said {
+    pub name: Box<str>,
+    pub span: som_base::Span,
+    pub plain: bool,
+    /// `N: usize`.
+    pub typed: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -180,6 +211,9 @@ pub struct Func {
     pub visibility: Visibility,
     pub name: Ident,
     pub generics: Vec<Generic>,
+    /// `where T is Compare` after its signature: what the parameters it has from its impl have to be, for the
+    /// type to have it. Once every module is loaded, `generics` say it too.
+    pub wheres: Vec<Generic>,
     pub params: Vec<Param>,
     /// `fn embed(path: string) -> [u8; @file_size(path)]`: a parameter its types name is also
     /// a value parameter, which the types mean, given the argument, known while compiling.
@@ -273,17 +307,29 @@ pub enum EffectChange {
     Elements,
 }
 
-/// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.
+/// `T`, `T is Hash + Eq`, or a value parameter, `N: usize`.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Generic {
     pub name: Ident,
     pub ty: Option<Id<TypeExpr>>,
     pub bounds: Vec<Bound>,
-    /// `F: fn(&T) -> bool`: what calling an `F` takes and gives. A function, or a function's
+    /// `F is fn(&T) -> bool`: what calling an `F` takes and gives. A function, or a function's
     /// address, that does.
     pub signature: Option<Id<TypeExpr>>,
     /// `Self` in `trait Add<Other = Self>`. Only a struct's or a trait's parameters have one.
     pub default: Option<Id<TypeExpr>>,
+    /// The module its type and signature are written in, if that isn't the one it's in: a struct's parameter,
+    /// in an impl for every one of that struct.
+    pub from: Option<crate::ModuleId>,
+}
+
+impl Generic {
+    /// Has it be what `other`, another of the same name, says too.
+    pub fn say(&mut self, other: Generic) {
+        self.ty = self.ty.or(other.ty);
+        self.signature = self.signature.or(other.signature);
+        self.bounds.extend(other.bounds);
+    }
 }
 
 impl Func {
@@ -316,20 +362,22 @@ pub struct Bound {
     pub assoc: Vec<(Ident, Id<TypeExpr>)>,
     /// The trait and its arguments, `>` included.
     pub span: Span,
-    /// `T: @fields Eq`: of each of `T`'s fields, not `T` itself.
+    /// `T is @fields Eq`: of each of `T`'s fields, not `T` itself.
     pub on: BoundOn,
-    /// The bound read as a type, for `P: Predicate<&T>` naming an alias of a function's type.
+    /// The bound read as a type, for `P is Predicate<&T>` naming an alias of a function's type.
     pub as_type: Option<Id<TypeExpr>>,
+    /// The module it's written in, if that isn't the one it's in, as [`Generic::from`].
+    pub from: Option<crate::ModuleId>,
 }
 
-/// What a bound is on: the parameter itself, `T: Eq`, or each of its fields.
+/// What a bound is on: the parameter itself, `T is Eq`, or each of its fields.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BoundOn {
     #[default]
     Type,
-    /// `T: @fields Eq`: every field, private ones too.
+    /// `T is @fields Eq`: every field, private ones too.
     Fields,
-    /// `T: @pub_fields Describe`: the fields seen from where the implementation is written.
+    /// `T is @pub_fields Describe`: the fields seen from where the implementation is written.
     PubFields,
 }
 
@@ -344,6 +392,7 @@ impl Bound {
             span,
             on: BoundOn::Type,
             as_type: None,
+            from: None,
         }
     }
 }

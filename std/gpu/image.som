@@ -72,7 +72,7 @@ pub struct Image<T> {
     pub height: usize
 }
 
-impl<T> Image<T> {
+impl Image {
     /// How many items: `width` × `height`.
     pub prop len = .width * .height
 
@@ -121,6 +121,6 @@ impl<T> Image<T> {
     }
 }
 
-impl<T> From<&Image<T>> for Uniform {
+impl From<&Image<T>> for Uniform where T {
     fn from(value: &Image<T>) -> Uniform = Image(value.id, value.width as u32)
 }

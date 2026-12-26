@@ -1,5 +1,5 @@
 //! `@attribute(Struct | Enum)` above a struct or trait, which makes it an attribute, `@Eq` above
-//! what it's for, and `@for T in @Eq { impl Eq for T where T: @fields Eq { … } }`: impls for
+//! what it's for, and `@for T in @Eq { impl Eq for T where T is @fields Eq { … } }`: impls for
 //! every struct or enum marked `@Eq`.
 
 use som_ast::{
@@ -8,7 +8,7 @@ use som_ast::{
 };
 use som_base::message::code;
 use som_base::msg;
-use som_lang::{Builtin, WHERE_KEYWORD};
+use som_lang::{Builtin, IS_KEYWORD, WHERE_KEYWORD};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -198,9 +198,10 @@ impl Parser<'_> {
         })
     }
 
-    /// Impls, and `@if T: @fields Hash { … }` around some, to the closing `}`.
+    /// Impls, and `@if T is @fields Hash { … }` around some, to the closing `}`.
     fn parse_attribute_for_body(&mut self) {
         while !self.at_eof() && !self.at(TokenKind::CloseBrace) {
+            let before = self.pos;
             if self.at_builtin(Builtin::If) {
                 self.parse_attribute_if();
                 continue;
@@ -224,11 +225,15 @@ impl Parser<'_> {
                 msg!["like ", code("impl Eq for T { … }")],
             );
             self.recover(RecoveryLevel::Declaration);
+            // Left at an item, which isn't this `@for`'s: a `}` is missing, or was skipped.
+            if self.pos == before {
+                break;
+            }
         }
         self.expect(TokenKind::CloseBrace, "`}` after the impls");
     }
 
-    /// `@if T: @fields Hash { … }`, at `@if`: impls left out for a type whose fields don't
+    /// `@if T is @fields Hash { … }`, at `@if`: impls left out for a type whose fields don't
     /// meet the bounds, rather than an error.
     fn parse_attribute_if(&mut self) {
         self.advance();
@@ -267,7 +272,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `T: @fields Hash {`.
+    /// `T is @fields Hash {`.
     fn parse_attribute_if_condition(&mut self) -> Option<Vec<Bound>> {
         let name = self.parse_ident("the marked type's name")?;
         let param = self.ctx.attribute_for.as_ref().map(|h| h.param.name.clone());
@@ -275,11 +280,15 @@ impl Parser<'_> {
             self.error_at(
                 name.span.clone(),
                 msg!["an ", code("@if"), " here asks what the marked type has"],
-                msg!["write ", code(format!("{}: …", param.unwrap_or_default()))],
+                msg!["write ", code(format!("{} is …", param.unwrap_or_default()))],
             );
             return None;
         }
-        self.expect(TokenKind::Colon, "`:` and what its fields have to have")?;
+        if self.ident_ahead(0) != Some(IS_KEYWORD) {
+            self.error_missing("expected `is` and what its fields have to be", "`is`, like `T is @fields Hash`");
+            return None;
+        }
+        self.advance();
         let bounds = self.parse_bound_list()?;
         self.expect(TokenKind::OpenBrace, "`{` and the impls")?;
         Some(bounds)
@@ -306,30 +315,49 @@ impl Parser<'_> {
             bounds: header.optional.clone().unwrap_or_default(),
             signature: None,
             default: None,
+            from: None,
         };
-        std::iter::once(param).chain(generics).collect()
+        let mut all = vec![param];
+        for generic in generics {
+            match generic.name.name == all[0].name.name {
+                true => all[0].say(generic),
+                false => all.push(generic),
+            }
+        }
+        all
     }
 
-    /// `where T: @fields Eq, U: Hash` after an impl's target: bounds on its parameters.
-    pub(super) fn parse_where_clause(&mut self, generics: &mut [Generic]) -> Option<()> {
+    /// `where T is Hash, N: usize`, if it's there: after an impl's target, what its parameters are; after a
+    /// function's signature, what those of its impl have to be.
+    pub(super) fn parse_where_clause(&mut self) -> Option<Vec<Generic>> {
+        self.parse_where_said().map(|said| merged(said.into_iter().map(|(generic, _)| generic)))
+    }
+
+    /// Each of what a `where` says, if it's there, and where it's written.
+    pub(super) fn parse_where_said(&mut self) -> Option<Vec<(Generic, som_base::Span)>> {
+        let mut said = Vec::new();
         if self.ident_ahead(0) != Some(WHERE_KEYWORD) {
-            return Some(());
+            return Some(said);
         }
         self.advance();
         loop {
-            let name = self.parse_ident("a parameter of the impl")?;
-            self.expect(TokenKind::Colon, "`:` and what it has to have")?;
-            let bounds = self.parse_bound_list()?;
-            match generics.iter_mut().find(|g| g.name.name == name.name) {
-                Some(generic) => generic.bounds.extend(bounds),
-                None => self.error_at(
-                    name.span.clone(),
-                    msg![code(name.name.to_string()), " isn't a parameter of this impl"],
-                    "a `where` bounds the impl's own parameters",
-                ),
+            let start = self.current_span();
+            let generic = self.parse_param_said("a parameter's name")?;
+            if self.at(TokenKind::DoubleEquals) {
+                self.error_at(
+                    self.current_span(),
+                    msg!["a ", code(WHERE_KEYWORD), " can't compare a value"],
+                    msg![
+                        "for one state, write its impl: ",
+                        code(format!("impl File<{}> {{ … }}", self.ident_ahead(1).unwrap_or("Open")))
+                    ],
+                );
+                return None;
             }
-            if !self.eat(TokenKind::Comma) || self.at(TokenKind::OpenBrace) {
-                return Some(());
+            said.push((generic, self.span_from(&start)));
+            let more = self.eat(TokenKind::Comma) || self.on_new_line();
+            if !more || !self.at(TokenKind::Ident) {
+                return Some(said);
             }
         }
     }
@@ -358,4 +386,16 @@ impl Parser<'_> {
             None => (None, false),
         }
     }
+}
+
+/// What's said of the same parameter in more than one place, together.
+pub(super) fn merged(said: impl Iterator<Item = Generic>) -> Vec<Generic> {
+    let mut all: Vec<Generic> = Vec::new();
+    for generic in said {
+        match all.iter_mut().find(|g| g.name.name == generic.name.name) {
+            Some(before) => before.say(generic),
+            None => all.push(generic),
+        }
+    }
+    all
 }

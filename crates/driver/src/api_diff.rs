@@ -402,7 +402,7 @@ fn is_function(line: &str) -> bool {
 }
 
 /// Where the `(` of a function line's parameters is: after its name and any generics, whose
-/// bounds may have parentheses of their own, `<F: fn(&T) -> bool>`.
+/// bounds may have parentheses of their own, `<F is fn(&T) -> bool>`.
 fn params_open(line: &str) -> Option<usize> {
     let mut depth = 0usize;
     for (i, c) in line.char_indices() {
@@ -946,30 +946,30 @@ trait Show {
 
     #[test]
     fn a_parameter_renamed_is_no_change_to_what_calls_it() {
-        let was = "fn drop<T, F: fn(&T) -> bool>(value: T, f: F) -> T @require value.value > 0 @contract result == value\n";
+        let was = "fn drop<T, F is fn(&T) -> bool>(value: T, f: F) -> T @require value.value > 0 @contract result == value\n";
         let bump = |now: &str| next_version("1.2.3", &api_changes(was, now)).unwrap();
         assert_eq!(
             bump(
-                "fn drop<T, F: fn(&T) -> bool>(_value: T, g: F) -> T @require _value.value > 0 @contract result == _value\n"
+                "fn drop<T, F is fn(&T) -> bool>(_value: T, g: F) -> T @require _value.value > 0 @contract result == _value\n"
             ),
             "1.2.4"
         );
         // Still a change where something else is: the field it reads, or the order.
         assert_eq!(
             bump(
-                "fn drop<T, F: fn(&T) -> bool>(_value: T, f: F) -> T @require _value._value > 0 @contract result == _value\n"
+                "fn drop<T, F is fn(&T) -> bool>(_value: T, f: F) -> T @require _value._value > 0 @contract result == _value\n"
             ),
             "2.0.0"
         );
         assert_eq!(
             bump(
-                "fn drop<T, F: fn(&T) -> bool>(f: T, value: F) -> T @require value.value > 0 @contract result == value\n"
+                "fn drop<T, F is fn(&T) -> bool>(f: T, value: F) -> T @require value.value > 0 @contract result == value\n"
             ),
             "2.0.0"
         );
         // Renamed while a `@require` is taken away: no more than that.
         assert_eq!(
-            bump("fn drop<T, F: fn(&T) -> bool>(v: T, f: F) -> T @contract result == v\n"),
+            bump("fn drop<T, F is fn(&T) -> bool>(v: T, f: F) -> T @contract result == v\n"),
             "1.3.0"
         );
     }

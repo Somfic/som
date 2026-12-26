@@ -4,7 +4,7 @@ pub trait Ordered<Item> {
     fn less(a: &Item, b: &Item) -> bool
 }
 
-impl<T: Compare> Ordered<T> for T {
+impl Ordered<T> for T where T is Compare {
     fn less(a: &T, b: &T) -> bool = Compare::compare(a, b) == Less
 }
 
@@ -13,12 +13,12 @@ impl<T: Compare> Ordered<T> for T {
 pub trait Sort: IndexMut {
     /// Least first: `numbers.sort()`.
     @unchanged .len
-    pub fn sort<O: Ordered<Self::Item>>(&mut self)
+    pub fn sort<O is Ordered<Self::Item>>(&mut self)
 
     /// By what `key` says of each, least first: `people.sort(p => p.age)`. Each value's key
     /// is worked out once.
     @unchanged .len
-    pub fn sort<K: Compare, F: fn(&Self::Item) -> K>(&mut self, key: F)
+    pub fn sort<K is Compare, F is fn(&Self::Item) -> K>(&mut self, key: F)
 
     /// Swaps the values at places `i` and `j`.
     @require i < .len && j < .len, "places in it"
@@ -30,10 +30,10 @@ pub trait Sort: IndexMut {
     pub fn reverse(&mut self)
 }
 
-impl<C: IndexMut> Sort for C {
-    fn sort<O: Ordered<C::Item>>(&mut self) = merge_sort(self, (a, b) => O::less(a, b))
+impl Sort for C where C is IndexMut {
+    fn sort<O is Ordered<C::Item>>(&mut self) = merge_sort(self, (a, b) => O::less(a, b))
 
-    fn sort<K: Compare, F: fn(&C::Item) -> K>(&mut self, key: F) {
+    fn sort<K is Compare, F is fn(&C::Item) -> K>(&mut self, key: F) {
         // Each key worked out once, beside the place its value is at: the pairs sorted by
         // key, then the values moved into the order they say.
         let mut keyed: List<Keyed<K>> = List::with_capacity(.len)
@@ -72,7 +72,7 @@ struct Keyed<K> {
 /// Puts `values` in order by `less`, alike ones as they were: runs of `RUN` sorted by
 /// insertion, then merged two by two, each time twice as wide. Values are moved, not
 /// copied: each merge moves its left run aside, then merges it back with its right one.
-fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, less: F) {
+fn merge_sort<C is IndexMut, F is fn(&C::Item, &C::Item) -> bool>(values: &mut C, less: F) {
     let count = values.len
     let mut start: usize = 0
     while start < count {
@@ -110,7 +110,7 @@ fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, le
 
 /// Merges the sorted runs `start..middle` and `middle..end` of `values`, moving the left one
 /// into `aside` first. From the right only if it's less: alike ones keep the left's first.
-fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
+fn merge<C is IndexMut, F is fn(&C::Item, &C::Item) -> bool>(
     values: &mut C
     aside: &Alloc<C::Item>
     start: usize
@@ -147,24 +147,24 @@ fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
 }
 
 /// The value at place `i` of `values`, which is in it.
-fn value_at<C: IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else @impossible
+fn value_at<C is IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else @impossible
 
 /// Moves the value at place `i` out of `values`, leaving the place empty until one's put in it.
-fn take_place<C: IndexMut>(values: &mut C, i: usize) -> C::Item {
+fn take_place<C is IndexMut>(values: &mut C, i: usize) -> C::Item {
     let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
     at.take()
 }
 
 /// Moves `value` into the empty place `i` of `values`.
-fn put_place<C: IndexMut>(values: &mut C, i: usize, value: C::Item) {
+fn put_place<C is IndexMut>(values: &mut C, i: usize, value: C::Item) {
     let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
     at.put(value)
 }
 
 /// Swaps the values at places `i` and `j` of `values`, if both are in it.
-fn swap_places<C: IndexMut>(values: &mut C, i: usize, j: usize) {
+fn swap_places<C is IndexMut>(values: &mut C, i: usize, j: usize) {
     return if i == j
     let a = values.get_mut(i) else return
     let a = a as *C::Item
@@ -180,7 +180,7 @@ fn place(places: &List<usize>, i: usize) -> usize = *(places.get(i) else &0)
 
 /// Moves `values`' values so place `k` holds what was at `order[k]`: each cycle of the
 /// order followed once, by swaps, so nothing is copied.
-fn put_in_order<C: IndexMut>(values: &mut C, order: &List<usize>) {
+fn put_in_order<C is IndexMut>(values: &mut C, order: &List<usize>) {
     let mut done: List<bool> = List::with_capacity(order.len)
     for _ in 0..order.len {
         done.push(false)

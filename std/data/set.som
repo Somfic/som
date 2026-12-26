@@ -2,7 +2,7 @@ pub struct Set<T> {
     map: Map<T, ()>
 }
 
-impl<T: Eq + Hash> Set<T> {
+impl Set where T is Eq + Hash {
     pub fn empty() -> Self = Set { map: Map::empty() }
 
     pub fn with_capacity(size: usize) -> Self = Set { map: Map::with_capacity(size) }
@@ -12,6 +12,6 @@ impl<T: Eq + Hash> Set<T> {
     pub fn contains(&self, value: &T) -> bool = .map.get(value) != none
 }
 
-impl<T> Sized for Set<T> {
+impl Sized for Set {
     prop len = .map.len
 }

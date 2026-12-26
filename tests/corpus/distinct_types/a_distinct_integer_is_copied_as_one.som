@@ -1,10 +1,10 @@
 // expect: exit 12
 
 /// A distinct type made like a number is `Copy` as the number is, to a blanket impl's bound
-/// too: `[Score; 3]`'s items are copied out by `Copies`, which needs `T: CopyOf<&T>`.
+/// too: `[Score; 3]`'s items are copied out by `Copies`, which needs `T is CopyOf<&T>`.
 type Score = distinct u8
 
-fn copied<I, T: CopyOf<I>>(n: i32) -> i32 = n
+fn copied<I, T is CopyOf<I>>(n: i32) -> i32 = n
 
 fn main() -> i32 {
     let scores = [4 as Score, 6 as Score, 2 as Score]

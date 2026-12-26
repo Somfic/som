@@ -3,7 +3,7 @@
 /// A type parameter's default can be written in terms of one before it, `S = T::Storage`: each `T`
 /// its own. Named without its arguments, as an impl's target, a field's or a parameter's type, written before
 /// the impls that say what `T::Storage` is, it's worked out once they're known.
-pub struct Tex<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
+pub struct Tex<T is Texel = Color<Translucent>, S is Holds<T> = T::Storage> {
     id: u32
 }
 
@@ -11,7 +11,7 @@ pub trait Cells {
     pub fn cell(&self) -> u32
 }
 
-impl Cells for Tex {
+impl Cells for Tex<Color<Translucent>> {
     fn cell(&self) -> u32 = self.id
 }
 
@@ -38,10 +38,10 @@ pub trait Holds<T> {}
 pub struct Byte {}
 pub struct Half {}
 
-impl<T: Texel> Holds<T> for Byte {}
-impl<T: Texel> Holds<T> for Half {}
+impl Holds<T> for Byte where T is Texel {}
+impl Holds<T> for Half where T is Texel {}
 
-impl Texel for Color {
+impl Texel for Color<Opaque> {
     type Storage = Byte
 }
 
@@ -82,12 +82,12 @@ impl Named for Half {
 }
 
 /// Which the default picked, for a texture of `T`.
-fn kept_name<X: Kind>() -> string = X::kept()
+fn kept_name<X is Kind>() -> string = X::kept()
 
 trait Kind {
     fn kept() -> string
 }
 
-impl<T: Texel, S: Holds<T> + Named> Kind for Tex<T, S> {
+impl Kind for Tex where S is Named {
     fn kept() -> string = S::name()
 }

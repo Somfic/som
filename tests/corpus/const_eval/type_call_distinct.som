@@ -10,7 +10,7 @@ fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
 
 pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
 
-impl<A: Alpha> Color<A> {
+impl Color {
     @if A == Alpha::Translucent {
         pub prop a: f32 = (*self as Vec4).w;
     }

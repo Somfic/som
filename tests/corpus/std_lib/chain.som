@@ -1,6 +1,6 @@
 // expect: exit 54
 
-/// `chain`: an iterator's values, then another's, which `J: Iterator<Item = Self::Item>` says
+/// `chain`: an iterator's values, then another's, which `J is Iterator<Item = Self::Item>` says
 /// gives the same.
 fn main() -> i32 {
     let numbers = [5, 1];

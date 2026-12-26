@@ -18,7 +18,7 @@ pub trait Texel {
     pub fn texel(self) -> Vec4
 
     /// Its pixel of `texture` at column `x` and row `y`, unfiltered, the one at the edge past it. Only on the GPU.
-    pub fn load<S: Holds<Self>>(texture: &Texture<Self, S>, x: i32, y: i32) -> Self {
+    pub fn load<S is Holds<Self>>(texture: &Texture<Self, S>, x: i32, y: i32) -> Self {
         @if GPU {
             return Self::of(wgsl::textureLoad(texture, [x, y], 0))
         } else {
@@ -48,7 +48,7 @@ impl Texel for Vector<4, f32> {
     fn texel(self) -> Vec4 = self
 }
 
-impl Texel for Color {
+impl Texel for Color<Opaque> {
     type Storage = Byte
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Self = rgb(channels.x, channels.y, channels.z)
@@ -84,7 +84,7 @@ impl Texel for u32 {
     fn channels() -> usize = 1
     fn of(channels: Vec4) -> u32 = channels.x as u32
     fn texel(self) -> Vec4 = vec4(self as f32, 0.0, 0.0, 1.0)
-    fn load<S: Holds<u32>>(texture: &Texture<u32, S>, x: i32, y: i32) -> u32 {
+    fn load<S is Holds<u32>>(texture: &Texture<u32, S>, x: i32, y: i32) -> u32 {
         @if GPU {
             let loaded = wgsl::textureLoadUint(texture, [x, y], 0)
             return loaded.x
@@ -99,7 +99,7 @@ impl Texel for i32 {
     fn channels() -> usize = 1
     fn of(channels: Vec4) -> i32 = channels.x as i32
     fn texel(self) -> Vec4 = vec4(self as f32, 0.0, 0.0, 1.0)
-    fn load<S: Holds<i32>>(texture: &Texture<i32, S>, x: i32, y: i32) -> i32 {
+    fn load<S is Holds<i32>>(texture: &Texture<i32, S>, x: i32, y: i32) -> i32 {
         @if GPU {
             let loaded = wgsl::textureLoadSint(texture, [x, y], 0)
             return loaded.x
@@ -114,7 +114,7 @@ impl Texel for Vector<2, i32> {
     fn channels() -> usize = 2
     fn of(channels: Vec4) -> Vec2i = vec2i(channels.x as i32, channels.y as i32)
     fn texel(self) -> Vec4 = vec4(.x as f32, .y as f32, 0.0, 1.0)
-    fn load<S: Holds<Vec2i>>(texture: &Texture<Vec2i, S>, x: i32, y: i32) -> Vec2i {
+    fn load<S is Holds<Vec2i>>(texture: &Texture<Vec2i, S>, x: i32, y: i32) -> Vec2i {
         @if GPU {
             let loaded = wgsl::textureLoadSint(texture, [x, y], 0)
             return vec2i(loaded.x, loaded.y)
@@ -129,7 +129,7 @@ impl Texel for Vector<4, i32> {
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Vec4i = [channels.x as i32, channels.y as i32, channels.z as i32, channels.w as i32]
     fn texel(self) -> Vec4 = vec4(.x as f32, .y as f32, .z as f32, .w as f32)
-    fn load<S: Holds<Vec4i>>(texture: &Texture<Vec4i, S>, x: i32, y: i32) -> Vec4i {
+    fn load<S is Holds<Vec4i>>(texture: &Texture<Vec4i, S>, x: i32, y: i32) -> Vec4i {
         @if GPU {
             return wgsl::textureLoadSint(texture, [x, y], 0)
         } else {
@@ -201,27 +201,27 @@ pub struct Bc5 {}
 @Copy
 pub struct Chosen {}
 
-impl<T: Texel> Holds<T> for Byte {
+impl Holds<T> for Byte where T is Texel {
     fn kind() -> Stored? = Byte
 }
 
-impl<T: Texel> Holds<T> for Half {
+impl Holds<T> for Half where T is Texel {
     fn kind() -> Stored? = Half
 }
 
-impl<T: Texel> Holds<T> for Float {
+impl Holds<T> for Float where T is Texel {
     fn kind() -> Stored? = Stored::Float
 }
 
-impl<T: Texel> Holds<T> for Unsigned {
+impl Holds<T> for Unsigned where T is Texel {
     fn kind() -> Stored? = Unsigned
 }
 
-impl<T: Texel> Holds<T> for Signed {
+impl Holds<T> for Signed where T is Texel {
     fn kind() -> Stored? = Signed
 }
 
-impl<T: Texel + FourChannels> Holds<T> for Rgb10A2 {
+impl Holds<T> for Rgb10A2 where T is Texel + FourChannels {
     fn kind() -> Stored? = Rgb10A2
 }
 
@@ -249,7 +249,7 @@ impl Holds<Vector<2, f32>> for Bc5 {
     fn kind() -> Stored? = Bc5
 }
 
-impl<T: Texel> Holds<T> for Chosen {
+impl Holds<T> for Chosen where T is Texel {
     fn kind() -> Stored? = none
 }
 
@@ -266,7 +266,7 @@ pub trait FourChannels {}
 
 impl FourChannels for Vector<4, f32> {}
 
-impl FourChannels for Color {}
+impl FourChannels for Color<Opaque> {}
 
 impl FourChannels for Color<Translucent> {}
 
@@ -274,11 +274,11 @@ impl FourChannels for Color<Linear> {}
 
 impl FourChannels for Color<Translucent, Linear> {}
 
-impl<T: Texel + FourChannels> Writable<T> for Byte {}
+impl Writable<T> for Byte where T is Texel + FourChannels {}
 
-impl<T: Texel + FourChannels> Writable<T> for Half {}
+impl Writable<T> for Half where T is Texel + FourChannels {}
 
-impl<T: Texel> Writable<T> for Float {}
+impl Writable<T> for Float where T is Texel {}
 
 /// What a picture loaded from a file can be kept as: its bytes as they are, or blocks of them.
 pub trait Loadable {}
@@ -312,13 +312,13 @@ impl Drawable for Unsigned {}
 /// drawn to (`Material::draw`) for another pass to read, `Texture<Color<Linear>>` for light. A
 /// uniform, set like any other. Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct Texture<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
+pub struct Texture<T is Texel = Color<Translucent>, S is Holds<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
 }
 
-impl<T: Texel, S: Holds<T>> Texture<T, S> {
+impl Texture {
     /// The same texture, however it's kept: a `Chosen` one, as one picked when it's loaded is,
     /// to keep beside those.
     pub fn chosen(self) -> Texture<T, Chosen> = Texture { id: .id, width: .width, height: .height }
@@ -398,7 +398,7 @@ impl<T: Texel, S: Holds<T>> Texture<T, S> {
 /// scene. Each pixel read as `T` and kept as `S`, as a `Texture`'s is. Drawn to a layer at a time
 /// (a `wgpu::Layer`) or filled with pictures. Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct TextureArray<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
+pub struct TextureArray<T is Texel = Color<Translucent>, S is Holds<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
@@ -406,7 +406,7 @@ pub struct TextureArray<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage>
     pub levels: i32
 }
 
-impl<T: Texel, S: Holds<T>> TextureArray<T, S> {
+impl TextureArray {
     /// Layer `layer`'s pixel at `uv`, each from 0 to 1 across it: the nearest. Only on the GPU.
     pub fn sample(&self, uv: Vec2, layer: i32) -> T {
         @if GPU {
@@ -447,7 +447,7 @@ impl<T: Texel, S: Holds<T>> TextureArray<T, S> {
     }
 }
 
-impl<T: Texel, S: Holds<T>> From<&TextureArray<T, S>> for Uniform {
+impl From<&TextureArray<T, S>> for Uniform where T is Texel, S is Holds<T> {
     fn from(value: &TextureArray<T, S>) -> Uniform = Layers(
         TextureArray {
             id: value.id
@@ -465,13 +465,13 @@ impl<T: Texel, S: Holds<T>> From<&TextureArray<T, S>> for Uniform {
 /// `Texture`'s is. Drawn to a face at a time (a `wgpu::Face`). The sides are +x, -x, +y, -y, +z,
 /// -z, numbered from 0, as WebGPU has them. Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct Cube<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
+pub struct Cube<T is Texel = Color<Translucent>, S is Holds<T> = T::Storage> {
     pub id: u32
     pub size: i32
     pub levels: i32
 }
 
-impl<T: Texel, S: Holds<T>> Cube<T, S> {
+impl Cube {
     /// The pixel looking along `dir`, which needn't be a length of 1: the nearest. Only on the GPU.
     pub fn sample(&self, dir: Vec3) -> T {
         @if GPU {
@@ -502,7 +502,7 @@ impl<T: Texel, S: Holds<T>> Cube<T, S> {
     }
 }
 
-impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform {
+impl From<&Cube<T, S>> for Uniform where T is Texel, S is Holds<T> {
     fn from(value: &Cube<T, S>) -> Uniform = Cube(Cube { id: value.id, size: value.size, levels: value.levels })
 }
 
@@ -511,14 +511,14 @@ impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform {
 /// look-up table). Made by `wgpu::Gpu::volume` and filled by a kernel (`gpu.fill(&mut volume, (p: Vec3i) => …)`), as a
 /// kernel writes it (`written`). Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct Volume<T: Texel = Vector<4, f32>, S: Holds<T> = T::Storage> {
+pub struct Volume<T is Texel = Vector<4, f32>, S is Holds<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
     pub depth: i32
 }
 
-impl<T: Texel, S: Holds<T>> Volume<T, S> {
+impl Volume {
     /// Its cell at `uvw`, each from 0 to 1 across it: the nearest. Only on the GPU.
     pub fn sample(&self, uvw: Vec3) -> T {
         @if GPU {
@@ -549,7 +549,7 @@ impl<T: Texel, S: Holds<T>> Volume<T, S> {
     }
 }
 
-impl<T: Texel, S: Holds<T> + Writable<T>> Volume<T, S> {
+impl Volume where S is Writable<T> {
     /// It, for a kernel to write, as `Texture::written` is.
     pub fn written(self) -> WrittenVolume<T, S> = WrittenVolume {
         id: .id
@@ -560,7 +560,7 @@ impl<T: Texel, S: Holds<T> + Writable<T>> Volume<T, S> {
 }
 
 /// Any volume: bound as a texture of three dimensions.
-impl<T: Texel, S: Holds<T>> From<&Volume<T, S>> for Uniform {
+impl From<&Volume<T, S>> for Uniform where T is Texel, S is Holds<T> {
     fn from(value: &Volume<T, S>) -> Uniform = Volume(
         Volume { id: value.id, width: value.width, height: value.height, depth: value.depth }
     )
@@ -568,14 +568,14 @@ impl<T: Texel, S: Holds<T>> From<&Volume<T, S>> for Uniform {
 
 /// A volume a kernel writes, `Volume::written`: stored to a cell at a time, `set`, and not read.
 @Copy
-pub struct WrittenVolume<T: Texel = Vector<4, f32>, S: Writable<T> = T::Storage> {
+pub struct WrittenVolume<T is Texel = Vector<4, f32>, S is Writable<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
     pub depth: i32
 }
 
-impl<T: Texel, S: Writable<T>> WrittenVolume<T, S> {
+impl WrittenVolume {
     /// Makes its cell at `p` `value`; past its edges, nothing. Only on the GPU.
     pub fn set(&self, p: Vec3i, value: T) {
         @if GPU {
@@ -589,7 +589,7 @@ impl<T: Texel, S: Writable<T>> WrittenVolume<T, S> {
     }
 }
 
-impl<T: Texel, S: Writable<T>> From<&WrittenVolume<T, S>> for Uniform {
+impl From<&WrittenVolume<T, S>> for Uniform where T is Texel, S is Writable<T> {
     fn from(value: &WrittenVolume<T, S>) -> Uniform = WrittenVolume(value.id)
 }
 
@@ -636,7 +636,7 @@ impl From<&DepthMap> for Uniform {
     fn from(value: &DepthMap) -> Self = Depth(*value)
 }
 
-impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
+impl Texture where S is Writable<T> {
     /// It, for a kernel to write: as a uniform, a texture it stores pixels to with `set` and
     /// can't read, as WebGPU has it. Only one kept as a kernel can write it, `Writable`, and
     /// made by `blank`.
@@ -646,13 +646,13 @@ impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
 /// A texture a kernel writes, `Texture::written`: stored to a pixel at a time, `set`, and not
 /// read, which a pass after it does from the `Texture`. A uniform, as the texture is.
 @Copy
-pub struct Written<T: Texel = Color<Translucent>, S: Writable<T> = T::Storage> {
+pub struct Written<T is Texel = Color<Translucent>, S is Writable<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
 }
 
-impl<T: Texel, S: Writable<T>> Written<T, S> {
+impl Written {
     /// Makes its pixel at column and row `p` `value`; past its edges, nothing. Only on the GPU.
     pub fn set(&self, p: Vec2i, value: T) {
         @if GPU {
@@ -666,12 +666,12 @@ impl<T: Texel, S: Writable<T>> Written<T, S> {
     }
 }
 
-impl<T: Texel, S: Writable<T>> From<&Written<T, S>> for Uniform {
+impl From<&Written<T, S>> for Uniform where T is Texel, S is Writable<T> {
     fn from(value: &Written<T, S>) -> Uniform = Written(value.id)
 }
 
 /// Any texture: what's bound is the texture, however it's kept.
-impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform {
+impl From<&Texture<T, S>> for Uniform where T is Texel, S is Holds<T> {
     fn from(value: &Texture<T, S>) -> Uniform = Texture(
         Texture { id: value.id, width: value.width, height: value.height }
     )

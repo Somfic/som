@@ -119,7 +119,7 @@ fn diagnostics_name_the_place() {
 fn a_conflict_with_a_closure_capture_says_so() {
     // The closure lends `b`, which doesn't copy, while the same call takes it as `&mut`.
     let src = "struct B { n: i32 } fn peek(b: &B) -> i32 { b.n }
-               fn run<F: fn(i32) -> i32>(b: &mut B, f: F) { b.n = f(b.n); }
+               fn run<F is fn(i32) -> i32>(b: &mut B, f: F) { b.n = f(b.n); }
                fn f() { let mut b = B { n: 1 }; run(&mut b, (x) => x + peek(&b)); }";
     match &check(src)[..] {
         [

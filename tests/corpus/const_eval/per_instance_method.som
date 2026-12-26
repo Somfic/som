@@ -5,7 +5,7 @@ struct Row<N: usize> {
 }
 
 /// An `@if` on an impl block's `N`, in a method.
-impl<N: usize> Row<N> {
+impl Row {
     fn third(&self) -> i32 {
         @if N >= 3 {
             return .cells[2];

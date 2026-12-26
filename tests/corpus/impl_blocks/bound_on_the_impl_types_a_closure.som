@@ -1,15 +1,15 @@
 // expect: exit 18
 
-/// A bound on an impl's parameter, `F: fn(usize) -> T`, says what a closure given for `F`
+/// A bound on an impl's parameter, `F is fn(usize) -> T`, says what a closure given for `F`
 /// takes and gives, in each of the impl's methods: each has its own copy of `T` and `F`, and
 /// the bound is in terms of its own. Two impls with different bounds on `F` give a method each.
 struct Kernel<T, F> { runs: i32 }
 
-impl<T, F> Kernel<T, F> {
+impl Kernel {
     fn empty() -> Kernel<T, F> = Kernel { runs: 0 };
 }
 
-impl<T, F: fn(usize) -> T> Kernel<T, F> {
+impl Kernel where F is fn(usize) -> T {
     fn new() -> Kernel<T, F> = Kernel { runs: 0 };
 
     fn fill(&mut self, items: &mut [T], kernel: F) {
@@ -18,7 +18,7 @@ impl<T, F: fn(usize) -> T> Kernel<T, F> {
     }
 }
 
-impl<T: Copy, F: fn(usize, T) -> T> Kernel<T, F> {
+impl Kernel where T is Copy, F is fn(usize, T) -> T {
     fn update(&mut self, items: &mut [T], kernel: F) {
         for i in 0..items.len { items[i] = kernel(i, items[i]); }
         self.runs += 1;

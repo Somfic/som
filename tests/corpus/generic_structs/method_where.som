@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// `where` on a method: every `Pair` has `first`, and one whose `T` compares `most` too.
+struct Pair<T> { a: T, b: T }
+struct Plain { n: i32 }
+
+impl Pair {
+    fn first(&self) -> &T = &.a
+    fn most(&self) -> T where T is Compare + Copy = if .a > .b { .a } else { .b }
+    fn same(&self) -> bool
+    where T is Eq {
+        .a == .b
+    }
+}
+
+assert(Pair { a: 2, b: 5 }.most() == 5)
+assert(!Pair { a: 2, b: 5 }.same())
+assert(Pair { a: Plain { n: 4 }, b: Plain { n: 1 } }.first().n == 4)

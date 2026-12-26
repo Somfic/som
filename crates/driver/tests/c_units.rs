@@ -33,7 +33,7 @@ fn program(tweak: i32) -> String {
              }}
              none
          }}
-         fn apply<F: fn(i32) -> i32>(f: F, x: i32) -> i32 = f(f(x))
+         fn apply<F is fn(i32) -> i32>(f: F, x: i32) -> i32 = f(f(x))
          fn main() -> i32 {{
              let p = Point {{ x: 3, y: 4 }};
              let mut xs: List<i32> = List::empty();

@@ -4,7 +4,7 @@
 /// what they are: `size<i32>()`. A method's are its own, after its impl block's.
 pub struct Box<T> { value: T }
 
-impl<T> Box<T> {
+impl Box {
     pub fn wrap<U>(u: U) -> Box<U> { Box { value: u } }
 }
 

@@ -3,7 +3,7 @@
 /// A division rounded up of a signed number known to be at least 1 is at least 1 too: what's
 /// divided is known by what holds not to be below 0, as an unsigned one is by its type. In a
 /// closure as well, which reads the count as it was made.
-fn apply<F: fn(i32) -> i32>(f: F) -> i32 = f(14)
+fn apply<F is fn(i32) -> i32>(f: F) -> i32 = f(14)
 
 fn per_square(total: i32, width: i32) -> i32 {
     if width < 1 { return 0 }

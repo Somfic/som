@@ -6,7 +6,7 @@ pub struct List<T> {
     len: usize
 }
 
-impl<T> List<T> {
+impl List {
     pub prop is_empty = .len == 0
     prop capacity = .mem.capacity
     prop is_full = .len == .capacity
@@ -80,7 +80,7 @@ impl<T> List<T> {
     }
 
     /// Keeps only the values `keep` says to, in their order; the others are dropped.
-    pub fn retain<F: fn(&T) -> bool>(&mut self, keep: F) {
+    pub fn retain<F is fn(&T) -> bool>(&mut self, keep: F) {
         let mut kept: usize = 0
         for i in 0..self.len {
             let value = .mem.slots.take(i)
@@ -116,13 +116,13 @@ impl<T> List<T> {
     }
 }
 
-impl<T: Copy> List<T> {
+impl List where T is Copy {
     /// A list of its own with the same values, in the same order.
     pub fn copied(&self) -> Self = .as_slice()
 }
 
 /// Two lists are equal if they have as many values, and each is.
-impl<T: Eq> Eq for List<T> {
+impl Eq for List where T is Eq {
     fn eq(&self, other: &Self) -> bool {
         return false if .len != other.len
         for i in 0..self.len if *.mem.slots.at(i) != *other.mem.slots.at(i) { return false }
@@ -130,31 +130,31 @@ impl<T: Eq> Eq for List<T> {
     }
 }
 
-impl<T> Sized for List<T> {
+impl Sized for List {
     prop len = .len
 }
 
-impl<T> Index for List<T> {
+impl Index for List {
     type Item = T
 
     fn at(&self, index: usize) -> &T = .mem.slots.at(index)
 }
 
-impl<T> IndexMut for List<T> {
+impl IndexMut for List {
     fn at_mut(&mut self, i: usize) -> &mut T = .mem.slots.at_mut(i)
 }
 
-impl<T> Default for List<T> {
+impl Default for List {
     fn default() -> Self = List::empty()
 }
 
-impl<T> Collect<T> for List<T> {
+impl Collect<T> for List {
     fn init() -> Self = List::empty()
 
     fn add(&mut self, value: T) = .push(value)
 }
 
-impl<T: Copy> Collect<&T> for List<T> {
+impl Collect<&T> for List where T is Copy {
     fn init() -> Self = List::empty()
 
     fn add(&mut self, value: &T) = .push(*value)
@@ -166,13 +166,13 @@ pub struct ListIntoIter<T> {
     next: usize
 }
 
-impl<T> IterOwned for List<T> {
+impl IterOwned for List {
     type Iter = ListIntoIter<T>
 
     fn into_iter(self) -> ListIntoIter<T> = ListIntoIter { list: self, next: 0 }
 }
 
-impl<T> Iterator for ListIntoIter<T> {
+impl Iterator for ListIntoIter {
     type Item = T
 
     fn next(&mut self) -> T? {
@@ -183,7 +183,7 @@ impl<T> Iterator for ListIntoIter<T> {
     }
 }
 
-impl<T> Drop for ListIntoIter<T> {
+impl Drop for ListIntoIter {
     /// Drops the values it hasn't given away; the list then has none left to drop.
     fn drop(&mut self) {
         for i in .next..self.list.len {
@@ -194,11 +194,11 @@ impl<T> Drop for ListIntoIter<T> {
     }
 }
 
-impl<T> Drop for List<T> {
+impl Drop for List {
     fn drop(&mut self) = .clear()
 }
 
-impl<T, N: usize> From < [T; N] > for List<T> {
+impl From<[T; N]> for List where N: usize {
     @effect .len = N
     fn from(values: [T; N]) -> Self {
         let mut list = List::with_capacity(N)
@@ -212,7 +212,7 @@ impl<T, N: usize> From < [T; N] > for List<T> {
 }
 
 /// A copy of each of the slice's values.
-impl<T: Copy> From<&[T]> for List<T> {
+impl From<&[T]> for List where T is Copy {
     @effect .len = items.len
     fn from(items: &[T]) -> Self {
         let mut list: Self = List::with_capacity(items.len)

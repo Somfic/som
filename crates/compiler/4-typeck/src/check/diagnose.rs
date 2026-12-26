@@ -354,7 +354,7 @@ impl Checker<'_> {
         )
     }
 
-    /// A type parameter is required to copy, `T: Copy`: for a loop's variable that's all it
+    /// A type parameter is required to copy, `T is Copy`: for a loop's variable that's all it
     /// takes, as the loop then copies. A value that moves can't leave a reference: no fix.
     fn deref_fix(&self, expr: Id<Expr>, expected: TypeId, found: TypeId) -> Option<Fix> {
         let Ty::Ref { to, .. } = *self.u.shallow_ty(found) else {

@@ -1,0 +1,11 @@
+// expect: error
+
+/// A `Plain` doesn't compare, so a `Pair` of them has no `most` to call.
+struct Pair<T> { a: T, b: T }
+struct Plain { n: i32 }
+
+impl Pair {
+    fn most(&self) -> i32 where T is Compare = if .a > .b 1 else 2
+}
+
+fn main() -> i32 = Pair { a: Plain { n: 4 }, b: Plain { n: 1 } }.most()

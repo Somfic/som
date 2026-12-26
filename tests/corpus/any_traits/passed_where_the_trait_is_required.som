@@ -11,7 +11,7 @@ impl Score for Seven {
     fn score(&self) -> i32 = 7;
 }
 
-fn twice<T: Score>(x: &T) -> i32 = x.score() + x.score();
+fn twice<T is Score>(x: &T) -> i32 = x.score() + x.score();
 
 fn main() -> i32 {
     let s: any Score = Seven {};

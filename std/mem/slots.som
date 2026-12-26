@@ -1,6 +1,6 @@
 /// `*[T]` points to a number of slots for `T`s and holds how many there are. Nothing says which of
 /// them hold a value, nor frees them: [`Alloc`] does that.
-impl<T> *[T] {
+impl *[T] where T {
     /// How many slots it has.
     pub prop capacity: usize = .capacity
 

@@ -6,7 +6,7 @@ pub struct Buffer<N: usize> {
     len: usize
 }
 
-impl<N: usize> Buffer<N> {
+impl Buffer {
     pub fn new() -> Buffer<N> { Buffer { bytes: [0; N], len: 0 } }
 
     /// `N` is a value like any other.

@@ -6,7 +6,7 @@ use som::gpu
 
 fn lit(x: f32) -> f32 = x * 2.0
 
-fn drawn<L: fn(f32) -> f32>(light: L, gain: f32) -> i32 {
+fn drawn<L is fn(f32) -> f32>(light: L, gain: f32) -> i32 {
     let inner = (x: f32) => light(x) + 1.0
     let draw = (frag: gpu::Fragment) => rgba(inner(frag.uv.x) * gain, 0.0, 0.0, 1.0)
     let shader = gpu::fragment(&draw)

@@ -38,7 +38,7 @@ pub(crate) struct Context {
     pub attribute_for: Option<AttributeFor>,
 }
 
-/// `@for T in @Eq`, and inside an `@if T: @fields Hash` there, its bounds.
+/// `@for T in @Eq`, and inside an `@if T is @fields Hash` there, its bounds.
 #[derive(Clone)]
 pub(crate) struct AttributeFor {
     pub param: som_ast::Ident,

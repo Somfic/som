@@ -7,7 +7,7 @@ fn main() -> i32 {
 
 struct Pair<T> { a: T, b: T }
 
-impl<T: Copy> Pair<T> {
+impl Pair where T is Copy {
     fn first(self: &Pair<T>) = self.a;
     prop second { self.b }
 }

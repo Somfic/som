@@ -28,7 +28,7 @@ trait Describe {
 struct Describes {}
 
 @for T in @Describes {
-    impl Describe for T where T: @fields Describe {
+    impl Describe for T where T is @fields Describe {
         fn describe(&self) -> string {
             let mut out = string::from("")
             @for f in T {

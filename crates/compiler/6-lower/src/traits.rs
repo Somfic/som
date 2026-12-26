@@ -617,7 +617,7 @@ impl FnBuilder<'_, '_> {
 
     /// `lhs op rhs` through the method of trait `lang`, with both borrowed: `lhs == rhs` is
     /// `eq(&lhs, &rhs)`, `lhs < rhs` is `compare(&lhs, &rhs)` being `Less`. `None` if the
-    /// values are numbers after all, as a `T: Add` can turn out to be, which have it built in.
+    /// values are numbers after all, as a `T is Add` can turn out to be, which have it built in.
     pub(super) fn operator_call(
         &mut self,
         expr: Id<som_ast::Expr>,

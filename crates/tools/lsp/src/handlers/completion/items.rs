@@ -565,7 +565,7 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
     }
     for (i, info) in a.typed.impls.with_ids() {
         let Some(trait_) = info.trait_ else { continue };
-        // A blanket one, `impl<I: Iterator> Adapters for I`, is `t`'s if `t` meets its
+        // A blanket one, `impl Adapters for I where I is Iterator`, is `t`'s if `t` meets its
         // bounds, which other impls say: it's looked for among all of them.
         let found = match info.blanket {
             Some(_) => {
@@ -688,8 +688,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("som_lsp_prop_items_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = "struct Vector<N: usize, T> { values: [T; N] }\n\
-                    impl<T> Vector<2, T> {\n    prop x = self.values[0];\n}\n\
-                    impl<T> Vector<3, T> {\n    prop z = self.values[2];\n    prop first: T = self.values[0];\n}\n\
+                    impl Vector<2, T> where T {\n    prop x = self.values[0];\n}\n\
+                    impl Vector<3, T> where T {\n    prop z = self.values[2];\n    prop first: T = self.values[0];\n}\n\
                     fn main() -> i32 {\n    let v: Vector<3, i32> = Vector { values: [1, 2, 3] };\n    v.z\n}\n";
         std::fs::write(dir.join("main.som"), text).unwrap();
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
@@ -729,7 +729,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("som_lsp_member_if_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = "struct Row<N: usize> { cells: [i32; N] }\n\
-                    impl<N: usize> Row<N> {\n    @if N >= 3 {\n        prop third = .cells[2];\n    } \
+                    impl Row {\n    @if N >= 3 {\n        prop third = .cells[2];\n    } \
                     else {\n        prop short = true;\n    }\n    @if N == 2 {\n        prop pair = true;\n    }\n}\n\
                     fn main() -> i32 {\n    let two = Row { cells: [1, 2] };\n    \
                     let three = Row { cells: [1, 2, 3] };\n    three.third\n}\n";

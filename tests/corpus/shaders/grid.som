@@ -1,14 +1,14 @@
 // expect: exit 0
 
 /// A `gpu::Grid` on the CPU and the `Texture` it's loaded into on the GPU are both `Cells`,
-/// so code written for any `M: Cells` runs on both: here the game's own count and the
+/// so code written for any `M is Cells` runs on both: here the game's own count and the
 /// shader's.
 use som::gpu;
 
 struct Uniforms { pub map: gpu::Texture }
 
 /// How many of the cells in row `y`, up to column `width`, are walls.
-fn walls<M: gpu::Cells>(map: &M, y: i32, width: i32) -> i32 {
+fn walls<M is gpu::Cells>(map: &M, y: i32, width: i32) -> i32 {
     let mut n = 0;
     for x in 0..width if map.cell(x, y) != 0 {
         n += 1;

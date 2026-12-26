@@ -10,7 +10,7 @@ extern {
 
 struct Changed<T, F> { items: *[T], each: F }
 
-fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
+fn change<T, F is fn(usize, &mut T)>(with: *, from: usize, to: usize) {
     let work = (with as *Changed<T, F>).at()
     let each = work.each
     let items = work.items
@@ -23,7 +23,7 @@ fn change<T, F: fn(usize, &mut T)>(with: *, from: usize, to: usize) {
 
 /// Calls `each` with every one of `items` and where it is: each is changed in place.
 @contract each(i, _item) => i < items.len
-pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut [T], each: F) {
+pub fn for_each<T is Parallel, F is fn(usize, &mut T) + Parallel>(items: &mut [T], each: F) {
     if items.len == 0 return
     let mut work = Changed { items: (items as *T).many(items.len), each }
     som_threads_run(items.len, change<T, F>, &mut work as *)
@@ -31,14 +31,14 @@ pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut [T], e
 
 /// As for a slice.
 @contract each(i, _item) => i < items.len
-pub fn for_each<T: Parallel, F: fn(usize, &mut T) + Parallel>(items: &mut List<T>, each: F) = for_each(
+pub fn for_each<T is Parallel, F is fn(usize, &mut T) + Parallel>(items: &mut List<T>, each: F) = for_each(
     items.as_slice_mut()
     each
 )
 
 struct Made<T, F> { into: *[T], make: F }
 
-fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
+fn fill<T, F is fn(usize) -> T>(with: *, from: usize, to: usize) {
     let work = (with as *Made<T, F>).at()
     let make = work.make
     let into = work.into
@@ -51,7 +51,7 @@ fn fill<T, F: fn(usize) -> T>(with: *, from: usize, to: usize) {
 /// What `make` gives for `0`, `1`, … up to `count`, in that order, whichever core made each.
 @effect .len = count
 @contract make(i) => i < count
-pub fn map<T: Parallel, F: fn(usize) -> T + Parallel>(count: usize, make: F) -> List<T> {
+pub fn map<T is Parallel, F is fn(usize) -> T + Parallel>(count: usize, make: F) -> List<T> {
     let mut into = mem::null<T>().many(0)
     into.resize(count)
     let mut work = Made { into, make }

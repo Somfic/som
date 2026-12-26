@@ -24,14 +24,14 @@ pub struct ImplInfo {
     /// As written, in the order written.
     pub written_types: Vec<TypeId>,
     pub methods: Vec<Id<Func>>,
-    /// `impl<C: Index> IterRef for C`: the traits a type has to have for it to be the
+    /// `impl IterRef for C where C is Index`: the traits a type has to have for it to be the
     /// type's. `None` for one written for a type.
     pub blanket: Option<Vec<DefId>>,
-    /// One written for a type, `impl<T: Four> Can for W<T>`: the traits each of `params` has to
-    /// have, in their order, for it to be the type's, each with its arguments, `S: Holds<T>`,
+    /// One written for a type, `impl Can for W<T> where T is Four`: the traits each of `params` has to
+    /// have, in their order, for it to be the type's, each with its arguments, `S is Holds<T>`,
     /// in terms of `params` (empty until they're lowered). Empty for a blanket one.
     pub bounds: Vec<Vec<(DefId, Vec<TypeId>)>>,
-    /// `impl Eq for T where T: @fields Eq`: the traits each of a type's fields has to have,
+    /// `impl Eq for T where T is @fields Eq`: the traits each of a type's fields has to have,
     /// for a struct's or enum's to be it.
     pub fields: Vec<DefId>,
     /// In `@for T in @Eq`: it's only for types marked with the attribute.
@@ -79,7 +79,7 @@ pub struct Impls {
     /// The language's traits, by definition: what numbers have built in, like `Eq`.
     pub lang: HashMap<DefId, LangTrait>,
     /// Each type parameter's bounds, with the traits those require too: what a field of a
-    /// type parameter, `Pair<T>`'s in a function where `T: Eq`, is known to have.
+    /// type parameter, `Pair<T>`'s in a function where `T is Eq`, is known to have.
     pub param_bounds: HashMap<DefId, Vec<DefId>>,
     /// The structs marked `copy`, which copy without an `impl Copy`.
     pub copy_structs: HashSet<DefId>,
@@ -315,8 +315,8 @@ fn find_impl_within(
                 match_type(table, pattern, arg, &info.params, &mut bound, resolve)
             });
         // Each parameter it's for meets its bounds, where what it is is known: `W<B>` isn't
-        // `Can` by `impl<T: Four> Can for W<T>` unless `B` is `Four`, and `Tex<f32, Byte>` isn't
-        // by `impl<T, S: Holds<T>>` unless `Byte` is `Holds<f32>`: a bound's arguments are
+        // `Can` by `impl Can for W<T> where T is Four` unless `B` is `Four`, and `Tex<f32, Byte>` isn't
+        // by `impl  where T, S is Holds<T>` unless `Byte` is `Holds<f32>`: a bound's arguments are
         // what they name, the parameters as they were matched.
         let fits = fits
             && (depth >= DEEPEST_BLANKET
@@ -376,7 +376,7 @@ fn find_impl_within(
     impls.of_trait(trait_).find_map(|(i, info)| {
         let bounds = info.blanket.as_ref()?;
         let found = fitting(i, info)?;
-        // `impl<T: Add + Default> Sum<T> for T`: a number's `Add` is built in, not written, as
+        // `impl Sum<T> for T where T is Add + Default`: a number's `Add` is built in, not written, as
         // is its `Copy`.
         let has = |b: DefId| has_for(b, ty);
         // One for a marked type is for nothing else; a `@fields` bound outside an `@for` over an
@@ -519,7 +519,7 @@ fn field_has(
         Ty::Fn { .. } | Ty::FnItem(..) if lang == Some(LangTrait::Copy) => true,
         Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
         Ty::Unit | Ty::Error => true,
-        // A type parameter, `T` where the function says `T: Eq`.
+        // A type parameter, `T` where the function says `T is Eq`.
         Ty::Param(p) => impls
             .param_bounds
             .get(p)
@@ -613,7 +613,7 @@ fn always_copied(
 }
 
 /// Whether an `impl Copy` makes `ty` copy: one for it whose parameters bound by `Copy` are
-/// given types that copy, as `copies` says. `impl<T: Copy> Copy for Pair<T>` is `Pair<i32>`'s,
+/// given types that copy, as `copies` says. `impl Copy for Pair<T> where T is Copy` is `Pair<i32>`'s,
 /// not `Pair<string>`'s.
 pub fn impl_copies(
     impls: &Impls,
@@ -663,7 +663,7 @@ fn copy_trait(impls: &Impls) -> Option<DefId> {
         .map(|(&d, _)| d)
 }
 
-/// Whether `ty` is an enum: what `T: enum` asks of it.
+/// Whether `ty` is an enum: what `T is enum` asks of it.
 pub fn is_enum(impls: &Impls, ty: &Ty) -> bool {
     matches!(ty, Ty::Struct(def, _) if impls.fields.get(def).is_some_and(|f| f.is_enum))
 }

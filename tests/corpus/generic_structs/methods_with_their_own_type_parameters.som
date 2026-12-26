@@ -2,7 +2,7 @@
 
 struct Box<T> { value: T }
 
-impl<T> Box<T> {
+impl Box {
     fn replace<U>(self: Box<T>, other: U) -> Box<U> { Box { value: other } }
 }
 

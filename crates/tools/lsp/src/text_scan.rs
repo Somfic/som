@@ -161,11 +161,11 @@ pub(crate) fn qualifier(text: &str, offset: usize) -> Option<&str> {
 /// What can be written at the cursor in an `impl` header or a generic's bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TypeSlot {
-    /// `impl ` or `impl<T> `: a trait, or the type the methods are for.
+    /// `impl ` or `impl  where T `: a trait, or the type the methods are for.
     TraitOrType,
     /// `impl Add for `
     Type,
-    /// `fn f<T: ` or `T: Eq + `
+    /// `fn f<T is ` or `T is Eq + `
     Trait,
 }
 
@@ -179,13 +179,9 @@ pub(crate) fn type_slot(text: &str, offset: usize) -> Option<TypeSlot> {
     else {
         return bound_slot(line);
     };
-    let rest = match rest.trim_start().strip_prefix('<') {
-        Some(generics) => match generics.find('>') {
-            Some(end) => &generics[end + 1..],
-            None => return bound_slot(line),
-        },
-        None => rest,
-    };
+    if rest.contains(" where ") {
+        return bound_slot(line);
+    }
     match rest.trim() {
         "" => Some(TypeSlot::TraitOrType),
         rest if rest.ends_with(" for") || rest == "for" => Some(TypeSlot::Type),
@@ -193,32 +189,19 @@ pub(crate) fn type_slot(text: &str, offset: usize) -> Option<TypeSlot> {
     }
 }
 
-/// In `fn f<T: ` or `struct S<K: Hash + `: after a `:` or `+` inside the `<…>` of a
-/// declaration's generics.
+/// In `fn f<T is ` or `impl Hash for Stack where T is Hash + `: after a parameter's `is`, or a `+` in what it is.
 fn bound_slot(line: &str) -> Option<TypeSlot> {
     let trimmed = line.trim_end();
-    if !(trimmed.ends_with(':') && !trimmed.ends_with("::") || trimmed.ends_with('+')) {
-        return None;
+    if trimmed.ends_with('+') {
+        // The last item of the list, up to what it is: `K is Hash +`.
+        let item = trimmed.rsplit([',', '{', '}', ';', '=', '(']).next()?;
+        return item.contains(" is ").then_some(TypeSlot::Trait);
     }
-    let mut depth = 0;
-    for (i, c) in trimmed.char_indices().rev() {
-        match c {
-            '>' => depth += 1,
-            '<' if depth > 0 => depth -= 1,
-            '<' => {
-                let head = trimmed[..i].trim_end();
-                let keyword = head.trim_end_matches(is_word).trim_end();
-                let declares = ["fn", "struct", "enum", "trait"]
-                    .iter()
-                    .any(|k| keyword.ends_with(k))
-                    || head.ends_with("impl");
-                return declares.then_some(TypeSlot::Trait);
-            }
-            '(' | ')' | '{' | '}' | ';' | '=' => return None,
-            _ => {}
-        }
-    }
-    None
+    let before = trimmed.strip_suffix("is")?;
+    let param = before.trim_end().trim_start();
+    let name = param.rsplit(|c| !is_word(c)).next()?;
+    let declared = before.ends_with(' ') && name.starts_with(|c: char| c.is_ascii_uppercase());
+    declared.then_some(TypeSlot::Trait)
 }
 
 /// Whether a type goes at `offset`: after `->`, or after the `:` of a `let`, a parameter or
@@ -353,13 +336,15 @@ mod tests {
         for (text, slot) in [
             ("impl ", Some(TypeSlot::TraitOrType)),
             ("impl Ad", Some(TypeSlot::TraitOrType)),
-            ("impl<T> Ite", Some(TypeSlot::TraitOrType)),
             ("impl Add for ", Some(TypeSlot::Type)),
-            ("impl<T> From<[T; 3]> for Li", Some(TypeSlot::Type)),
-            ("fn sum<T: ", Some(TypeSlot::Trait)),
-            ("fn sum<T: Add + Co", Some(TypeSlot::Trait)),
-            ("impl<T: Eq", Some(TypeSlot::Trait)),
-            ("struct Map<K: Ha", Some(TypeSlot::Trait)),
+            ("impl From<[T; 3]> for Li", Some(TypeSlot::Type)),
+            ("impl Hash for Stack where T is ", Some(TypeSlot::Trait)),
+            ("impl Hash for Stack where T is Hash + E", Some(TypeSlot::Trait)),
+            ("    fn sort(&mut self) where T is Co", Some(TypeSlot::Trait)),
+            ("fn sum<T is ", Some(TypeSlot::Trait)),
+            ("fn sum<T is Add + Co", Some(TypeSlot::Trait)),
+            ("struct Map<K is Ha", Some(TypeSlot::Trait)),
+            ("let is ", None),
             ("let x: ", None),
             ("    impl_thing", None),
             ("impl Add for V { fn ", None),

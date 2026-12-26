@@ -1802,7 +1802,7 @@ impl Cx<'_> {
         found
     }
 
-    /// `impl<T> Copy for Image<T>` of `struct Image<T>`: its parameters are the struct's, in
+    /// `impl Copy for Image` of `struct Image<T>`: its parameters are the struct's, in
     /// order and with the same bounds, so it asks nothing of them that `@Copy` wouldn't.
     fn same_generics(&self, imp: &som_ast::Impl, strukt: &som_ast::Struct) -> bool {
         let text = |id| self.ast.types.span(id).get_text().to_string();

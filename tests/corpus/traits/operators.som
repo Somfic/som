@@ -18,8 +18,8 @@ impl Compare for V {
     }
 }
 
-fn sum<T: Add>(a: T, b: T) -> T { a + b }
-fn biggest<T: Compare>(a: T, b: T) -> T { if a > b { a } else { b } }
+fn sum<T is Add>(a: T, b: T) -> T { a + b }
+fn biggest<T is Compare>(a: T, b: T) -> T { if a > b { a } else { b } }
 
 fn main() -> i32 {
     let a = V { x: 1, y: 2 };

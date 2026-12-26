@@ -248,7 +248,7 @@ impl<'a> Search<'a> {
     }
 
     /// If an `impl` written for it says `ty` has the trait, the types that have to be for it:
-    /// `T` of `impl<T: Parallel> Parallel for Alloc<T>`. A blanket one says nothing: it would
+    /// `T` of `impl Parallel for Alloc where T is Parallel`. A blanket one says nothing: it would
     /// speak for types nobody looked at.
     fn said_of(&self, ty: TypeId) -> Option<Vec<TypeId>> {
         let resolve = |ty: TypeId| match self.table.get(ty) {

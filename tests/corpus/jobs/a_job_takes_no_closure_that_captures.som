@@ -3,7 +3,7 @@
 /// A closure borrows what it captures.
 use som::task
 
-fn call<F: fn(i32) -> i32 + Owned>(_f: F) {}
+fn call<F is fn(i32) -> i32 + Owned>(_f: F) {}
 
 fn main() {
     let more = 3

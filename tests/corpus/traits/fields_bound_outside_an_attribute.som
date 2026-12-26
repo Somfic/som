@@ -6,7 +6,7 @@ trait Count {
     fn count(&self) -> i32;
 }
 
-impl<T: @fields Count> Count for T {
+impl Count for T where T is @fields Count {
     fn count(&self) -> i32 = 0;
 }
 

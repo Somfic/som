@@ -7,7 +7,7 @@ pub struct Rc<T> {
     ptr: *RcBox<T>
 }
 
-impl<T> Rc<T> {
+impl Rc {
     pub fn new(value: T) -> Self {
         let ptr = alloc<RcBox<T>>()
         ptr.put(RcBox { count: 1, value })
@@ -20,7 +20,7 @@ impl<T> Rc<T> {
     pub prop count = .ptr.at().count
 }
 
-impl<T> Share for Rc<T> {
+impl Share for Rc {
     fn share(&self) -> Self {
         let shared = .ptr.at_mut()
 
@@ -31,7 +31,7 @@ impl<T> Share for Rc<T> {
     }
 }
 
-impl<T> Drop for Rc<T> {
+impl Drop for Rc {
     fn drop(&mut self) {
         let shared = .ptr.at_mut()
         shared.count = shared.count - 1
@@ -45,7 +45,7 @@ impl<T> Drop for Rc<T> {
 }
 
 /// What copying a `T?` of a `Share` `T` does: shares what it holds, if it holds anything.
-fn share_optional<T: Share>(value: &(T?)) -> T? {
+fn share_optional<T is Share>(value: &(T?)) -> T? {
     let held = value else return none
     Share::share(held)
 }

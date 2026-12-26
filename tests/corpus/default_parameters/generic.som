@@ -3,7 +3,7 @@
 /// A default is of the types the call is made with, where the function or its `impl` is generic.
 struct Pair<T> { a: T, b: T }
 
-impl<T: Copy> Pair<T> {
+impl Pair where T is Copy {
     fn with(&self, more: List<T> = List::empty()) -> List<T> {
         let mut all = more
         all.push(self.a)
@@ -12,7 +12,7 @@ impl<T: Copy> Pair<T> {
     }
 }
 
-fn count<T, F: fn(&T) -> bool>(items: &List<T>, keep: F, most: usize = 2) -> usize {
+fn count<T, F is fn(&T) -> bool>(items: &List<T>, keep: F, most: usize = 2) -> usize {
     let mut n: usize = 0
     for item in items.iter() {
         if n < most && keep(item) { n += 1 }
@@ -20,7 +20,7 @@ fn count<T, F: fn(&T) -> bool>(items: &List<T>, keep: F, most: usize = 2) -> usi
     n
 }
 
-fn or_start<T: Default>(given: T?, start: T = default()) -> T = given else start
+fn or_start<T is Default>(given: T?, start: T = default()) -> T = given else start
 
 fn main() -> i32 {
     let items = (Pair { a: 1, b: 2 }).with()

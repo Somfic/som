@@ -115,13 +115,13 @@ pub(crate) struct Checker<'a> {
     /// A distinct type's method of the type it's made like being called: that type, and the
     /// distinct one for it in what else the method takes and gives. Taken by the call.
     delegating: Option<(TypeId, TypeId)>,
-    /// `P: Call<&I::Item, bool>` → `[&I::Item, bool]` for `P` and `Call`, the trait's
+    /// `P is Call<&I::Item, bool>` → `[&I::Item, bool]` for `P` and `Call`, the trait's
     /// defaults filled in. Lowered once, before any instance binds the parameters.
     bound_args: HashMap<(DefId, DefId), Vec<TypeId>>,
-    /// `I: Iterator<Item = T>` → for `(I, Iterator)`, `[(0, T)]`: the trait's associated
+    /// `I is Iterator<Item = T>` → for `(I, Iterator)`, `[(0, T)]`: the trait's associated
     /// types the bound says, by place.
     assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, TypeId)>>,
-    /// `F: fn(&T) -> bool` → `fn(&T) -> bool`, for `F`. Lowered with `bound_args`.
+    /// `F is fn(&T) -> bool` → `fn(&T) -> bool`, for `F`. Lowered with `bound_args`.
     signatures: HashMap<DefId, TypeId>,
     /// A type parameter's variable in a call → how what's given for it is called, so an
     /// anonymous function given for it knows its parameters' types.
@@ -269,10 +269,10 @@ struct Deferred {
     struct_obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span)>,
     /// A type more than one thread will use.
     by_contents: Vec<(TypeId, DefId, Span)>,
-    /// A type that has to be called as a `fn(…) -> …`: what's given for `F: fn(&T) -> bool`.
+    /// A type that has to be called as a `fn(…) -> …`: what's given for `F is fn(&T) -> bool`.
     called: Vec<(TypeId, TypeId, Span)>,
     /// An associated type that has to be a type: `J::Item` the `i32` a bound
-    /// `J: Iterator<Item = i32>` says.
+    /// `J is Iterator<Item = i32>` says.
     assoc_equal: Vec<(TypeId, TypeId, Span)>,
     /// `Collect::start()`: a trait's method called by the trait's name, with its type
     /// arguments, `Self` first. What `Self` is can be learned from what the call gives, after

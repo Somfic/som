@@ -1,0 +1,9 @@
+// expect: error UnknownType
+
+/// `Colr` is a name misspelled, not a parameter: one is named in the `where`.
+struct Stack<T> { items: List<T> }
+trait Total {}
+
+impl Total for Stack<Colr> {}
+
+fn main() -> i32 = 0

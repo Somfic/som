@@ -268,7 +268,7 @@ to it slips through as a patch:
   aren't shown either: only `size_of` sees them, and counting every private field as a
   break would make nearly every change major.
 
-The dump reads as the source does: `impl<T: Copy> Box<T> { fn get(&self) -> T }`,
+The dump reads as the source does: `impl Box<T> where T is Copy { fn get(&self) -> T }`,
 `prop len: usize`, a trait's `fn area(&self) -> i32`, one line an item, so a diff of two is
 a diff of lines.
 
