@@ -1729,3 +1729,7 @@ False errors (safe, but rejected):
 - [ ] A pattern doesn't take `Self`: `match self { Self::Circle(r) => … }` in `impl Shape` is "expected a pattern", and
   so is `Self { n }` in `impl Http`, though both are fine as values. Expected them to mean the block's type. Until then
   a variant is written alone, `Circle(r)`, and a struct by its name, which `CouldBeSelf` and `som format` leave as it is.
+
+### Found checking an `@if` around items for every system (2026-12-26)
+
+- [ ] The editor warns that `c::__errno_location` doesn't exist on `windows`, in `posix_errno` (`std/io/error.som`): its `@if MACOS … else @if WEB … else` leaves Windows in the last `else`, though nothing calls it there. `check_left_out` looks only at the `@if`s around the name, not at who calls the function. `@if LINUX` around it, or taking the callers into account, would settle it.

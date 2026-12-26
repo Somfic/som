@@ -4,6 +4,7 @@
 //! the other branch is skipped unread, so it can name headers and libraries only other
 //! systems have. Parsed without a system, to check the syntax, every branch is read.
 
+use som_ast::{Expr, Id, ItemBranch};
 use som_base::message::code;
 use som_base::msg;
 use som_lang::Builtin;
@@ -43,6 +44,7 @@ impl Parser<'_> {
     /// `else` going on choosing.
     pub(crate) fn parse_item_if(&mut self) {
         let mut chosen = false;
+        let mut conditions = Vec::new();
         loop {
             let start = self.current_span();
             self.advance();
@@ -79,15 +81,33 @@ impl Parser<'_> {
                 );
                 false
             });
-            self.item_branch(!chosen && holds);
+            conditions.push((condition, true));
+            self.system_branch(!chosen && holds, &conditions);
+            if let Some((_, holds)) = conditions.last_mut() {
+                *holds = false;
+            }
             chosen |= holds;
             if !self.eat(TokenKind::Else) {
                 return;
             }
             if !self.at_builtin(Builtin::If) {
-                self.item_branch(!chosen);
+                self.system_branch(!chosen, &conditions);
                 return;
             }
+        }
+    }
+
+    /// An [`Self::item_branch`] for the systems `conditions` say.
+    fn system_branch(&mut self, taken: bool, conditions: &[(Id<Expr>, bool)]) {
+        let start = self.current_span();
+        self.item_branch(taken);
+        if taken {
+            let branch = ItemBranch {
+                unit: self.ast.unit,
+                span: self.span_from(&start),
+                conditions: conditions.to_vec(),
+            };
+            self.ast.item_branches.push(branch);
         }
     }
 

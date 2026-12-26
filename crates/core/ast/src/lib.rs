@@ -160,6 +160,25 @@ pub struct Ast {
     /// The branches of a top-level `@if` left unread for the system the program is built
     /// for: what's named there isn't seen, but another system's build has it.
     pub skipped: Vec<Semicolon>,
+    /// The branches of a top-level `@if` that were read, for the system the program is built
+    /// for: what's in one exists only on the systems it's for.
+    pub item_branches: Vec<ItemBranch>,
+}
+
+/// A branch of a top-level `@if`, and what chose it.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct ItemBranch {
+    pub unit: UnitId,
+    /// From its `{` to its `}`.
+    pub span: Span,
+    /// Each condition up to it, and whether it holds there: those before an `else` don't.
+    pub conditions: Vec<(Id<Expr>, bool)>,
+}
+
+impl som_base::units::InUnit for ItemBranch {
+    fn in_unit(&self) -> UnitId {
+        self.unit
+    }
 }
 
 /// Which `@for` it is: where what it goes through is written, and which of those written there,

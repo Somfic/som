@@ -2,7 +2,7 @@
 //! `usize` are 4 bytes on WebAssembly, 8 on the compiler's own (64-bit) system.
 
 use som_driver::toolchain::{Target, Toolchain, Triple};
-use som_driver::{Options, check};
+use som_driver::{Options, Warning, analyze, check, program_root};
 
 fn options(triple: Option<Triple>) -> Options {
     Options {
@@ -81,4 +81,59 @@ fn c_is_called_while_compiling_only_where_nothing_pointer_sized_crosses() {
     let found = errors(ATOI, Some(Triple::Wasm32Wasi));
     assert_eq!(found.len(), 1);
     assert!(found[0].contains("32-bit system"), "{found:?}");
+}
+
+/// What an editor, checking for every system, says some system doesn't have.
+fn unavailable(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.som");
+    std::fs::write(&path, source).unwrap();
+    let options = Options {
+        every_system: true,
+        ..Options::default()
+    };
+    let analysis = analyze(&program_root(&path), &options);
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter(|w| match w {
+            Warning::CantRun(w) => w.span().source.identifier().ends_with("main.som"),
+            Warning::Unavailable(w) => w.span().source.identifier().ends_with("main.som"),
+            _ => false,
+        })
+        .map(|w| w.to_diagnostic().message.plain())
+        .collect()
+}
+
+const OPEN: &str = "fn open() -> i32 = c::socket(c::AF_INET, c::SOCK_STREAM, 0)";
+
+#[test]
+fn an_if_around_items_says_what_they_are_for() {
+    let inside = format!(
+        "use som::c\n@if !WEB {{ {OPEN}\n@test fn opens() {{ let _ = open() }} }}\nfn main() {{}}\n"
+    );
+    assert_eq!(unavailable(&inside), Vec::<String>::new());
+
+    // Outside it, `open` isn't there on the web.
+    let outside = format!("use som::c\n@if !WEB {{ {OPEN} }}\nfn main() {{ let _ = open() }}\n");
+    assert_eq!(unavailable(&outside), ["`open` is not available on `web`"]);
+    let guarded = format!(
+        "use som::c\n@if !WEB {{ {OPEN} }}\nfn main() {{ @if !WEB {{ let _ = open() }} }}\n"
+    );
+    assert_eq!(unavailable(&guarded), Vec::<String>::new());
+}
+
+#[test]
+fn an_else_around_items_is_for_the_other_systems() {
+    // Each system has an `open`.
+    let both = format!(
+        "use som::c\n@if WEB {{ fn open() -> i32 = 0 }} else {{ {OPEN} }}\n\
+         fn main() {{ let _ = open() }}\n"
+    );
+    assert_eq!(unavailable(&both), Vec::<String>::new());
+    // The web is still in the `else`.
+    let web_too = format!(
+        "use som::c\n@if WINDOWS {{ fn open() -> i32 = 0 }} else {{ {OPEN} }}\n\
+         fn main() {{ let _ = open() }}\n"
+    );
+    assert_eq!(unavailable(&web_too).len(), 1);
 }
