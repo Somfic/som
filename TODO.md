@@ -401,6 +401,18 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] MIR's display has `Ty::Call` as unreachable, and lowering takes one as not concrete: fine
       while every call is worked out before lowering, but an unexplained panic if one isn't.
 
+## Arrays by enum (2026-12-26)
+
+From tria's `packages/ecology`, where an animal's 32 genes are a `[f32; 32]` that loops go over and code reads by name.
+
+- [ ] **An array with a place for each variant, `[f32; Gene]`:** a map whose keys are all known while compiling. `genes[Gene::Size]`
+      needs no check, as every variant has its place; `for x, gene in &genes` gives the variant; its length is how many variants
+      there are, and one added makes every literal of it incomplete. Today `Index` only takes a `usize`, so it's
+      `.genes.get(gene as usize) else 0.0` behind an `of(gene)`.
+- [ ] **What an enum's number can be isn't known where an index is proven.** With `enum Gene: usize { Size = 0, Hue = 31 }` and a
+      `[f32; 32]`, `genes[gene as usize]` is "possibly out of bounds", and even `genes[Gene::Hue as usize]`, a constant, is. The
+      lowest and highest variant's values bound any `gene as usize`, and a named variant's is its value.
+
 ## Tuples and enums shown by name (2026-12-01)
 
 - [ ] A tuple has no `Display`: `"{pair}"` is "can't be written into text". It would show as
