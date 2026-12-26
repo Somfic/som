@@ -407,7 +407,7 @@ fn main() {
 }
 ```
 
-An enum that only one field of a struct has can be written as that field's type. It's named after the struct and the field, `Url::Scheme` for `scheme` and `Style::BlendMode` for `blend_mode`, is as visible as the field, and has the struct's `@Copy`, `@Eq` and `@Hash`. It's an enum as any other, with values, numbers and an `impl` of its own if it needs them, but can't use the struct's type parameters. A field can have only one.
+An enum that only one field of a struct has can be written as that field's type. It's named after the struct and the field, `Url::Scheme` for `scheme` and `Style::BlendMode` for `blend_mode`, is as visible as the field, and has the struct's `@Copy`, `@Eq` and `@Hash`. Another attribute for an enum goes above the field: `@Eq` there gives the enum `==` where the struct can't have it. It's an enum as any other, with values, numbers and an `impl` of its own if it needs them, and has the struct's type parameters it names: `state: enum { Holds(T), Empty }` in `Slot<T>` is `Slot::State<T>`. A field can have only one.
 
 ```som
 use som::io

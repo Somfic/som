@@ -44,7 +44,7 @@ Each point has its section in `docs/tour.md`.
 - `enum Key: i32 { W = 87, S = 83 }`, `enum Header: string { ContentType = "content-type" }`: variants with values
   need their type after the enum's name, any type at all. `key as i32` gives the value; `"{key}"` is still the variant's name.
 - `scheme: enum { Http, Https }` in `struct Url` is an enum of its own, `Url::Scheme`, as visible as the field and with the
-  struct's `@Copy`, `@Eq` and `@Hash`. Only a struct's field can have one; there are no inline structs, `(w: f32, h: f32)` is that.
+  struct's `@Copy`, `@Eq` and `@Hash`, or those above the field, and the struct's type parameters it names. Only a struct's field can have one; there are no inline structs, `(w: f32, h: f32)` is that.
 - `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
   inside the `if` is the value itself. `?` passes `none` on.
 - `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,

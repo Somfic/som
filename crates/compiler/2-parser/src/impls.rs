@@ -5,7 +5,7 @@
 //! `where` says what those of its impl have to be for the type to have it.
 
 use som_ast::{
-    Ast, Bound, Func, Generic, Id, Ident, Impl, Item, ModuleId, Path, TypeExpr,
+    Ast, Attribute, AttributeTargets, Bound, Func, Generic, Id, Ident, Impl, Item, ModuleId, Path, Struct, TypeExpr,
 };
 use som_base::message::code;
 use som_base::{Message, msg};
@@ -23,6 +23,7 @@ pub fn settle_impls(ast: &mut Ast) -> Vec<ParseError> {
         .collect();
     let mut in_impls = HashSet::new();
     for m in modules {
+        settle_field_attributes(ast, m);
         for i in 0..ast.modules[m].items.len() {
             let Item::Impl(block) = &ast.modules[m].items[i] else {
                 continue;
@@ -44,6 +45,60 @@ pub fn settle_impls(ast: &mut Ast) -> Vec<ParseError> {
         settle_wheres(ast, id, None, &mut errors);
     }
     errors
+}
+
+/// Gives each enum written as a field's type in `module` the attributes above the field that are for an enum and
+/// not for a field: `@Eq` above `scheme: enum { Http, Https }`.
+fn settle_field_attributes(ast: &mut Ast, module: ModuleId) {
+    let structs: Vec<Id<Struct>> = (ast.modules[module].items.iter())
+        .filter_map(|item| match item {
+            Item::Struct(s) => Some(*s),
+            _ => None,
+        })
+        .collect();
+    for &s in &structs {
+        for i in 0..ast.structs[s].fields.len() {
+            let field = &ast.structs[s].fields[i];
+            if field.attributes.is_empty() {
+                continue;
+            }
+            // It's named where the field is.
+            let inline = structs.iter().copied().find(|&e| {
+                let named = &ast.structs[e].name;
+                e != s && named.span == field.name.span && named.name.contains("::")
+            });
+            let Some(inline) = inline else { continue };
+            let (enums, fields): (Vec<Attribute>, Vec<Attribute>) =
+                field.attributes.clone().into_iter().partition(|a| {
+                    attribute_on(ast, module, &a.name.name).is_some_and(|on| on.enums && !on.fields)
+                });
+            ast.structs.get_mut(s).fields[i].attributes = fields;
+            for attribute in enums {
+                let has = &mut ast.structs.get_mut(inline).attributes;
+                if has.iter().all(|a| a.name.name != attribute.name.name) {
+                    has.push(attribute);
+                }
+            }
+        }
+    }
+}
+
+/// What the attribute `name` names in `module` is for.
+fn attribute_on(ast: &Ast, module: ModuleId, name: &str) -> Option<AttributeTargets> {
+    in_scope(ast, module).into_iter().find_map(|m| {
+        ast.modules[m].items.iter().find_map(|item| match item {
+            Item::Struct(s) if *ast.structs[*s].name.name == *name => ast.structs[*s].attribute_on,
+            Item::Trait(t) if *ast.traits[*t].name.name == *name => ast.traits[*t].attribute_on,
+            _ => None,
+        })
+    })
+}
+
+/// The modules whose items `module` names without a qualifier, nearest first.
+fn in_scope(ast: &Ast, module: ModuleId) -> Vec<ModuleId> {
+    let prelude = ast.module_where(|m| *m.name == *som_lang::PRELUDE_MODULE);
+    let near = std::iter::once(module).chain(uses(ast, module, false)).chain(prelude);
+    with_reexports(ast, near.collect())
 }
 
 /// Gives a bare impl its struct's parameters. Whether all its parameters are known: not when there's no such
@@ -105,7 +160,7 @@ fn inherit(ast: &mut Ast, module: ModuleId, block: &mut Impl, at: ModuleId, thei
 
 /// A struct's parameter as an impl's: without its default, and with types of its own, as names are kept by where
 /// they're written.
-fn inherited(ast: &mut Ast, generic: &Generic, from: Option<ModuleId>) -> Generic {
+pub(crate) fn inherited(ast: &mut Ast, generic: &Generic, from: Option<ModuleId>) -> Generic {
     Generic {
         name: generic.name.clone(),
         ty: generic.ty.map(|ty| copied(ast, ty)),
@@ -124,6 +179,20 @@ fn inherited(ast: &mut Ast, generic: &Generic, from: Option<ModuleId>) -> Generi
         default: None,
         from: generic.from.or(from),
     }
+}
+
+/// Whether what `generic` has to be names `name`: `U` in `T is Into<U>`.
+pub(crate) fn says(ast: &Ast, generic: &Generic, name: &str) -> bool {
+    let bounds = (generic.bounds.iter())
+        .flat_map(|b| b.args.iter().copied().chain(b.assoc.iter().map(|(_, ty)| *ty)).chain(b.as_type));
+    (generic.ty.into_iter().chain(generic.signature).chain(bounds)).any(|ty| names(ast, ty, name))
+}
+
+/// Whether `name` is written alone somewhere in `ty`.
+fn names(ast: &Ast, ty: Id<TypeExpr>, name: &str) -> bool {
+    let mut ty = ast.types[ty].clone();
+    matches!(&ty, TypeExpr::Named { path, .. } if path.qualifier().is_empty() && *path.name().name == *name)
+        || parts_mut(&mut ty).into_iter().any(|part| names(ast, *part, name))
 }
 
 /// `ty` written again, each type in it one of its own.
@@ -274,11 +343,7 @@ pub(crate) fn declared(ast: &Ast, module: ModuleId, path: &Path) -> Option<(Modu
 /// [`declared`], of the item `name` in the modules `qualifier` means.
 fn declared_as(ast: &Ast, module: ModuleId, qualifier: &[Ident], name: &str) -> Option<(ModuleId, Vec<Generic>)> {
     let modules = match qualifier {
-        [] => {
-            let prelude = ast.module_where(|m| *m.name == *som_lang::PRELUDE_MODULE);
-            let near = std::iter::once(module).chain(uses(ast, module, false)).chain(prelude);
-            with_reexports(ast, near.collect())
-        }
+        [] => in_scope(ast, module),
         qualifier => {
             let qualifier: Vec<&str> = qualifier.iter().map(|q| &*q.name).collect();
             with_reexports(ast, called(ast, module, &qualifier))

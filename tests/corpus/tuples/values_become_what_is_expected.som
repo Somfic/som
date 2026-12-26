@@ -1,0 +1,48 @@
+// expect: exit 42
+
+/// Each value of a tuple becomes what's expected in its place, as it would on its own.
+struct Dog {}
+trait Legs { pub fn legs(&self) -> i32 }
+impl Legs for Dog { fn legs(&self) -> i32 = 4 }
+
+fn cut(text: string) -> (string, string?) = (text, "after")
+
+fn port(given: bool) -> (string, u16?)? {
+    let port: u16? = 8
+    return ("a", port) if given
+    ("a", none)
+}
+
+fn animal() -> (i32, any Legs) = (1, Dog {})
+fn sized() -> (w: i32?, h: i32) = (w: 5, h: 2)
+fn checked(ok: bool) -> (i32?, (i32?, i32))! {
+    if !ok { fail "no" }
+    (3, (4, 5))
+}
+fn twice(n: i32) -> i32 = n * 2
+fn doubling() -> (fn(i32) -> i32, i32) = (twice, 5)
+
+fn main() -> i32 {
+    let (text, after) = cut("x")
+    if text != "x" || (after else "") != "after" { return 1 }
+    let (_, eight) = port(true) else return 2
+    let (_, nothing) = port(false) else return 3
+    let (one, dog) = animal()
+    let size = sized()
+    let (three, (four, five)) = checked(true) else return 4
+    let (double, n) = doubling()
+    let given: (i32?, i32) = (1, 2)
+    // 8 + 0 + 1 + 4 + 5 + 2 + 3 + 4 + 5 + 10
+    (eight else 0) as i32
+        + (nothing else 0) as i32
+        + one
+        + dog.legs()
+        + (size.w else 0)
+        + size.h
+        + (three else 0)
+        + (four else 0)
+        + five
+        + double(n)
+        + (given[0] else 0)
+        - 1
+}

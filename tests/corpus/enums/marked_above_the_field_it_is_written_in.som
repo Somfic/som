@@ -1,0 +1,43 @@
+// expect: exit 7
+
+/// What an attribute above the field is for says whose it is: an enum's, `@Eq` and one of the program's own, or the
+/// field's.
+@attribute(Struct | Enum)
+trait Counted {
+    pub fn count(&self) -> i32
+}
+
+@for T in @Counted {
+    impl Counted for T {
+        fn count(&self) -> i32 = 5
+    }
+}
+
+@attribute(Field)
+struct Note { text: string }
+
+/// Holds a function, so it can't be `@Eq` itself.
+struct Url {
+    @Eq
+    @Counted
+    @Note("how it's asked for")
+    scheme: enum { Http, Https }
+    opened: fn()
+}
+
+fn noted<T>(_: &T) -> i32 {
+    let mut notes = 0
+    @for f in T {
+        let note: Note? = @attribute(f, Note)
+        if note { notes += 1 }
+    }
+    notes
+}
+
+fn nothing() {}
+
+fn main() -> i32 {
+    let url = Url { scheme: Https, opened: nothing }
+    if url.scheme == Http { return 1 }
+    url.scheme.count() + noted(&url) + (if url.scheme == Https 1 else 0)
+}

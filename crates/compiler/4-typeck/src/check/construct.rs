@@ -151,10 +151,14 @@ impl Checker<'_> {
             _ => unreachable!("resolver only binds constructors to types and variants"),
         };
         let def = self.names.strukt(s);
+        let wanted = self.hints.expected_here.take();
         let args = self.construct_args(id, path, s, def, written);
         self.require_struct_bounds(s, &args, self.span(id));
         if self.names.is_tuple(def) {
             self.name_tuple(id, &args[..args.len() / 2]);
+            if let Some(wanted) = wanted {
+                self.expect_tuple_values(def, &args, wanted);
+            }
         }
         let subst = self.struct_subst(s, &args);
         let ty = self.u.intern(Ty::Struct(def, args.clone()));
@@ -243,6 +247,43 @@ impl Checker<'_> {
             });
         }
         ty
+    }
+
+    /// Of a tuple literal of type arguments `args`, where a `wanted` is expected: each value that's to be an
+    /// optional, a `T!`, an `any` or a function's address is made one, as it would be on its own:
+    /// `(name, 80)` where a `(string, u16?)` goes.
+    fn expect_tuple_values(&mut self, def: DefId, args: &[TypeId], wanted: TypeId) {
+        let mut wanted = wanted;
+        // Of a `(A, B)?!`, the tuple.
+        if let Some(ok) = self.outcome_inner(wanted) {
+            wanted = ok;
+        }
+        while let Ty::Optional(inner) = *self.u.shallow_ty(wanted) {
+            wanted = inner;
+        }
+        let Ty::Struct(tuple, theirs) = self.u.shallow_ty(wanted).clone() else {
+            return;
+        };
+        if tuple != def {
+            return;
+        }
+        let values = args.len() / 2;
+        for (&value, &theirs) in args[values..].iter().zip(&theirs[values..]) {
+            if self.converts_to(theirs) {
+                let _ = self.u.unify(value, theirs);
+            }
+        }
+    }
+
+    /// Whether a value of another type can be made a `ty`, or, of a tuple, one of its values.
+    fn converts_to(&self, ty: TypeId) -> bool {
+        match self.u.shallow_ty(ty) {
+            Ty::Optional(_) | Ty::Any(..) | Ty::Fn { .. } => true,
+            Ty::Struct(def, args) if self.names.is_tuple(*def) => {
+                args[args.len() / 2..].iter().any(|&value| self.converts_to(value))
+            }
+            _ => self.outcome_inner(ty).is_some(),
+        }
     }
 
     /// The type arguments of the struct `Construct` `id` makes: those written, or unknowns for

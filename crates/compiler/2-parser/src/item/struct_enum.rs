@@ -44,7 +44,7 @@ impl Parser<'_> {
                 self.expect_terminator("a semicolon after an extern struct")?;
                 (Vec::new(), Vec::new())
             }
-            false => self.parse_struct_fields(&name.name, &wheres.attributes)?,
+            false => self.parse_struct_fields(&name.name, &generics, &wheres.attributes)?,
         };
         let span = self.span_from(&start);
         let s = Struct {
@@ -198,6 +198,7 @@ impl Parser<'_> {
     fn parse_struct_fields(
         &mut self,
         name: &str,
+        generics: &[som_ast::Generic],
         attributes: &[som_ast::Attribute],
     ) -> Option<(Vec<Field>, Vec<FieldDefault>)> {
         self.expect(TokenKind::OpenBrace, "a list of struct fields")?;
@@ -224,7 +225,7 @@ impl Parser<'_> {
                 continue;
             }
             let before = self.pos;
-            let (field, separated, default) = self.parse_field(name, attributes)?;
+            let (field, separated, default) = self.parse_field(name, generics, attributes)?;
             if let Some((value, ty)) = default {
                 defaults.push(FieldDefault {
                     field: fields.len(),
@@ -255,6 +256,7 @@ impl Parser<'_> {
     fn parse_field(
         &mut self,
         owner: &str,
+        owner_generics: &[som_ast::Generic],
         owner_attributes: &[som_ast::Attribute],
     ) -> Option<(Field, bool, Option<(Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>)> {
         let doc = self.doc_comment();
@@ -284,7 +286,7 @@ impl Parser<'_> {
             };
             self.expect(TokenKind::Colon, "a struct field type")?;
             let ty_at = self.pos;
-            self.inline_enum = Some(InlineEnum::of_field(owner, owner_attributes, &name, visibility, &doc));
+            self.inline_enum = Some(InlineEnum::of_field(owner, owner_generics, owner_attributes, &name, visibility, &doc));
             let ty = self.parse_type();
             let inline = self.inline_enum.take();
             let ty = ty?;
@@ -481,9 +483,16 @@ impl Parser<'_> {
             }
             return Some(TypeExpr::Infer);
         };
+        let generics = self.generics_ahead(&inline.generics);
+        let args = (generics.iter())
+            .map(|g| {
+                let path = Path { segments: vec![Ident { name: g.name.name.clone(), span: start.clone() }], written: None };
+                self.ast.types.alloc(TypeExpr::Named { path, args: Vec::new() }, start.clone())
+            })
+            .collect();
         let named = TypeExpr::Named {
             path: Path { segments: vec![inline.name.clone()], written: None },
-            args: Vec::new(),
+            args,
         };
         // The type read again, for the field's default.
         if let Some(&(_, end)) = inline.read.iter().find(|(at, _)| *at == self.pos) {
@@ -503,12 +512,13 @@ impl Parser<'_> {
         }
         // From the field's name, where a `pub` for it would go.
         let start = inline.name.span.clone();
+        let generics = generics.iter().map(|g| crate::impls::inherited(self.ast, g, None)).collect();
         let id = self.parse_enum_rest(
             start,
             inline.doc.clone(),
             inline.visibility,
             inline.name.clone(),
-            Vec::new(),
+            generics,
             inline.attributes.clone(),
             None,
         )?;
@@ -516,6 +526,38 @@ impl Parser<'_> {
         inline.read.push((at, self.pos));
         self.inline_enum = Some(inline);
         Some(named)
+    }
+
+    /// Those of a struct's `generics` that the `enum { … }` here names, or that what those have to be names.
+    fn generics_ahead(&self, generics: &[som_ast::Generic]) -> Vec<som_ast::Generic> {
+        if generics.is_empty() {
+            return Vec::new();
+        }
+        let mut named = vec![false; generics.len()];
+        let mut depth = 0;
+        for at in 0.. {
+            match self.peek_nth(at) {
+                TokenKind::OpenBrace => depth += 1,
+                TokenKind::CloseBrace if depth <= 1 => break,
+                TokenKind::CloseBrace => depth -= 1,
+                TokenKind::Eof => break,
+                TokenKind::Ident => {
+                    if let Some(i) = generics.iter().position(|g| Some(&*g.name.name) == self.ident_ahead(at)) {
+                        named[i] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        // `T is Into<U>`: with `T`, `U` too.
+        while let Some(more) = (0..generics.len()).find(|&i| {
+            !named[i]
+                && (generics.iter().zip(&named))
+                    .any(|(g, &taken)| taken && crate::impls::says(self.ast, g, &generics[i].name.name))
+        }) {
+            named[more] = true;
+        }
+        (generics.iter().zip(named)).filter(|(_, named)| *named).map(|(g, _)| g.clone()).collect()
     }
 
     /// An enum from what's after its name and generics: `: i32 { W = 87 }`.
@@ -971,6 +1013,8 @@ pub(crate) struct InlineEnum {
     /// The field's.
     visibility: Visibility,
     doc: Option<String>,
+    /// The struct's: the enum has those it names.
+    generics: Vec<som_ast::Generic>,
     /// The struct's `@Copy`, `@Eq` and `@Hash`, which it couldn't have if the enum didn't.
     attributes: Vec<som_ast::Attribute>,
     /// The tokens each one read is from and to: a type with a default after it is read twice.
@@ -980,6 +1024,7 @@ pub(crate) struct InlineEnum {
 impl InlineEnum {
     fn of_field(
         owner: &str,
+        generics: &[som_ast::Generic],
         attributes: &[som_ast::Attribute],
         field: &Ident,
         visibility: Visibility,
@@ -992,6 +1037,7 @@ impl InlineEnum {
             },
             visibility,
             doc: doc.clone(),
+            generics: generics.to_vec(),
             attributes: (attributes.iter())
                 .filter(|a| matches!(&*a.name.name, "Copy" | "Eq" | "Hash"))
                 .cloned()

@@ -1753,3 +1753,10 @@ False errors (safe, but rejected):
 ### Found checking an `@if` among an impl block's members for every system (2026-12-26)
 
 - [ ] `@if WEB { pub fn new() -> Self { … } } else { pub fn new() -> Self { … } }` in an `impl` is "duplicate overload", and calling it is ambiguous: `check_overloads` doesn't ask whether the two `@if`s can both hold. Expected it to work as it does around items. Until then the `@if` goes around the whole `impl`, or inside the function's body.
+
+### Found writing a URL parser (2026-12-26)
+
+- [x] **An enum written as a field's type couldn't be marked itself**: `Url` holds a `Map`, so it can't be `@Eq`, and `url.scheme == Https` had no `==`. Fixed (2026-12-26): an attribute above the field that's for enums and not for fields is the enum's.
+- [x] **A tuple's values didn't become optionals**: `(before, after)` of two `string`s wasn't a `(string, string?)`. Fixed (2026-12-26): a tuple literal's values become what the tuple expected there has in their place, an optional, a `T!`, an `any` or a function's address.
+- [x] An enum written as a field's type couldn't name the struct's type parameters. Fixed (2026-12-26): it has those it names, `Slot::State<T>`.
+- [ ] `for c in ['g', 'é'] { c.to_hex() }` says "a character past ASCII has no method `to_hex`": a character literal's type isn't settled before a method is called on it, though one past ASCII can only be a `char`. Worked around in `std/data/char.som`'s test with `let others: [char; 7] = …`.

@@ -1,0 +1,5 @@
+// expect: error Mismatch
+
+fn cut() -> (string, u16?) = ("a", "b")
+
+fn main() {}

@@ -1,0 +1,35 @@
+// expect: exit 42
+
+/// It has the struct's type parameters it names, and what those have to be: `Slot::State<T>` has no `N`.
+@Eq
+struct Slot<T is Eq, N: usize> {
+    state: enum { Holds(T), Empty } = Empty
+    spare: [i32; N]
+}
+
+impl Slot::State {
+    fn held(self) -> T? = match self {
+        Holds(value) => value
+        Empty => none
+    }
+}
+
+fn number(state: Slot::State<i32>) -> i32 = state.held() else 2
+
+trait Makes<T> {}
+impl Makes<bool> for i32 {}
+
+/// What `A` has to be names `B`.
+struct Both<A is Makes<B>, B> {
+    first: enum { One(A), Other }
+    second: B
+}
+
+fn main() -> i32 {
+    let both = Both { first: One(3), second: true }
+    if !both.second { return 2 }
+    let slot = Slot { state: Holds(40), spare: [0; 3] }
+    let empty: Slot<i32, 2> = Slot { spare: [0; 2] }
+    if slot.state == empty.state { return 1 }
+    number(slot.state) + number(empty.state)
+}
