@@ -27,7 +27,7 @@ pub struct History<I: Copy> {
 
 impl<I: Copy> History<I> {
     /// A history of the two images, which are made the size they should be by `begin`, of `frames` frames at most.
-    pub fn new(before: I, now: I, frames: u32) -> History<I> = History { before, now, frame: 0, taken: 0, most: frames }
+    pub fn new(before: I, now: I, frames: u32) -> Self = History { before, now, frame: 0, taken: 0, most: frames }
 
     /// The most frames it's made of, which can be set, from the next frame on: more takes longer to settle and is smoother, fewer follows change sooner. At least 1.
     pub prop mut frames: u32 = .most

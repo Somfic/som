@@ -15,7 +15,7 @@ mod struct Room {
 impl Room {
     /// For `placed` meshes: a tree of them has fewer than twice as many nodes, each leaf one
     /// at least.
-    mod fn of(placed: usize) -> Room = Room { nodes: placed * 2, order: placed, placed }
+    mod fn of(placed: usize) -> Self = Self { nodes: placed * 2, order: placed, placed }
 }
 
 /// The start of a `Packed`: a scene's own tree, its order and what's placed, and where each
@@ -48,7 +48,7 @@ pub struct Leaf {
 }
 
 impl Leaf {
-    mod fn of(corners: Triangle, triangle: u32) -> Leaf = Leaf {
+    mod fn of(corners: Triangle, triangle: u32) -> Self = Self {
         a: corners.a
         triangle
         b: corners.b

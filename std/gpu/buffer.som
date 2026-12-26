@@ -77,7 +77,7 @@ pub struct Synced<T, N: usize> {
 impl<T: Copy, N: usize> Synced<T, N> {
     /// `items`, whose copy on the GPU is in buffer `id`, not sent yet: for the graphics
     /// library, which makes the buffer.
-    pub fn new(id: u32, items: [T; N]) -> Synced<T, N> = Synced { items, id, version: 1 }
+    pub fn new(id: u32, items: [T; N]) -> Self = Synced { items, id, version: 1 }
 
     /// Item `i`: on the GPU, from its copy there.
     @require i < N, "a position in it"

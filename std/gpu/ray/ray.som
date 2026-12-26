@@ -45,13 +45,13 @@ pub struct Ray {
 
 impl Ray {
     /// From `origin` along `dir`, as far as it goes.
-    pub fn new(origin: Vec3, dir: Vec3) -> Ray = Ray { origin, dir, near: 0.0, far: FAR }
+    pub fn new(origin: Vec3, dir: Vec3) -> Self = Self { origin, dir, near: 0.0, far: FAR }
 
     /// Where it is `t` along.
     pub fn at(&self, t: f32) -> Vec3 = .origin + .dir * t
 
     /// Where it is once moved by `m`: `t` along it is the same point moved.
-    pub fn moved(&self, m: Mat4) -> Ray = Ray {
+    pub fn moved(&self, m: Mat4) -> Self = Self {
         origin: (m * vec4(.origin, 1.0)).xyz
         dir: (m * vec4(.dir, 0.0)).xyz
         near: .near
@@ -95,16 +95,16 @@ pub struct Bounds {
 
 impl Bounds {
     /// Holding nothing: growing it by a point gives just that point.
-    pub fn empty() -> Bounds = Bounds { low: vec3(FAR), high: vec3(-FAR) }
+    pub fn empty() -> Self = Self { low: vec3(FAR), high: vec3(-FAR) }
 
     /// Around a triangle's corners.
-    pub fn around(a: Vec3, b: Vec3, c: Vec3) -> Bounds = Bounds { low: a.min(b).min(c), high: a.max(b).max(c) }
+    pub fn around(a: Vec3, b: Vec3, c: Vec3) -> Self = Self { low: a.min(b).min(c), high: a.max(b).max(c) }
 
     /// Holding `p` as well.
-    pub fn grow(&self, p: Vec3) -> Bounds = Bounds { low: .low.min(p), high: .high.max(p) }
+    pub fn grow(&self, p: Vec3) -> Self = Self { low: .low.min(p), high: .high.max(p) }
 
     /// Holding `other` as well.
-    pub fn join(&self, other: Bounds) -> Bounds = Bounds { low: .low.min(other.low), high: .high.max(other.high) }
+    pub fn join(&self, other: Self) -> Self = Self { low: .low.min(other.low), high: .high.max(other.high) }
 
     /// How far `p` is from the box: 0 inside it.
     pub fn distance(&self, p: Vec3) -> f32 = (.low - p).max(p - .high).max(vec3(0.0)).length
@@ -139,8 +139,8 @@ impl Bounds {
     }
 
     /// The box around it once moved by `m`: around its eight corners, moved.
-    pub fn moved(&self, m: Mat4) -> Bounds {
-        let mut moved = Bounds::empty()
+    pub fn moved(&self, m: Mat4) -> Self {
+        let mut moved = Self::empty()
         for corner in 0..8 {
             let x = if corner & 1 == 0 { .low.x } else { .high.x }
             let y = if corner & 2 == 0 { .low.y } else { .high.y }

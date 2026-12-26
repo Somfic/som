@@ -34,7 +34,7 @@ pub struct Merged {
 }
 
 impl Merged {
-    fn empty() -> Merged = Merged {
+    fn empty() -> Self = Self {
         first: 0
         count: 0
         starts: List::empty()
@@ -57,7 +57,7 @@ impl Merged {
 }
 
 impl Scene {
-    pub fn empty() -> Scene = Scene {
+    pub fn empty() -> Self = Self {
         meshes: List::empty()
         placed: List::empty()
         tree: Tree { nodes: List::empty(), order: List::empty() }

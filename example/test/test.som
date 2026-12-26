@@ -41,7 +41,7 @@ trait Cell {
 }
 
 impl Cell for string {
-    fn cell(text: string) -> string = text
+    fn cell(text: Self) -> Self = text
 }
 
 impl Cell for u32 {

@@ -51,28 +51,28 @@ impl Texel for Vector<4, f32> {
 impl Texel for Color {
     type Storage = Byte
     fn channels() -> usize = 4
-    fn of(channels: Vec4) -> Color = rgb(channels.x, channels.y, channels.z)
+    fn of(channels: Vec4) -> Self = rgb(channels.x, channels.y, channels.z)
     fn texel(self) -> Vec4 = vec4(.r, .g, .b, 1.0)
 }
 
 impl Texel for Color<Translucent> {
     type Storage = Byte
     fn channels() -> usize = 4
-    fn of(channels: Vec4) -> Color<Translucent> = channels as Color<Translucent>
+    fn of(channels: Vec4) -> Self = channels as Self
     fn texel(self) -> Vec4 = self as Vec4
 }
 
 impl Texel for Color<Linear> {
     type Storage = Half
     fn channels() -> usize = 4
-    fn of(channels: Vec4) -> Color<Linear> = linear(channels.x, channels.y, channels.z)
+    fn of(channels: Vec4) -> Self = linear(channels.x, channels.y, channels.z)
     fn texel(self) -> Vec4 = vec4(.r, .g, .b, 1.0)
 }
 
 impl Texel for Color<Translucent, Linear> {
     type Storage = Half
     fn channels() -> usize = 4
-    fn of(channels: Vec4) -> Color<Translucent, Linear> = channels as Color<Translucent, Linear>
+    fn of(channels: Vec4) -> Self = channels as Self
     fn texel(self) -> Vec4 = self as Vec4
 }
 
@@ -633,7 +633,7 @@ impl DepthMap {
 }
 
 impl From<&DepthMap> for Uniform {
-    fn from(value: &DepthMap) -> Uniform = Depth(*value)
+    fn from(value: &DepthMap) -> Self = Depth(*value)
 }
 
 impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {

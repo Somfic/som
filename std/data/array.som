@@ -150,7 +150,7 @@ impl<T, N: usize> IndexMut for Array<T, N> {
 }
 
 impl<T, N: usize> Default for Array<T, N> {
-    fn default() -> Array<T, N> = Array::empty()
+    fn default() -> Self = Array::empty()
 }
 
 impl<T, N: usize> Collect<T> for Array<T, N> {
@@ -200,7 +200,7 @@ impl<T, N: usize> Drop for ArrayValues<T, N> {
 /// Fails if there are more than `N`.
 impl<T, N: usize, M: usize> From < [T; M] > for Array<T, N> {
     @effect .len = M
-    fn from(values: [T; M]) -> Array<T, N> {
+    fn from(values: [T; M]) -> Self {
         let mut array = Array::empty()
         for value in values {
             array.push(value)
@@ -212,8 +212,8 @@ impl<T, N: usize, M: usize> From < [T; M] > for Array<T, N> {
 /// A copy of each of the slice's values; fails if there are more than `N`.
 impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
     @effect .len = items.len
-    fn from(items: &[T]) -> Array<T, N> {
-        let mut array: Array<T, N> = Array::empty()
+    fn from(items: &[T]) -> Self {
+        let mut array: Self = Array::empty()
         for item in items {
             array.push(item)
         }

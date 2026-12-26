@@ -18,26 +18,26 @@ pub type DQuat = Quat<f64>
 @for T in [f32, f64] {
     impl Quat<T> {
         /// No turn.
-        pub fn identity() -> Quat<T> = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+        pub fn identity() -> Self = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
 
         /// Turned by `angle` radians about `axis`, which doesn't have to be length 1.
-        pub fn from_axis_angle(axis: Vector<3, T>, angle: T) -> Quat<T> {
+        pub fn from_axis_angle(axis: Vector<3, T>, angle: T) -> Self {
             let a = axis.normalized
             let s = (angle * 0.5).sin()
             Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle * 0.5).cos() }
         }
 
         /// Turned by `angle` radians about the x axis, from y towards z.
-        pub fn rotation_x(angle: T) -> Quat<T> = Quat { x: (angle * 0.5).sin(), y: 0.0, z: 0.0, w: (angle * 0.5).cos() }
+        pub fn rotation_x(angle: T) -> Self = Quat { x: (angle * 0.5).sin(), y: 0.0, z: 0.0, w: (angle * 0.5).cos() }
 
         /// Turned by `angle` radians about the y axis, from z towards x.
-        pub fn rotation_y(angle: T) -> Quat<T> = Quat { x: 0.0, y: (angle * 0.5).sin(), z: 0.0, w: (angle * 0.5).cos() }
+        pub fn rotation_y(angle: T) -> Self = Quat { x: 0.0, y: (angle * 0.5).sin(), z: 0.0, w: (angle * 0.5).cos() }
 
         /// Turned by `angle` radians about the z axis, from x towards y.
-        pub fn rotation_z(angle: T) -> Quat<T> = Quat { x: 0.0, y: 0.0, z: (angle * 0.5).sin(), w: (angle * 0.5).cos() }
+        pub fn rotation_z(angle: T) -> Self = Quat { x: 0.0, y: 0.0, z: (angle * 0.5).sin(), w: (angle * 0.5).cos() }
 
         /// The turn undone: `q.inverse * q` is `identity()`.
-        pub prop inverse: Quat<T> = Quat { x: -.x, y: -.y, z: -.z, w: .w }
+        pub prop inverse: Self = Quat { x: -.x, y: -.y, z: -.z, w: .w }
 
         /// `v` turned.
         pub fn rotate(&self, v: Vector<3, T>) -> Vector<3, T> {
@@ -47,18 +47,18 @@ pub type DQuat = Quat<f64>
         }
 
         /// The same length-1 quaternion after the rounding of many products.
-        pub prop normalized: Quat<T> {
+        pub prop normalized: Self {
             let n = 1.0 / (.x * .x + .y * .y + .z * .z + .w * .w).sqrt()
             Quat { x: .x * n, y: .y * n, z: .z * n, w: .w * n }
         }
 
         /// How much alike two turns are: 1 for the same, -1 for the same turn the long way round
         /// (`q` and its negation face the same way).
-        pub fn dot(&self, other: Quat<T>) -> T = .x * other.x + .y * other.y + .z * other.z + .w * other.w
+        pub fn dot(&self, other: Self) -> T = .x * other.x + .y * other.y + .z * other.z + .w * other.w
 
         /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
         /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
-        pub fn nlerp(&self, to: Quat<T>, t: T) -> Quat<T> {
+        pub fn nlerp(&self, to: Self, t: T) -> Self {
             let sign = if .dot(to) < 0.0 { -1.0 } else { 1.0 }
             Quat {
                 x: .x + (to.x * sign - .x) * t
@@ -71,7 +71,7 @@ pub type DQuat = Quat<f64>
         /// From `self` to `to` by `t` turning at a constant speed, where `nlerp` is slower at the ends than in
         /// the middle: for a turn that is seen all the way through. Takes the short
         /// way round as `nlerp` does.
-        pub fn slerp(&self, to: Quat<T>, t: T) -> Quat<T> {
+        pub fn slerp(&self, to: Self, t: T) -> Self {
             let mut cos = .dot(to)
             let sign = if cos < 0.0 { -1.0 } else { 1.0 }
             cos = cos * sign
@@ -95,7 +95,7 @@ pub type DQuat = Quat<f64>
         /// hip's joint limit reads a turn about the bone, the swing how far its axis has moved.
         /// Where the turn is half a turn from the axis there is no twist to speak of and `twist` is
         /// `identity()`.
-        pub fn swing_twist(&self, axis: Vector<3, T>) -> (Quat<T>, Quat<T>) {
+        pub fn swing_twist(&self, axis: Vector<3, T>) -> (Self, Self) {
             let a = axis.normalized
             let along = a * Vector<3, T> { components: [.x, .y, .z] }.dot(a)
             let length = along.dot(along) + .w * .w
@@ -109,7 +109,7 @@ pub type DQuat = Quat<f64>
     /// `a * b`: the turn that turning by `b` first and by `a` second makes, as matrices multiply:
     /// `(a * b).rotate(v)` is `a.rotate(b.rotate(v))`.
     impl Multiply for Quat<T> {
-        fn multiply(&self, other: &Quat<T>) -> Quat<T> {
+        fn multiply(&self, other: &Self) -> Self {
             let a = *self
             let b = *other
             Quat {
@@ -154,7 +154,7 @@ pub type DQuat = Quat<f64>
 
     /// `q as Mat4`: the matrix that turns `vec4(p, 1.0)` and `vec4(d, 0.0)` as `q` does.
     impl From<Quat<T>> for Matrix<4, 4, T> {
-        fn from(q: Quat<T>) -> Matrix<4, 4, T> {
+        fn from(q: Quat<T>) -> Self {
             let x2 = q.x + q.x
             let y2 = q.y + q.y
             let z2 = q.z + q.z

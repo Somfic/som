@@ -118,7 +118,7 @@ impl<T> List<T> {
 
 impl<T: Copy> List<T> {
     /// A list of its own with the same values, in the same order.
-    pub fn copied(&self) -> List<T> = .as_slice()
+    pub fn copied(&self) -> Self = .as_slice()
 }
 
 /// Two lists are equal if they have as many values, and each is.
@@ -145,7 +145,7 @@ impl<T> IndexMut for List<T> {
 }
 
 impl<T> Default for List<T> {
-    fn default() -> List<T> = List::empty()
+    fn default() -> Self = List::empty()
 }
 
 impl<T> Collect<T> for List<T> {
@@ -200,7 +200,7 @@ impl<T> Drop for List<T> {
 
 impl<T, N: usize> From < [T; N] > for List<T> {
     @effect .len = N
-    fn from(values: [T; N]) -> List<T> {
+    fn from(values: [T; N]) -> Self {
         let mut list = List::with_capacity(N)
 
         for value in values {
@@ -214,8 +214,8 @@ impl<T, N: usize> From < [T; N] > for List<T> {
 /// A copy of each of the slice's values.
 impl<T: Copy> From<&[T]> for List<T> {
     @effect .len = items.len
-    fn from(items: &[T]) -> List<T> {
-        let mut list: List<T> = List::with_capacity(items.len)
+    fn from(items: &[T]) -> Self {
+        let mut list: Self = List::with_capacity(items.len)
         for item in items {
             list.push(item)
         }

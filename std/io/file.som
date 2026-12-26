@@ -12,7 +12,7 @@ pub struct File<M: FileMode = Read> {
 
 impl File<Read> {
     /// `path`, to read.
-    pub fn open(path: string) -> File<Read>! = File::opened(path, "rb")
+    pub fn open(path: string) -> Self! = File::opened(path, "rb")
 
     /// Everything from here to the end.
     pub fn read_all(&mut self) -> string! {
@@ -82,10 +82,10 @@ impl File<Read> {
 
 impl File<Write> {
     /// `path`, to write, emptied first; made if it isn't there.
-    pub fn create(path: string) -> File<Write>! = File::opened(path, "wb")
+    pub fn create(path: string) -> Self! = File::opened(path, "wb")
 
     /// `path`, to write at its end; made if it isn't there.
-    pub fn append(path: string) -> File<Write>! = File::opened(path, "ab")
+    pub fn append(path: string) -> Self! = File::opened(path, "ab")
 
     /// Writes `value`, as text. It's in the file once this returns: a failure to write it
     /// is this one's, not lost when the file is closed.
@@ -99,7 +99,7 @@ impl File<Write> {
 }
 
 impl<M: FileMode> File<M> {
-    fn opened(path: string, mode: cstr) -> File<M>! {
+    fn opened(path: string, mode: cstr) -> Self! {
         let ptr = c::fopen(path.c_str, mode)
         if ptr == som::mem::null() {
             fail IoError::last(path)
@@ -133,20 +133,20 @@ impl<M: FileMode> Drop for File<M> {
 impl File {
     /// Everything in the file at `path`.
     pub fn read(path: string) -> string! {
-        let mut file = File::open(path)?
+        let mut file = Self::open(path)?
         file.read_all()
     }
 
     /// Makes the file at `path` hold `value`, as text, and only that.
     pub fn write<T: Display>(path: string, value: T) -> ! {
-        let mut file = File::create(path)?
+        let mut file = Self::create(path)?
         file.write(value)
     }
 
     /// How many bytes the file at `path` has. Worked out while compiling, as in a type, a file
     /// that can't be read stops it, saying why.
     pub fn size(path: string) -> usize {
-        let text = File::read(path) else e => @fail "{e}"
+        let text = Self::read(path) else e => @fail "{e}"
         text.len
     }
 
@@ -154,7 +154,7 @@ impl File {
     /// `@const ROM = File::embed("roms/pong.ch8");`. A relative path is from the file
     /// that calls it; a file that can't be read stops compiling, saying why.
     pub fn embed(path: string) -> [u8; @File::size(path)] {
-        let text = File::read(path) else e => @fail "{e}"
+        let text = Self::read(path) else e => @fail "{e}"
         let mut bytes = [0 as u8; @File::size(path)]
         for i in 0..bytes.len {
             bytes[i] = text.bytes.get(i) else 0
@@ -172,7 +172,7 @@ struct Lines {
 impl Iterator for Lines {
     type Item = string
 
-    fn next(self: &mut Lines) -> Item? {
+    fn next(self: &mut Self) -> Item? {
         let mut n: isize = 0
         @if WINDOWS {
             n = .read_line()

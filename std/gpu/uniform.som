@@ -66,36 +66,36 @@ pub struct Numbers {
 impl Copy for Numbers {}
 
 impl From<&f32> for Uniform {
-    fn from(value: &f32) -> Uniform = Uniform::Float(*value)
+    fn from(value: &f32) -> Self = Self::Float(*value)
 }
 
 impl From<&i32> for Uniform {
-    fn from(value: &i32) -> Uniform = Int(*value)
+    fn from(value: &i32) -> Self = Int(*value)
 }
 
 impl From<&u32> for Uniform {
-    fn from(value: &u32) -> Uniform = Uint(*value)
+    fn from(value: &u32) -> Self = Uint(*value)
 }
 
 /// On the GPU a `usize` is a `u32`: one past what that holds wraps there.
 impl From<&usize> for Uniform {
-    fn from(value: &usize) -> Uniform = Uint(*value as u32)
+    fn from(value: &usize) -> Self = Uint(*value as u32)
 }
 
 impl From<&bool> for Uniform {
-    fn from(value: &bool) -> Uniform = Bool(*value)
+    fn from(value: &bool) -> Self = Bool(*value)
 }
 
 impl From<&Vector<2, f32>> for Uniform {
-    fn from(value: &Vector<2, f32>) -> Uniform = Vec2([value.x, value.y])
+    fn from(value: &Vector<2, f32>) -> Self = Vec2([value.x, value.y])
 }
 
 impl From<&Vector<3, f32>> for Uniform {
-    fn from(value: &Vector<3, f32>) -> Uniform = Vec3([value.x, value.y, value.z])
+    fn from(value: &Vector<3, f32>) -> Self = Vec3([value.x, value.y, value.z])
 }
 
 impl From<&Vector<4, f32>> for Uniform {
-    fn from(value: &Vector<4, f32>) -> Uniform = Vec4([value.x, value.y, value.z, value.w])
+    fn from(value: &Vector<4, f32>) -> Self = Vec4([value.x, value.y, value.z, value.w])
 }
 
 impl<N: usize> From < &[Vector<2, f32>; N] > for Uniform {

@@ -91,7 +91,7 @@ fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, le
         start = end
     }
 
-    let mut aside: Alloc<C::Item> = Alloc::with_capacity(count)
+    let aside: Alloc<C::Item> = Alloc::with_capacity(count)
     let mut width = RUN
     while width < count {
         let mut start: usize = 0

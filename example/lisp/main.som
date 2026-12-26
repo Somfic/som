@@ -69,8 +69,8 @@ struct Lisp {
 }
 
 impl Lisp {
-    fn new() -> Lisp {
-        let mut lisp = Lisp { cells: List::empty(), envs: List::empty(), missing: Cell::Nil, error: none }
+    fn new() -> Self {
+        let mut lisp = Self { cells: List::empty(), envs: List::empty(), missing: Cell::Nil, error: none }
         lisp.alloc(Cell::Nil)
         lisp.alloc(Cell::True)
         lisp.envs.push(Env { vars: Map::empty(), parent: none })

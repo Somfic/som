@@ -13,8 +13,8 @@ pub struct Mesh {
 
 impl Mesh {
     /// The mesh of these triangles, with its tree built.
-    pub fn new(positions: &[Vec3], indices: &[u32]) -> Mesh {
-        let mut mesh = Mesh { positions, indices, tree: Tree { nodes: List::empty(), order: List::empty() } }
+    pub fn new(positions: &[Vec3], indices: &[u32]) -> Self {
+        let mut mesh = Self { positions, indices, tree: Tree { nodes: List::empty(), order: List::empty() } }
         let mut boxes: List<Bounds> = List::with_capacity(mesh.triangles)
         for t in 0..mesh.triangles {
             // One that's missing a corner as an empty box, so each triangle is still where it is.

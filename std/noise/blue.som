@@ -33,7 +33,7 @@ struct Field {
 }
 
 impl Field {
-    fn new() -> Field {
+    fn new() -> Self {
         let mut weights: [f32; 169] = [0.0; 169]
         for dy in -REACH..REACH + 1 {
             for dx in -REACH..REACH + 1 {
@@ -42,7 +42,7 @@ impl Field {
                 weights[k] = (-d / (2.0 * SIGMA * SIGMA)).exp()
             }
         }
-        Field { energy: [0.0; 4096], ones: [false; 4096], weights, count: 0 }
+        Self { energy: [0.0; 4096], ones: [false; 4096], weights, count: 0 }
     }
 
     /// Adds `sign` of the mark of a one at `i` to the energy round it.

@@ -134,12 +134,12 @@ struct Bitmap {
 }
 
 impl Bitmap {
-    fn blank(width: i32, height: i32) -> Bitmap {
+    fn blank(width: i32, height: i32) -> Self {
         let mut lit = List::empty()
         for _ in 0..width * height {
             lit.push(false)
         }
-        Bitmap { width, height, lit }
+        Self { width, height, lit }
     }
 
     /// Whether `x`, `y` is lit: not, off its edges.
@@ -242,7 +242,7 @@ struct Rom {
 }
 
 impl Rom {
-    fn new() -> Rom = Rom { code: List::empty(), labels: List::empty(), fixups: List::empty(), blobs: List::empty() }
+    fn new() -> Self = Self { code: List::empty(), labels: List::empty(), fixups: List::empty(), blobs: List::empty() }
 
     fn op(&mut self, word: i32) = .code.push(word)
 

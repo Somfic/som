@@ -22,17 +22,17 @@ pub struct Grid {
 
 impl Grid {
     /// `width` by `height` cells, each 0.
-    pub fn new(width: i32, height: i32) -> Grid {
+    pub fn new(width: i32, height: i32) -> Self {
         let mut cells: List<i32> = List::empty()
         for _ in 0..width * height {
             cells.push(0)
         }
-        Grid { width, height, cells, texture: Texture { id: 0, width, height } }
+        Self { width, height, cells, texture: Texture { id: 0, width, height } }
     }
 
     /// `width` by `height` cells, a row at a time from `cells`.
-    pub fn of(width: i32, height: i32, cells: &[i32]) -> Grid {
-        let mut grid = Grid::new(width, height)
+    pub fn of(width: i32, height: i32, cells: &[i32]) -> Self {
+        let mut grid = Self::new(width, height)
         for y in 0..height {
             for x in 0..width {
                 let value = cells.get((y * width + x) as usize) else return grid

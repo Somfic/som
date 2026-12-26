@@ -150,12 +150,12 @@ impl Tree {
     /// boxes would overlap, as big triangles' do, it may split some items' boxes too, each
     /// part going to its side (Stich, Friedrich and Dietrich's spatial splits), up to 3 in 10
     /// items more. Walked with a stack of `DEPTH`.
-    pub fn build(boxes: &[Bounds]) -> Tree = Tree::built(boxes, DEPTH, true)
+    pub fn build(boxes: &[Bounds]) -> Self = Self::built(boxes, DEPTH, true)
 
     /// The tree over items with these boxes, less deep than `depth`, the stack it's walked
     /// with: its leaves hold `LEAF` items, or more where there are too many for that. No
     /// item's box is split: each item is in one leaf.
-    pub fn build_within(boxes: &[Bounds], depth: usize) -> Tree = Tree::built(boxes, depth, false)
+    pub fn build_within(boxes: &[Bounds], depth: usize) -> Self = Self::built(boxes, depth, false)
 
     /// Its boxes made again round `boxes`, the items' boxes as they are now, keeping how it is split: for a mesh whose corners move but stay joined as they were, a skin, which is cheaper to fit again
     /// each frame than to build. The splits were chosen for where the items were, so a tree refitted far from that is walked more slowly. Each leaf takes its items' whole boxes, split by the build or not.
@@ -183,12 +183,12 @@ impl Tree {
         }
     }
 
-    fn built(boxes: &[Bounds], depth: usize, splits: bool) -> Tree {
+    fn built(boxes: &[Bounds], depth: usize, splits: bool) -> Self {
         // Leaves big enough that halving the items fits within the depth, however the best
         // splits go: `LEAF`, unless there are too many for that.
         let mut leaf: usize = LEAF
         while halvings(boxes.len, leaf) >= depth && leaf < boxes.len { leaf *= 2 }
-        let mut tree = Tree { nodes: List::with_capacity(boxes.len * 2), order: List::with_capacity(boxes.len) }
+        let mut tree = Self { nodes: List::with_capacity(boxes.len * 2), order: List::with_capacity(boxes.len) }
         let mut refs: List<Ref> = List::with_capacity(boxes.len)
         let mut around = Bounds::empty()
         for i in 0..boxes.len {

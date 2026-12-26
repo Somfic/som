@@ -17,7 +17,7 @@ pub struct Reader {
 
 impl Reader {
     /// A reader at the start of `bytes`.
-    pub fn new(bytes: &[u8]) -> Reader = Reader { bytes, at: 0 }
+    pub fn new(bytes: &[u8]) -> Self = Self { bytes, at: 0 }
 
     /// How many bytes are after the place.
     pub prop left: usize = .bytes.len - .at

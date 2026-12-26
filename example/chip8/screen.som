@@ -49,10 +49,10 @@ mod struct Screen {
 }
 
 impl Screen {
-    mod fn new(gpu: &mut wgpu::Gpu) -> Screen {
+    mod fn new(gpu: &mut wgpu::Gpu) -> Self {
         // On the web, black is the page showing through.
         gpu.see_through()
-        Screen {
+        Self {
             glow: gpu.synced([0.0 as f32; PIXELS])
             haze: gpu.synced([0.0 as f32; PIXELS])
             across: [0.0 as f32; PIXELS]

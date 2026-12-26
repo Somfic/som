@@ -12,32 +12,32 @@ extern "c"
 struct Vec3 { x: f64, y: f64, z: f64 }
 
 impl Vec3 {
-    @const ZERO = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    @const ZERO = Self { x: 0.0, y: 0.0, z: 0.0 }
 
-    fn new(x: f64, y: f64, z: f64) -> Vec3 = Vec3 { x, y, z }
+    fn new(x: f64, y: f64, z: f64) -> Self = Self { x, y, z }
 
-    fn dot(self, other: Vec3) -> f64 = .x * other.x + .y * other.y + .z * other.z
+    fn dot(self, other: Self) -> f64 = .x * other.x + .y * other.y + .z * other.z
 
     fn length(self) -> f64 = .dot(self).sqrt()
 
-    fn normalized(self) -> Vec3 = self * (1.0 / .length())
+    fn normalized(self) -> Self = self * (1.0 / .length())
 
     /// Each part times the other's: for mixing colours.
-    fn times(self, other: Vec3) -> Vec3 = Vec3::new(.x * other.x, .y * other.y, .z * other.z)
+    fn times(self, other: Self) -> Self = Self::new(.x * other.x, .y * other.y, .z * other.z)
 
-    fn reflect(self, normal: Vec3) -> Vec3 = self - normal * (2.0 * .dot(normal))
+    fn reflect(self, normal: Self) -> Self = self - normal * (2.0 * .dot(normal))
 }
 
 impl Add for Vec3 {
-    fn add(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(.x + other.x, .y + other.y, .z + other.z)
+    fn add(self: &Self, other: &Self) -> Self = Self::new(.x + other.x, .y + other.y, .z + other.z)
 }
 
 impl Subtract for Vec3 {
-    fn subtract(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(.x - other.x, .y - other.y, .z - other.z)
+    fn subtract(self: &Self, other: &Self) -> Self = Self::new(.x - other.x, .y - other.y, .z - other.z)
 }
 
 impl Multiply<f64> for Vec3 {
-    fn multiply(self: &Vec3, k: &f64) -> Vec3 = Vec3::new(.x * *k, .y * *k, .z * *k)
+    fn multiply(self: &Self, k: &f64) -> Self = Self::new(.x * *k, .y * *k, .z * *k)
 }
 
 @Copy

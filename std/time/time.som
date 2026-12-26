@@ -15,11 +15,11 @@ pub struct Instant {
 }
 
 impl Instant {
-    pub fn now() -> Instant = Instant { at: nanoseconds() }
+    pub fn now() -> Self = Self { at: nanoseconds() }
 
     /// The seconds from it until now.
-    pub fn elapsed(self) -> f64 = Instant::now().since(self)
+    pub fn elapsed(self) -> f64 = Self::now().since(self)
 
     /// The seconds from `earlier` until it: none, if `earlier` is later.
-    pub fn since(self, earlier: Instant) -> f64 = (.at -| earlier.at) as f64 / 1.0e9
+    pub fn since(self, earlier: Self) -> f64 = (.at -| earlier.at) as f64 / 1.0e9
 }

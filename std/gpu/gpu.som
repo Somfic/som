@@ -144,12 +144,12 @@ pub struct Compiled<U> {
 
 impl<U> Compiled<U> {
     /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
-    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U> = Compiled { wgsl: fragment(entry) }
+    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Fragment shader `entry`, written as a closure that takes a `Fragment`: what it
     /// captures are its uniforms, `(frag: Fragment) => vec4(tint.rgb * time, 1.0)`. Each
     /// closure written out is its own shader; its uniforms are set from each value of it.
-    pub fn closure(entry: &U) -> Compiled<U> = Compiled { wgsl: fragment(entry) }
+    pub fn closure(entry: &U) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.
     pub fn each<F: fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = each_uniform(uniforms, set)

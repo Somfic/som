@@ -226,7 +226,7 @@ struct Huffman {
 
 impl Huffman {
     /// The code in which symbol `i` has `lengths[i]` bits, or none if that's 0. More codes of a length than there are of that length fails.
-    fn new(lengths: &[u32], from: usize, n: usize) -> Huffman! {
+    fn new(lengths: &[u32], from: usize, n: usize) -> Self! {
         let mut count = [0 as u32; 16]
         for i in 0..n {
             let length = lengths.get(from + i) else fail "a code is given fewer lengths than it has symbols"
@@ -256,7 +256,7 @@ impl Huffman {
                 *slot = i as u32
             }
         }
-        Huffman { count, symbols }
+        Self { count, symbols }
     }
 }
 

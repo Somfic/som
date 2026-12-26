@@ -47,7 +47,7 @@ impl string {
 
     /// A copy of `bytes`, as text.
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        let copy = string::with_len(bytes.len)
+        let copy = Self::with_len(bytes.len)
         c::memcpy(copy.data as *, bytes as *, bytes.len)
         copy
     }
@@ -55,7 +55,7 @@ impl string {
     /// A copy of the bytes C's `text` has, up to its zero byte.
     pub fn from_c(text: cstr) -> Self {
         let len = c::strlen(text) as usize
-        let copy = string::with_len(len)
+        let copy = Self::with_len(len)
         c::memcpy(copy.data as *, text as *, len)
         copy
     }
@@ -77,7 +77,7 @@ impl string {
     pub fn chars(&self) -> Chars = Chars { text: Share::share(self), at: 0 }
 
     /// Whether `part`'s bytes are somewhere in it, one after another.
-    pub fn contains(&self, part: &string) -> bool {
+    pub fn contains(&self, part: &Self) -> bool {
         return false if part.len > .len
         for start in 0..(.len - part.len + 1) if c::memcmp(.data as * + start, part.data as *, part.len) == 0 {
             return true
@@ -86,7 +86,7 @@ impl string {
     }
 
     /// Where `part`'s bytes first start in it, or `none`: `"a,b".find(&",")` is `1`.
-    pub fn find(&self, part: &string) -> usize? {
+    pub fn find(&self, part: &Self) -> usize? {
         return none if part.len > .len
         for start in 0..(.len - part.len + 1) if c::memcmp(.data as * + start, part.data as *, part.len) == 0 {
             return start
@@ -96,8 +96,8 @@ impl string {
 
     /// What's between each `sep` in it, left to right: `"1,2,3".split(&",")` is `["1", "2", "3"]`.
     /// Itself, alone, if `sep` isn't in it or is empty.
-    pub fn split(&self, sep: &string) -> List<string> {
-        let mut parts: List<string> = List::empty()
+    pub fn split(&self, sep: &Self) -> List<Self> {
+        let mut parts: List<Self> = List::empty()
         if sep.len == 0 || sep.len > .len {
             parts.push(Share::share(self))
             return parts
@@ -119,8 +119,8 @@ impl string {
 
     /// Its lines, without their line breaks (`\n`, or `\r\n`); one that ends the text has no
     /// empty line after it: `"a\nb\n".lines()` is `["a", "b"]`.
-    pub fn lines(&self) -> List<string> {
-        let mut lines: List<string> = List::empty()
+    pub fn lines(&self) -> List<Self> {
+        let mut lines: List<Self> = List::empty()
         for part in .split(&"\n") {
             let end = if part.ends_with(&"\r") { part.len - 1 } else { part.len }
             lines.push(part.slice(0, end) else "")
@@ -135,13 +135,13 @@ impl string {
     }
 
     /// Whether it begins with `part`'s bytes: `"/a/b".starts_with(&"/")`.
-    pub fn starts_with(&self, part: &string) -> bool {
+    pub fn starts_with(&self, part: &Self) -> bool {
         return false if part.len > .len
         c::memcmp(.data as *, part.data as *, part.len) == 0
     }
 
     /// Whether it ends with `part`'s bytes: `"rig.xps".ends_with(&".xps")`.
-    pub fn ends_with(&self, part: &string) -> bool {
+    pub fn ends_with(&self, part: &Self) -> bool {
         return false if part.len > .len
         c::memcmp(.data as * + (.len - part.len), part.data as *, part.len) == 0
     }
@@ -149,7 +149,7 @@ impl string {
     /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
     pub fn slice(&self, start: usize, end: usize) -> Self? {
         return none if start > end || end > .len
-        let copy = string::with_len(end - start)
+        let copy = Self::with_len(end - start)
         c::memcpy(copy.data as *, .data as * + start, end - start)
         copy
     }
@@ -157,7 +157,7 @@ impl string {
     /// With each `from` in it, left to right and not overlapping, made `to`:
     /// `"a-b-c".replace(&"-", &", ")` is `"a, b, c"`. The same text, shared, not copied, if
     /// `from` isn't in it or is empty.
-    pub fn replace(&self, from: &string, to: &string) -> Self {
+    pub fn replace(&self, from: &Self, to: &Self) -> Self {
         return Share::share(self) if from.len == 0 || from.len > .len
         let mut out = ""
         let mut kept: usize = 0
@@ -201,7 +201,7 @@ impl string {
             }
         }
         return Share::share(self) if from == 0 && to == .len
-        .slice(from, to) else string::with_len(0)
+        .slice(from, to) else Self::with_len(0)
     }
 }
 impl Share for string {
@@ -222,7 +222,7 @@ impl Drop for string {
 
 impl Add for string {
     fn add(&self, other: &Self) -> Self {
-        let joined = string::with_len(.len + other.len)
+        let joined = Self::with_len(.len + other.len)
         c::memcpy(joined.data as *, .data as *, .len)
         c::memcpy(joined.data as * + .len, other.data as *, other.len)
         joined
@@ -258,7 +258,7 @@ impl AddTo for string {
 /// The text `times` times over: `"ab" * 3` is `"ababab"`.
 impl Multiply<usize> for string {
     fn multiply(&self, times: &usize) -> Self {
-        let repeated = string::with_len(.len * *times)
+        let repeated = Self::with_len(.len * *times)
         for i in 0..*times {
             c::memcpy(repeated.data as * + i * .len, .data as *, .len)
         }
@@ -267,7 +267,7 @@ impl Multiply<usize> for string {
 }
 
 impl Default for string {
-    fn default() -> string = ""
+    fn default() -> Self = ""
 }
 
 /// What `let text: string = letters.map(…);` collects characters with: each written on the
@@ -296,7 +296,7 @@ impl Compare for string {
 
 /// C's text as som's: a copy. It's what lets `failure.at.function == "pick"` compare them.
 impl From<cstr> for string {
-    fn from(text: cstr) -> Self = string::from_c(text)
+    fn from(text: cstr) -> Self = Self::from_c(text)
 }
 
 impl Hash for string {
@@ -527,10 +527,10 @@ impl<T: Display> Display for T? {
 impl string {
     /// Room for an interpolated string's `len` bytes, which `write_piece` and `write_shown`
     /// fill in, in order.
-    fn interpolated(len: usize) -> string = string::with_len(len)
+    fn interpolated(len: usize) -> Self = Self::with_len(len)
 
     /// Writes the text `piece` at byte `at` of a string being made. Gives where it ends.
-    fn write_piece(&self, at: usize, piece: string) -> usize {
+    fn write_piece(&self, at: usize, piece: Self) -> usize {
         c::memcpy(.data as * + at, piece.data as *, piece.len)
         at + piece.len
     }

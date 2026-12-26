@@ -145,7 +145,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
         /// that flattens a volume to nothing. Its rows are the cross products of its columns, over
         /// the determinant.
-        pub fn inverse(&self) -> Matrix<3, 3, T>? {
+        pub fn inverse(&self) -> Self? {
             let a = .columns[0]
             let b = .columns[1]
             let c = .columns[2]
@@ -157,14 +157,14 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
 
         /// `a` times `b` laid on its side, a column times a row: the matrix that takes `v` to
         /// `a * b.dot(v)`.
-        pub fn outer(a: Vector<3, T>, b: Vector<3, T>) -> Matrix<3, 3, T> = mat3(a * b.x, a * b.y, a * b.z)
+        pub fn outer(a: Vector<3, T>, b: Vector<3, T>) -> Self = mat3(a * b.x, a * b.y, a * b.z)
     }
 
     /// The transforms a 3D scene is drawn with, for points `vec4(p, 1.0)` and directions
     /// `vec4(d, 0.0)`. Right-handed, looking down -z; depth from 0 to 1, as WebGPU has it.
     impl Matrix<4, 4, T> {
         /// Moved by `by`.
-        pub fn translation(by: Vector<3, T>) -> Matrix<4, 4, T> = mat4(
+        pub fn translation(by: Vector<3, T>) -> Self = mat4(
             column(1.0, 0.0, 0.0, 0.0)
             column(0.0, 1.0, 0.0, 0.0)
             column(0.0, 0.0, 1.0, 0.0)
@@ -172,7 +172,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         )
 
         /// Stretched by `by` along each axis.
-        pub fn scaling(by: Vector<3, T>) -> Matrix<4, 4, T> = mat4(
+        pub fn scaling(by: Vector<3, T>) -> Self = mat4(
             column(by.x, 0.0, 0.0, 0.0)
             column(0.0, by.y, 0.0, 0.0)
             column(0.0, 0.0, by.z, 0.0)
@@ -180,7 +180,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         )
 
         /// Turned by `angle` radians around the x axis, from y towards z.
-        pub fn rotation_x(angle: T) -> Matrix<4, 4, T> {
+        pub fn rotation_x(angle: T) -> Self {
             let c = angle.cos()
             let s = angle.sin()
             mat4(
@@ -192,7 +192,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
 
         /// Turned by `angle` radians around the y axis, from z towards x.
-        pub fn rotation_y(angle: T) -> Matrix<4, 4, T> {
+        pub fn rotation_y(angle: T) -> Self {
             let c = angle.cos()
             let s = angle.sin()
             mat4(
@@ -204,7 +204,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
 
         /// Turned by `angle` radians around the z axis, from x towards y.
-        pub fn rotation_z(angle: T) -> Matrix<4, 4, T> {
+        pub fn rotation_z(angle: T) -> Self {
             let c = angle.cos()
             let s = angle.sin()
             mat4(
@@ -217,7 +217,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
 
         /// A perspective projection: `fov` radians top to bottom, `aspect` its width over its
         /// height, seeing from `near` to `far` in front.
-        pub fn perspective(fov: T, aspect: T, near: T, far: T) -> Matrix<4, 4, T> {
+        pub fn perspective(fov: T, aspect: T, near: T, far: T) -> Self {
             let f = 1.0 / (fov / 2.0).tan()
             let depth = far / (near - far)
             mat4(
@@ -231,7 +231,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         /// An orthographic projection: what's from `left` to `right` across, `bottom` to `top` up and
         /// `near` to `far` in front (along -z, as `look_at` looks) becomes the cube of clip space, depths
         /// 0 at `near` and 1 at `far`, whatever the distance: parallel lines stay parallel, as for the sun.
-        pub fn orthographic(left: T, right: T, bottom: T, top: T, near: T, far: T) -> Matrix<4, 4, T> = mat4(
+        pub fn orthographic(left: T, right: T, bottom: T, top: T, near: T, far: T) -> Self = mat4(
             column(2.0 / (right - left), 0.0, 0.0, 0.0)
             column(0.0, 2.0 / (top - bottom), 0.0, 0.0)
             column(0.0, 0.0, 1.0 / (near - far), 0.0)
@@ -241,7 +241,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
         /// that scales something down to nothing. Worked out from cross products of its columns,
         /// as in Lengyel's "Foundations of Game Engine Development".
-        pub fn inverse(&self) -> Matrix<4, 4, T>? {
+        pub fn inverse(&self) -> Self? {
             let a = .columns[0].xyz
             let b = .columns[1].xyz
             let c = .columns[2].xyz
@@ -272,7 +272,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
         }
 
         /// The view from `eye` looking at `target`, with `up` up.
-        pub fn look_at(eye: Vector<3, T>, target: Vector<3, T>, up: Vector<3, T>) -> Matrix<4, 4, T> {
+        pub fn look_at(eye: Vector<3, T>, target: Vector<3, T>, up: Vector<3, T>) -> Self {
             let forward = (target - eye).normalized
             let right = forward.cross(up).normalized
             let above = right.cross(forward)

@@ -108,19 +108,19 @@ pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
 }
 
 impl Color {
-    pub @const BLACK: Color = rgb(0.0, 0.0, 0.0)
-    pub @const WHITE: Color = rgb(1.0, 1.0, 1.0)
-    pub @const GREY: Color = rgb(0.5, 0.5, 0.5)
-    pub @const RED: Color = rgb(1.0, 0.0, 0.0)
-    pub @const GREEN: Color = rgb(0.0, 1.0, 0.0)
-    pub @const BLUE: Color = rgb(0.0, 0.0, 1.0)
-    pub @const YELLOW: Color = rgb(1.0, 1.0, 0.0)
-    pub @const CYAN: Color = rgb(0.0, 1.0, 1.0)
-    pub @const MAGENTA: Color = rgb(1.0, 0.0, 1.0)
-    pub @const ORANGE: Color = rgb(1.0, 0.5, 0.0)
-    pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0)
-    pub @const PINK: Color = rgb(1.0, 0.4, 0.7)
-    pub @const BROWN: Color = rgb(0.55, 0.35, 0.15)
+    pub @const BLACK: Self = rgb(0.0, 0.0, 0.0)
+    pub @const WHITE: Self = rgb(1.0, 1.0, 1.0)
+    pub @const GREY: Self = rgb(0.5, 0.5, 0.5)
+    pub @const RED: Self = rgb(1.0, 0.0, 0.0)
+    pub @const GREEN: Self = rgb(0.0, 1.0, 0.0)
+    pub @const BLUE: Self = rgb(0.0, 0.0, 1.0)
+    pub @const YELLOW: Self = rgb(1.0, 1.0, 0.0)
+    pub @const CYAN: Self = rgb(0.0, 1.0, 1.0)
+    pub @const MAGENTA: Self = rgb(1.0, 0.0, 1.0)
+    pub @const ORANGE: Self = rgb(1.0, 0.5, 0.0)
+    pub @const PURPLE: Self = rgb(0.5, 0.0, 1.0)
+    pub @const PINK: Self = rgb(1.0, 0.4, 0.7)
+    pub @const BROWN: Self = rgb(0.55, 0.35, 0.15)
     pub @const TRANSPARENT: Color<Translucent> = rgba(0.0, 0.0, 0.0, 0.0)
 
     /// The light the screen gives off for it: each channel through the sRGB curve, the way a
@@ -141,11 +141,11 @@ impl Color<Linear> {
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
-    pub fn reinhard(&self) -> Color<Linear> = *self / (*self + 1.0)
+    pub fn reinhard(&self) -> Self = *self / (*self + 1.0)
 
     /// Light of any brightness eased into 0 to 1 as film would (ACES, fitted): more contrast
     /// than `reinhard`, the brightest going to white.
-    pub fn aces(&self) -> Color<Linear> {
+    pub fn aces(&self) -> Self {
         let c = *self
         (c * (c * 2.51 + 0.03) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
     }
@@ -154,7 +154,7 @@ impl Color<Linear> {
     /// polynomial): the colours first drawn a little towards each other, so the brightest light goes to white the way
     /// film does and a saturated light doesn't turn a harsh pure red, green or blue; then each in stops, from 12.47 below middle grey to
     /// 4.03 above, put through an S-curve; then drawn back apart.
-    pub fn agx(&self) -> Color<Linear> {
+    pub fn agx(&self) -> Self {
         let c = .max(0.0)
         let r = 0.842479 * c.r + 0.0784336 * c.g + 0.0792237 * c.b
         let g = 0.0423282 * c.r + 0.878469 * c.g + 0.0791661 * c.b
@@ -168,7 +168,7 @@ impl Color<Linear> {
             -0.0528969 * x + 1.1519 * y - 0.0989612 * z
             -0.0529716 * x - 0.0980435 * y + 1.15107 * z
         )
-        shown.max(0.0).pow(2.2) as Vec3 as Color<Linear>
+        shown.max(0.0).pow(2.2) as Vec3 as Self
     }
 }
 
@@ -180,7 +180,7 @@ impl Color<Linear> {
     /// smoothly. Unlike a curve for each colour, it works on how bright the light is in the perceptual space ICtCp, and how
     /// saturated: the colours' own curve for the hue, drawn towards the brightness' for the rest, and the saturation faded out as the
     /// light nears white, so the brightest light is white and not a harsh pure colour.
-    pub fn gt7(&self) -> Color<Linear> {
+    pub fn gt7(&self) -> Self {
         let c = .max(0.0)
         // To linear Rec.2020, which the operator works in, with 1 as 100 cd/m².
         let rgb = vec3(
@@ -202,7 +202,7 @@ impl Color<Linear> {
             1.660491 * blended.x - 0.587641 * blended.y - 0.072850 * blended.z
             -0.124550 * blended.x + 1.132900 * blended.y - 0.008349 * blended.z
             -0.018151 * blended.x - 0.100579 * blended.y + 1.118730 * blended.z
-        ).clamp(0.0, 1.0) as Color<Linear>
+        ).clamp(0.0, 1.0) as Self
     }
 }
 

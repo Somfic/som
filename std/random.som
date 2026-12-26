@@ -19,13 +19,13 @@ fn scramble(x: u32) -> u32 {
 
 impl Random {
     /// Numbers from `seed`.
-    pub fn new(seed: u32) -> Random = Random { state: scramble(seed) }
+    pub fn new(seed: u32) -> Self = Self { state: scramble(seed) }
 
     /// Numbers from two seeds together: a pixel's column and row, say.
-    pub fn new(a: u32, b: u32) -> Random = Random { state: scramble(a ^ scramble(b)) }
+    pub fn new(a: u32, b: u32) -> Self = Self { state: scramble(a ^ scramble(b)) }
 
     /// Numbers from three seeds together: a pixel's column and row, and the frame.
-    pub fn new(a: u32, b: u32, c: u32) -> Random = Random { state: scramble(a ^ scramble(b ^ scramble(c))) }
+    pub fn new(a: u32, b: u32, c: u32) -> Self = Self { state: scramble(a ^ scramble(b ^ scramble(c))) }
 
     /// The next number, any `u32`.
     pub fn next_u32(&mut self) -> u32 {

@@ -27,15 +27,15 @@ impl Camera {
     pub @const FAR: f32 = 20000.0
 
     /// From `eye`, looking at `at`, drawing from 1 to 20000 away: a scene in centimetres.
-    pub fn looking(eye: Vec3, at: Vec3) -> Camera {
+    pub fn looking(eye: Vec3, at: Vec3) -> Self {
         let forward = (at - eye).normalized
         let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
-        Camera { eye, forward, right, up: right.cross(forward), near: Camera::NEAR, far: Camera::FAR }
+        Self { eye, forward, right, up: right.cross(forward), near: Self::NEAR, far: Self::FAR }
     }
 
     /// The same camera, drawing from `near` to `far` away: what a scene in metres needs, whose
     /// walls are closer than 1.
-    pub fn range(&self, near: f32, far: f32) -> Camera = Camera {
+    pub fn range(&self, near: f32, far: f32) -> Self = Self {
         eye: .eye
         forward: .forward
         right: .right
@@ -46,7 +46,7 @@ impl Camera {
     }
 
     /// The same camera, seeing `angle` radians of the world from the bottom of its picture to the top.
-    pub fn zoomed(&self, angle: f32) -> Camera = Camera {
+    pub fn zoomed(&self, angle: f32) -> Self = Self {
         eye: .eye
         forward: .forward
         right: .right
@@ -76,7 +76,7 @@ impl Camera {
     }
 
     /// Whether `other` is where this camera is, looks the same way and sees as much: a picture from one is the picture from the other.
-    pub fn same_view(&self, other: &Camera) -> bool = .eye.x == other.eye.x
+    pub fn same_view(&self, other: &Self) -> bool = .eye.x == other.eye.x
         && .eye.y == other.eye.y
         && .eye.z == other.eye.z
         && .forward.x == other.forward.x

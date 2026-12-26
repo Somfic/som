@@ -36,5 +36,5 @@ impl<T: Copy> Alloc<T> {
 }
 
 impl<T> Drop for Alloc<T> {
-    fn drop(self: &mut Alloc<T>) = .slots.free()
+    fn drop(self: &mut Self) = .slots.free()
 }

@@ -12,16 +12,16 @@ pub struct Transform {
 
 impl Transform {
     /// At `position`, facing `rotation`, at its own size.
-    pub fn new(position: Vec3, rotation: Quat) -> Transform = Transform { position, rotation, scale: 1.0 }
+    pub fn new(position: Vec3, rotation: Quat) -> Self = Self { position, rotation, scale: 1.0 }
 
     /// At `position`, facing `rotation`, `scale` times as big.
-    pub fn scaled(position: Vec3, rotation: Quat, scale: f32) -> Transform = Transform { position, rotation, scale }
+    pub fn scaled(position: Vec3, rotation: Quat, scale: f32) -> Self = Self { position, rotation, scale }
 
     /// Where it is, with no turn.
-    pub fn at(position: Vec3) -> Transform = Transform::new(position, Quat::identity())
+    pub fn at(position: Vec3) -> Self = Self::new(position, Quat::identity())
 
     /// Nowhere, facing no way, at its own size.
-    pub fn identity() -> Transform = Transform::at(vec3(0.0, 0.0, 0.0))
+    pub fn identity() -> Self = Self::at(vec3(0.0, 0.0, 0.0))
 
     /// A point of its own space, as the world has it.
     pub fn point(&self, p: Vec3) -> Vec3 = .rotation.rotate(p * .scale) + .position
@@ -30,17 +30,17 @@ impl Transform {
     pub fn direction(&self, d: Vec3) -> Vec3 = .rotation.rotate(d * .scale)
 
     /// The way back: `t.inverse * t` is `identity()`.
-    pub prop inverse: Transform {
+    pub prop inverse: Self {
         let back = .rotation.inverse
         let scale = 1.0 / .scale
-        Transform { position: back.rotate(-.position) * scale, rotation: back, scale }
+        Self { position: back.rotate(-.position) * scale, rotation: back, scale }
     }
 }
 
 /// `a * b`: `b` placed in `a`'s space, as matrices multiply: `(a * b).point(p)` is
 /// `a.point(b.point(p))`.
 impl Multiply for Transform {
-    fn multiply(&self, other: &Transform) -> Transform = Transform {
+    fn multiply(&self, other: &Self) -> Self = Self {
         position: .point(other.position)
         rotation: .rotation * other.rotation
         scale: .scale * other.scale

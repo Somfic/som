@@ -54,5 +54,5 @@ impl Accelerated {
 }
 
 impl From<&Accelerated> for Uniform {
-    fn from(value: &Accelerated) -> Uniform = Accelerated(value.id)
+    fn from(value: &Accelerated) -> Self = Accelerated(value.id)
 }
