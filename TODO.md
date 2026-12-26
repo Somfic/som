@@ -1715,7 +1715,6 @@ False errors (safe, but rejected):
 - [ ] **`@attribute(f, Range)` finds a field's attribute by its name, not by which `Range` it is**: where the `@for` and the field see two of the name, it's a type error in the `@for`'s copy, not `none`. The copies are written before names are resolved.
 - [ ] **What an attribute is given isn't worked out while compiling**: `@Label(name())` calls `name` each time an `@for`'s code reads it. It could be a constant, once a constant can hold a `string`, or be refused where it isn't one.
 - [ ] **A method, a variant or a variant's field can't have an attribute.** Nothing goes through a type's methods; `@for m in @methods(T)` would, and `Method` in `@attribute(…)` with it.
-- [ ] **`wgpu` and `ecs` declare attributes the old way** (`pub attribute Room`, `@annotation(f, Range)`, an `of` on each) and need `@attribute(…)`. `@Range(0..100)` of `ecs` is `@Range(0, 100)`.
 
 ### Found making `*[T]` (2026-12-26)
 

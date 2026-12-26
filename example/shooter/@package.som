@@ -1,1 +1,1 @@
-Package { name: "shooter", uses: [package("sdl", "0.4"), package("wgpu", "0.4")] }
+Package { name: "shooter", uses: [package("sdl", "0.5"), package("wgpu", "0.6")] }
