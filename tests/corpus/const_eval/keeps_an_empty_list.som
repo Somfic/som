@@ -1,0 +1,18 @@
+// expect: exit 42
+
+/// An empty `List` has no memory yet, so a constant can hold one: what's made of it is its own.
+struct Shelf {
+    books: List<i32>
+    room: i32
+}
+
+fn empty_shelf() -> Shelf = Shelf { books: List::empty(), room: 39 }
+
+fn main() -> i32 {
+    let mut first = @empty_shelf()
+    first.books.push(1)
+    first.books.push(2)
+    let mut second = @empty_shelf()
+    second.books.push(3)
+    first.room + first.books.len as i32 + second.books.len as i32
+}

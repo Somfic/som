@@ -696,6 +696,8 @@ impl Machine<'_, '_> {
                 )?,
                 _ => return Err(("a kind of value that can't be kept yet", Vec::new())),
             },
+            // No slots, in no memory: an empty `List`'s.
+            Value::Slice { start: None, len: 0 } if matches!(types.get(ty), Ty::PtrSlice(_)) => ConstKind::Zeroed,
             Value::Ref(_) | Value::Slice { .. } => return Err(memory()),
             // A value an `any` keeps in itself: kept with the `any`, which can't be yet.
             Value::Raw(..) => return Err(("a kind of value that can't be kept yet", Vec::new())),
