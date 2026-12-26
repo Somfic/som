@@ -107,14 +107,12 @@ fn finished(failed: &mut i32, name: string, at: Location, status: i32) -> bool {
 
 /// What the test at `at` gave. If it's a failure, says why, and stops as `@fail` does: a `?` or
 /// `fail` in the test has stopped it already, but not `return save()`.
-fn test_outcome(outcome: Outcome<()>, at: Location) {
-    match outcome {
-        Outcome::Ok(_done) => {}
-        Outcome::Failed(error) => {
-            print_failure(&Failure { message: "{error}", at, impossible: false })
-            c::fflush(null())
-            c::abort()
-        }
+fn test_outcome(outcome: Outcome<()>, at: Location) = match outcome {
+    Outcome::Ok(_done) => {}
+    Outcome::Failed(error) => {
+        print_failure(&Failure { message: "{error}", at, impossible: false })
+        c::fflush(null())
+        c::abort()
     }
 }
 
