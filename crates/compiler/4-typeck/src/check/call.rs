@@ -1047,6 +1047,11 @@ impl Checker<'_> {
             if self.ast.funcs[func].body.is_none() && !self.ast.funcs[func].in_trait {
                 self.for_c.insert(arg);
             }
+            if let Ty::Param(def) = *self.u.table.get(self.sigs[func].params[first + i])
+                && (self.names.bounds(def).iter()).any(|&bound| self.is_by_contents(bound))
+            {
+                self.deferred.given_for.push((param, self.span(call), arg));
+            }
             self.expect(arg, param, from);
         }
         // C reads a variadic function's extra arguments as C types: text has to be a `cstr`.

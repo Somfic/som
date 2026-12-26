@@ -132,7 +132,14 @@ impl Parser<'_> {
                 segments: vec![param.name.clone()],
                 written: None,
             };
-            given.push(self.ast.exprs.alloc(Expr::Var(path), at_param.clone()));
+            // `&self` whole, whose type is all of it, and not only its name.
+            let written = match param.ty {
+                Some(ty) if &*param.name.name == som_lang::SELF_VALUE => {
+                    self.ast.types.span(ty).clone()
+                }
+                _ => at_param.clone(),
+            };
+            given.push(self.ast.exprs.alloc(Expr::Var(path), written));
             let taken = Stmt::Let {
                 name: param.name.clone(),
                 mutable: std::mem::take(&mut param.mutable),

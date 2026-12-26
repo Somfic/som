@@ -1,4 +1,5 @@
 use som_ast::{Expr, Func, Id, Item, Span};
+use som_base::PerId;
 use som_lang::{LangStruct, LangTrait};
 use som_resolve::{DefId, DefKind, ImplId};
 
@@ -1107,7 +1108,7 @@ impl Checker<'_> {
             let ty = self.normalize_assoc(ty);
             // Asked in generic code too, where nothing else would.
             if self.is_by_contents(trait_) {
-                self.deferred.by_contents.push((ty, trait_, span));
+                self.deferred.by_contents.push((ty, trait_, span, None));
                 continue;
             }
             if !self.as_decided(ty).is_some_and(|ty| self.has_params(ty)) {
@@ -1115,11 +1116,15 @@ impl Checker<'_> {
             }
         }
         for (ty, trait_, given, span, needed_by) in std::mem::take(&mut self.deferred.obligations) {
-            let ty = self.normalize_assoc(ty);
             if self.is_by_contents(trait_) {
-                self.deferred.by_contents.push((ty, trait_, span));
+                let given = (self.deferred.given_for.iter())
+                    .find(|(as_, call, _)| *as_ == ty && *call == span)
+                    .map(|&(.., given)| given);
+                let ty = self.normalize_assoc(ty);
+                self.deferred.by_contents.push((ty, trait_, span, given));
                 continue;
             }
+            let ty = self.normalize_assoc(ty);
             if self.u.var_kind(ty) == Some(VarKind::Any) {
                 match self.implementers(trait_, &given) {
                     Implementers::One(only) => {
@@ -1169,13 +1174,44 @@ impl Checker<'_> {
 
     /// What has to be `Parallel` or `Owned` is checked last, of types nothing can decide any
     /// further: one taken to be fine while still unknown could turn out to hold an `Rc`.
-    pub(super) fn check_contents(&mut self) {
-        for (ty, trait_, span) in std::mem::take(&mut self.deferred.by_contents) {
+    pub(super) fn check_contents(&mut self, exprs: &PerId<Expr, TypeId>) {
+        for (ty, trait_, span, given) in std::mem::take(&mut self.deferred.by_contents) {
             let ty = self.u.finish(ty, &mut None);
-            if let Some(found) = self.unfit(ty, trait_) {
+            let Some(found) = self.unfit(ty, trait_) else {
+                continue;
+            };
+            if !given.is_some_and(|given| self.report_unfit_given(given, trait_, exprs)) {
                 self.report_unfit(ty, trait_, found, span);
             }
         }
+    }
+
+    /// Reports `given`, an argument that has to have `trait_`, where it's written: of a tuple,
+    /// `(ground, x)`, each value that doesn't have it. Whether there was anything to report.
+    fn report_unfit_given(
+        &mut self,
+        given: Id<Expr>,
+        trait_: DefId,
+        exprs: &PerId<Expr, TypeId>,
+    ) -> bool {
+        if let Expr::Construct { ty, fields, .. } = &self.ast.exprs[given]
+            && (ty.segments.last()).is_some_and(|name| {
+                LangStruct::TUPLES.iter().any(|tuple| tuple.name() == &*name.name)
+            })
+        {
+            let values: Vec<Id<Expr>> = fields.iter().map(|&(_, value)| value).collect();
+            let mut any = false;
+            for value in values {
+                any |= self.report_unfit_given(value, trait_, exprs);
+            }
+            return any;
+        }
+        let ty = exprs[given];
+        let Some(found) = self.unfit(ty, trait_) else {
+            return false;
+        };
+        self.report_unfit(ty, trait_, found, self.span(given));
+        true
     }
 
     fn report_unfit(&mut self, ty: TypeId, trait_: DefId, found: Unfit, span: Span) {
@@ -1193,7 +1229,7 @@ impl Checker<'_> {
         });
     }
 
-    fn is_by_contents(&self, trait_: DefId) -> bool {
+    pub(super) fn is_by_contents(&self, trait_: DefId) -> bool {
         (self.names.lang_of(trait_)).is_some_and(LangTrait::is_by_contents)
     }
 
