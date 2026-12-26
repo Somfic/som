@@ -448,7 +448,7 @@ impl TextureArray {
 }
 
 impl From<&TextureArray<T, S>> for Uniform where T is Texel, S is Holds<T> {
-    fn from(value: &TextureArray<T, S>) -> Uniform = Layers(
+    fn from(value: &TextureArray<T, S>) -> Self = Layers(
         TextureArray {
             id: value.id
             width: value.width
@@ -503,7 +503,7 @@ impl Cube {
 }
 
 impl From<&Cube<T, S>> for Uniform where T is Texel, S is Holds<T> {
-    fn from(value: &Cube<T, S>) -> Uniform = Cube(Cube { id: value.id, size: value.size, levels: value.levels })
+    fn from(value: &Cube<T, S>) -> Self = Cube(Cube { id: value.id, size: value.size, levels: value.levels })
 }
 
 /// A texture of three dimensions: `width` cells across, `height` down and `depth` deep, of one level, sampled with a point
@@ -561,7 +561,7 @@ impl Volume where S is Writable<T> {
 
 /// Any volume: bound as a texture of three dimensions.
 impl From<&Volume<T, S>> for Uniform where T is Texel, S is Holds<T> {
-    fn from(value: &Volume<T, S>) -> Uniform = Volume(
+    fn from(value: &Volume<T, S>) -> Self = Volume(
         Volume { id: value.id, width: value.width, height: value.height, depth: value.depth }
     )
 }
@@ -590,7 +590,7 @@ impl WrittenVolume {
 }
 
 impl From<&WrittenVolume<T, S>> for Uniform where T is Texel, S is Writable<T> {
-    fn from(value: &WrittenVolume<T, S>) -> Uniform = WrittenVolume(value.id)
+    fn from(value: &WrittenVolume<T, S>) -> Self = WrittenVolume(value.id)
 }
 
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
@@ -667,12 +667,10 @@ impl Written {
 }
 
 impl From<&Written<T, S>> for Uniform where T is Texel, S is Writable<T> {
-    fn from(value: &Written<T, S>) -> Uniform = Written(value.id)
+    fn from(value: &Written<T, S>) -> Self = Written(value.id)
 }
 
 /// Any texture: what's bound is the texture, however it's kept.
 impl From<&Texture<T, S>> for Uniform where T is Texel, S is Holds<T> {
-    fn from(value: &Texture<T, S>) -> Uniform = Texture(
-        Texture { id: value.id, width: value.width, height: value.height }
-    )
+    fn from(value: &Texture<T, S>) -> Self = Texture(Texture { id: value.id, width: value.width, height: value.height })
 }

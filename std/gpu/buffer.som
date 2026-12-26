@@ -51,7 +51,7 @@ impl Buffer {
 }
 
 impl From<&Buffer<T>> for Uniform where T {
-    fn from(value: &Buffer<T>) -> Uniform = Buffer(value.id)
+    fn from(value: &Buffer<T>) -> Self = Buffer(value.id)
 }
 
 /// `N` `T`s kept on both sides: an array the CPU reads and changes as any other, `pixels[i]`,
@@ -112,7 +112,7 @@ impl IndexMut for Synced {
 /// Its buffer, and its items with how many times they've changed, for the library to send
 /// them where that's not what it sent last.
 impl From<&Synced<T, N>> for Uniform where T, N: usize {
-    fn from(value: &Synced<T, N>) -> Uniform = Synced(
+    fn from(value: &Synced<T, N>) -> Self = Synced(
         Sending { id: value.id, items: &value.items as *, size: N * som::mem::size_of<T>(), version: value.version }
     )
 }
@@ -288,7 +288,7 @@ pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize,
 }
 
 impl From<&Atomic<T>> for Uniform where T {
-    fn from(value: &Atomic<T>) -> Uniform = Atomic(value.id)
+    fn from(value: &Atomic<T>) -> Self = Atomic(value.id)
 }
 
 impl Buffer {
@@ -330,5 +330,5 @@ impl Scattered {
 
 /// Bound as an `Atomic` is: a buffer the kernel writes.
 impl From<&Scattered<T>> for Uniform where T {
-    fn from(value: &Scattered<T>) -> Uniform = Atomic(value.id)
+    fn from(value: &Scattered<T>) -> Self = Atomic(value.id)
 }

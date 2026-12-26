@@ -122,5 +122,5 @@ impl Image {
 }
 
 impl From<&Image<T>> for Uniform where T {
-    fn from(value: &Image<T>) -> Uniform = Image(value.id, value.width as u32)
+    fn from(value: &Image<T>) -> Self = Image(value.id, value.width as u32)
 }

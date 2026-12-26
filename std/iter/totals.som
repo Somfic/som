@@ -38,7 +38,7 @@ pub trait Joined<Item> {
 }
 
 impl Joined<T> for string where T is Display {
-    fn joined<I is Iterator<Item = T>>(values: I, between: string) -> string {
+    fn joined<I is Iterator<Item = T>>(values: I, between: Self) -> Self {
         let mut joined = ""
         for value, i in values {
             if i > 0 { joined += between }
