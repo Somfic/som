@@ -115,7 +115,7 @@ pub struct Dirent {
 }
 
 pub struct Exception {
-    pub type_: i32
+    pub type: i32
     pub name: *
     pub arg1: f64
     pub arg2: f64
@@ -3204,7 +3204,7 @@ extern "c" from "c.h" {
     @c_type("void (struct __sFILE *, char *)")
     pub fn setbuf(stream: *, buf: &mut i8)
     @c_type("int (struct __sFILE *, char *, int, unsigned long)")
-    pub fn setvbuf(stream: *, buf: &mut i8, type_: i32, size: usize) -> i32
+    pub fn setvbuf(stream: *, buf: &mut i8, type: i32, size: usize) -> i32
     @c_type("int (char *, const char *, ...)")
     pub fn sprintf(str_: &mut i8, format: cstr, ...) -> i32
     @c_type("int (const char *, const char *, ...)")
@@ -3520,7 +3520,7 @@ extern "c" from "c.h" {
     pub fn bsearch_b(key: *, base: *, nel: usize, width: usize, compar: *) -> *
     /// getcap(3) functions
     @c_type("char * (char *, const char *, int)")
-    pub fn cgetcap(buf: &mut i8, cap: cstr, type_: i32) -> *
+    pub fn cgetcap(buf: &mut i8, cap: cstr, type: i32) -> *
     @c_type("int (void)")
     pub fn cgetclose() -> i32
     @c_type("int (char **, char **, const char *)")
@@ -3542,9 +3542,9 @@ extern "c" from "c.h" {
     @c_type("int (int, int)")
     pub fn daemon(nochdir: i32, noclose: i32) -> i32
     @c_type("char * (int, unsigned short)")
-    pub fn devname(dev: i32, type_: u16) -> *
+    pub fn devname(dev: i32, type: u16) -> *
     @c_type("char * (int, unsigned short, char *, int)")
-    pub fn devname_r(dev: i32, type_: u16, buf: &mut i8, len: i32) -> *
+    pub fn devname_r(dev: i32, type: u16, buf: &mut i8, len: i32) -> *
     @c_type("char * (int *, long *)")
     pub fn getbsize(headerlenp: &mut i32, blocksizep: &mut i64) -> *
     @c_type("int (double *, int)")
@@ -4508,9 +4508,9 @@ extern "c" from "c.h" {
     @c_type("int (int)")
     pub fn sockatmark(s: i32) -> i32
     @c_type("int (int, int, int)")
-    pub fn socket(domain: i32, type_: i32, protocol: i32) -> i32
+    pub fn socket(domain: i32, type: i32, protocol: i32) -> i32
     @c_type("int (int, int, int, int *)")
-    pub fn socketpair(domain: i32, type_: i32, protocol: i32, socket_vector: &mut i32) -> i32
+    pub fn socketpair(domain: i32, type: i32, protocol: i32, socket_vector: &mut i32) -> i32
     @c_type("int (int, int, long long, long long *, struct sf_hdtr *, int)")
     pub fn sendfile(fd: i32, s: i32, offset: i64, len: &mut i64, hdtr: &mut SfHdtr, flags: i32) -> i32
     @c_type("void (int, struct sockaddr *)")
@@ -4576,7 +4576,7 @@ extern "c" from "c.h" {
     @c_type("int (int)")
     pub fn inet6_option_space(nbytes: i32) -> i32
     @c_type("int (void *, struct cmsghdr **, int)")
-    pub fn inet6_option_init(bp: *, cmsgp: &mut *, type_: i32) -> i32
+    pub fn inet6_option_init(bp: *, cmsgp: &mut *, type: i32) -> i32
     @c_type("int (struct cmsghdr *, const unsigned char *, int, int)")
     pub fn inet6_option_append(cmsg: &mut Cmsghdr, typep: &u8, multx: i32, plusy: i32) -> i32
     @c_type("unsigned char * (struct cmsghdr *, int, int, int)")
@@ -4584,11 +4584,11 @@ extern "c" from "c.h" {
     @c_type("int (const struct cmsghdr *, unsigned char **)")
     pub fn inet6_option_next(cmsg: &Cmsghdr, tptrp: &mut *) -> i32
     @c_type("int (const struct cmsghdr *, unsigned char **, int)")
-    pub fn inet6_option_find(cmsg: &Cmsghdr, tptrp: &mut *, type_: i32) -> i32
+    pub fn inet6_option_find(cmsg: &Cmsghdr, tptrp: &mut *, type: i32) -> i32
     @c_type("unsigned long (int, int)")
-    pub fn inet6_rthdr_space(type_: i32, segments: i32) -> usize
+    pub fn inet6_rthdr_space(type: i32, segments: i32) -> usize
     @c_type("struct cmsghdr * (void *, int)")
-    pub fn inet6_rthdr_init(bp: *, type_: i32) -> *
+    pub fn inet6_rthdr_init(bp: *, type: i32) -> *
     @c_type("int (struct cmsghdr *, const struct in6_addr *, unsigned int)")
     pub fn inet6_rthdr_add(cmsg: &mut Cmsghdr, addr: *, flags: u32) -> i32
     @c_type("int (struct cmsghdr *, unsigned int)")
@@ -4602,15 +4602,7 @@ extern "c" from "c.h" {
     @c_type("int (void *, unsigned int)")
     pub fn inet6_opt_init(extbuf: *, extlen: u32) -> i32
     @c_type("int (void *, unsigned int, int, unsigned char, unsigned int, unsigned char, void **)")
-    pub fn inet6_opt_append(
-        extbuf: *
-        extlen: u32
-        offset: i32
-        type_: u8
-        len: u32
-        align: u8
-        databufp: &mut *
-    ) -> i32
+    pub fn inet6_opt_append(extbuf: *, extlen: u32, offset: i32, type: u8, len: u32, align: u8, databufp: &mut *) -> i32
     @c_type("int (void *, unsigned int, int)")
     pub fn inet6_opt_finish(extbuf: *, extlen: u32, offset: i32) -> i32
     @c_type("int (void *, int, void *, unsigned int)")
@@ -4618,7 +4610,7 @@ extern "c" from "c.h" {
     @c_type("int (void *, unsigned int, int, unsigned char *, unsigned int *, void **)")
     pub fn inet6_opt_next(extbuf: *, extlen: u32, offset: i32, typep: &mut u8, lenp: &mut u32, databufp: &mut *) -> i32
     @c_type("int (void *, unsigned int, int, unsigned char, unsigned int *, void **)")
-    pub fn inet6_opt_find(extbuf: *, extlen: u32, offset: i32, type_: u8, lenp: &mut u32, databufp: &mut *) -> i32
+    pub fn inet6_opt_find(extbuf: *, extlen: u32, offset: i32, type: u8, lenp: &mut u32, databufp: &mut *) -> i32
     @c_type("int (void *, int, void *, unsigned int)")
     pub fn inet6_opt_get_val(databuf: *, offset: i32, val: *, vallen: u32) -> i32
     @c_type("unsigned int (int, int)")
@@ -4680,7 +4672,7 @@ extern "c" from "c.h" {
     @c_type("int (const char *, const char *, const struct addrinfo *, struct addrinfo **)")
     pub fn getaddrinfo(hostname: cstr, servname: cstr, hints: *, res: &mut *) -> i32
     @c_type("struct hostent * (const void *, unsigned int, int)")
-    pub fn gethostbyaddr(addr: *, len: u32, type_: i32) -> *
+    pub fn gethostbyaddr(addr: *, len: u32, type: i32) -> *
     @c_type("struct hostent * (const char *)")
     pub fn gethostbyname(name: cstr) -> *
     @c_type("struct hostent * (void)")
@@ -4688,7 +4680,7 @@ extern "c" from "c.h" {
     @c_type("int (const struct sockaddr *, unsigned int, char *, unsigned int, char *, unsigned int, int)")
     pub fn getnameinfo(sa: *, salen: u32, host: &mut i8, hostlen: u32, serv: &mut i8, servlen: u32, flags: i32) -> i32
     @c_type("struct netent * (unsigned int, int)")
-    pub fn getnetbyaddr(net: u32, type_: i32) -> *
+    pub fn getnetbyaddr(net: u32, type: i32) -> *
     @c_type("struct netent * (const char *)")
     pub fn getnetbyname(name: cstr) -> *
     @c_type("struct netent * (void)")

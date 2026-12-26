@@ -3173,12 +3173,12 @@ extern "c" from "c.h" {
     pub fn timespec_get(ts: &mut Timespec, base: i32) -> i32
     /// Test for access to NAME using the real UID and real GID.
     @c_type("int (const char *, int)")
-    pub fn access(name: cstr, type_: i32) -> i32
+    pub fn access(name: cstr, type: i32) -> i32
     /// Test for access to FILE relative to the directory FD is open on.
     /// If AT_EACCESS is set in FLAG, then use effective IDs like `eaccess',
     /// otherwise use real IDs like `access'.
     @c_type("int (int, const char *, int, int)")
-    pub fn faccessat(fd: i32, file: cstr, type_: i32, flag: i32) -> i32
+    pub fn faccessat(fd: i32, file: cstr, type: i32, flag: i32) -> i32
     @c_type("long (int, long, int)")
     pub fn lseek(fd: i32, offset: i64, whence: i32) -> i64
     /// Close the file descriptor FD.
@@ -3862,13 +3862,13 @@ extern "c" from "c.h" {
     /// protocol PROTOCOL.  If PROTOCOL is zero, one is chosen automatically.
     /// Returns a file descriptor for the new socket, or -1 for errors.
     @c_type("int (int, int, int)")
-    pub fn socket(domain: i32, type_: i32, protocol: i32) -> i32
+    pub fn socket(domain: i32, type: i32, protocol: i32) -> i32
     /// Create two new sockets, of type TYPE in domain DOMAIN and using
     /// protocol PROTOCOL, which are connected to each other, and put file
     /// descriptors for them in FDS[0] and FDS[1].  If PROTOCOL is zero,
     /// one will be chosen automatically.  Returns 0 on success, -1 for errors.
     @c_type("int (int, int, int, int *)")
-    pub fn socketpair(domain: i32, type_: i32, protocol: i32, fds: &mut i32) -> i32
+    pub fn socketpair(domain: i32, type: i32, protocol: i32, fds: &mut i32) -> i32
     /// Give the socket FD the local address ADDR (which is LEN bytes long).
     @c_type("int (int, const struct sockaddr *, unsigned int)")
     pub fn bind(fd: i32, addr: *, len: u32) -> i32
@@ -4080,7 +4080,7 @@ extern "c" from "c.h" {
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
     @c_type("struct hostent * (const void *, unsigned int, int)")
-    pub fn gethostbyaddr(addr: *, len: u32, type_: i32) -> *
+    pub fn gethostbyaddr(addr: *, len: u32, type: i32) -> *
     /// Return entry from host data base for host with NAME.
     ///
     /// This function is a possible cancellation point and therefore not
@@ -4119,7 +4119,7 @@ extern "c" from "c.h" {
     pub fn gethostbyaddr_r(
         addr: *
         len: u32
-        type_: i32
+        type: i32
         result_buf: &mut Hostent
         buf: &mut i8
         buflen: usize
@@ -4171,7 +4171,7 @@ extern "c" from "c.h" {
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
     @c_type("struct netent * (unsigned int, int)")
-    pub fn getnetbyaddr(net: u32, type_: i32) -> *
+    pub fn getnetbyaddr(net: u32, type: i32) -> *
     /// Return entry from network data base for network with NAME.
     ///
     /// This function is a possible cancellation point and therefore not
@@ -4193,7 +4193,7 @@ extern "c" from "c.h" {
     @c_type("int (unsigned int, int, struct netent *, char *, unsigned long, struct netent **, int *)")
     pub fn getnetbyaddr_r(
         net: u32
-        type_: i32
+        type: i32
         result_buf: &mut Netent
         buf: &mut i8
         buflen: usize

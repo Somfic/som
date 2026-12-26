@@ -63,12 +63,12 @@
         },
         {
           "name": "keyword.other.som",
-          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|let|mut|self|pub|mod|pkg)\\b"
+          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|distinct|let|mut|self|pub|mod|pkg)\\b"
         },
         {
-          "comment": "Keywords only before a name on the same line: `any Shape`, `out total`; `numbers.any(…)` is a method",
+          "comment": "Keywords only before a name on the same line: `any Shape`, `out total`, `type Meters`; `numbers.any(…)` is a method",
           "name": "keyword.other.som",
-          "match": "(?<![.\\w])(any|out)(?=[ \\t]+(?!(?:and|or|as|in|else)\\b)[A-Za-z_])"
+          "match": "(?<![.\\w])(?:(any|out|type)(?=[ \\t]+(?!(?:and|or|as|in|else)\\b)[A-Za-z_])|type(?=[ \\t]+@))"
         },
         {
           "comment": "`T is Hash`, and `where` before what it says: only before a type's name, `where` after a space",

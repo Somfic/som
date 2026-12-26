@@ -1,0 +1,33 @@
+// expect: exit 42
+
+type Meters = i32
+
+struct Event {
+    type: i32
+    code: i32
+}
+
+trait Source {
+    type Item
+    pub fn first(&self) -> Self::Item
+}
+
+impl Source for Event {
+    type Item = Meters
+    fn first(&self) -> Meters = .type
+}
+
+fn make(type: i32, code: i32) -> Event = Event { type, code }
+
+fn type(event: &Event) -> i32 {
+    let type = event.type
+    type + event.code
+}
+
+fn main() -> i32 {
+    let mut event = make(10, 20)
+    event.type = 22
+    let mut type = type(&event)
+    type -= 42
+    type + event.first() + event.code
+}

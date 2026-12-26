@@ -14,13 +14,14 @@ pub use text::{TextPart, text_parts};
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "if", "else", "struct", "impl", "extern", "loop", "while", "break",
     "continue", "return", "fail", "distinct", "for", "in", "use", "true", "false",
-    "none", "enum", "match", "trait", "type", "prop", "pub", "mod", "pkg", "and", "or", "as", "self",
+    "none", "enum", "match", "trait", "prop", "pub", "mod", "pkg", "and", "or", "as", "self",
     "Self",
 ];
 
 /// Words that are keywords only where they can't be names: `out` before the name of an argument
-/// or parameter, `any` before the trait of a type. Anywhere else they are names, as `.any(…)` is.
-pub const CONTEXTUAL_KEYWORDS: &[&str] = &["any", "out"];
+/// or parameter, `any` before the trait of a type, `type` before the name of an alias. Anywhere
+/// else they are names, as `.any(…)` and `event.type` are.
+pub const CONTEXTUAL_KEYWORDS: &[&str] = &["any", "out", "type"];
 
 pub fn is_reserved(word: &str) -> bool {
     KEYWORDS.contains(&word) || keyword_primitive(word).is_some()
@@ -52,7 +53,7 @@ pub enum TokenKind {
     Enum,
     #[token("trait")]
     Trait,
-    #[token("type")]
+    /// `type`, where it's a keyword: see [`CONTEXTUAL_KEYWORDS`].
     Type,
     #[token("match")]
     Match,
@@ -529,8 +530,8 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
     tokens
 }
 
-/// Makes the names `out` and `any` keywords where a name follows on the same line: `out total`,
-/// `any Shape`. Two names side by side mean nothing else, so a variable or method called `any`
+/// Makes the names `out`, `any` and `type` keywords where a name follows on the same line:
+/// `out total`, `any Shape`, `type Meters = …`. Two names side by side mean nothing else, so a variable or method called `any`
 /// is still one: `numbers.any(…)`, `let out = 1`. Done here, so everything that reads tokens
 /// (the parser, the editor's colours) agrees.
 fn contextual_keywords(tokens: &mut [Token]) {
@@ -538,6 +539,7 @@ fn contextual_keywords(tokens: &mut [Token]) {
         let kind = match &*tokens[at].text {
             "out" => TokenKind::Out,
             "any" => TokenKind::Any,
+            "type" => TokenKind::Type,
             _ => continue,
         };
         if tokens[at].kind != TokenKind::Ident {
@@ -551,7 +553,13 @@ fn contextual_keywords(tokens: &mut [Token]) {
         let after = tokens[at + 1..]
             .iter()
             .find(|t| !(t.kind == TokenKind::Whitespace && !t.text.contains('\n')));
-        if after.is_some_and(|t| t.kind == TokenKind::Ident) {
+        let named = after.is_some_and(|t| match t.kind {
+            TokenKind::Ident => true,
+            // `type @ident(name) = …`, and `type string = …`, which the parser says can't be.
+            TokenKind::Builtin | TokenKind::Primitive(_) => kind == TokenKind::Type,
+            _ => false,
+        });
+        if named {
             tokens[at].kind = kind;
         }
     }

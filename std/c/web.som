@@ -444,7 +444,7 @@ extern "c" from "c.h" {
     @c_type("void (const char *)")
     pub fn perror(s: cstr)
     @c_type("int (struct _IO_FILE *, char *, int, unsigned long)")
-    pub fn setvbuf(stream: *, buf: &mut i8, type_: i32, size: usize) -> i32
+    pub fn setvbuf(stream: *, buf: &mut i8, type: i32, size: usize) -> i32
     @c_type("void (struct _IO_FILE *, char *)")
     pub fn setbuf(stream: *, buf: &mut i8)
     @c_type("char * (char *)")

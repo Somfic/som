@@ -255,10 +255,32 @@ fn kinds_of(source: &str) -> Vec<(som_lexer::TokenKind, String)> {
 }
 
 fn is_keyword(source: &str, word: &str) -> bool {
-    use som_lexer::TokenKind::{Any, Out};
+    use som_lexer::TokenKind::{Any, Out, Type};
     let found = kinds_of(source);
     let (kind, _) = found.iter().find(|(_, text)| text == word).expect("the word is there");
-    matches!(kind, Any | Out)
+    matches!(kind, Any | Out | Type)
+}
+
+#[test]
+fn type_is_a_keyword_before_an_aliass_name() {
+    assert!(is_keyword("type Meters = f32", "type"));
+    assert!(is_keyword("pub type Meters = distinct f32", "type"));
+    assert!(is_keyword("impl Iterator for Lines { type Item = string }", "type"));
+    assert!(is_keyword("type @ident(name) = f32", "type"));
+    assert!(is_keyword("type string = f32", "type"));
+}
+
+#[test]
+fn type_is_a_name_elsewhere() {
+    assert!(!is_keyword("fn socket(domain: i32, type: i32) {}", "type"));
+    assert!(!is_keyword("fn type(x: i32) {}", "type"));
+    assert!(!is_keyword("let type = 1", "type"));
+    assert!(!is_keyword("event.type", "type"));
+    assert!(!is_keyword("Event { type }", "type"));
+    assert!(!is_keyword("type = 2", "type"));
+    assert!(!is_keyword("type as i64", "type"));
+    assert!(!is_keyword("type and other", "type"));
+    assert!(!is_keyword("let y = type\nfoo()", "type"));
 }
 
 #[test]

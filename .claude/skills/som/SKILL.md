@@ -73,6 +73,7 @@ Each point has its section in `docs/tour.md`.
   of one. A name that isn't the struct's is a parameter once `where` names it: `impl Hash for [T; N] where T is Hash, N: usize`,
   `impl Share for &T where T`. A method takes a `where` after its signature: `fn sort(&mut self) where T is Compare { … }`.
   A bare name is every one even with defaults: `impl Color` is of translucent ones too, `impl Color<Opaque>` isn't.
+- `type` is a keyword only before an alias's name, `type Meters = f32`. Anywhere else it's a name: `event.type`, `fn socket(type: i32)`.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
   closure is taken as `F is fn(i32) -> i32`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
