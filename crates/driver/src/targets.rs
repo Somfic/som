@@ -589,9 +589,9 @@ fn is_libc_source(source: &Source) -> bool {
     dir.is_some_and(|dir| FilePath::new(source.identifier()).starts_with(dir))
 }
 
-/// A branch of an `@if` on the system.
+/// A branch of an `@if` on the system, among statements or around items.
 struct Branch {
-    /// From its first statement to its last.
+    /// From its first statement to its last, or from `{` to `}` around items.
     within: Span,
     /// What it's compiled for.
     systems: Systems,
@@ -600,7 +600,7 @@ struct Branch {
 }
 
 fn branches(ast: &Ast) -> Vec<Branch> {
-    let mut out = Vec::new();
+    let mut out = item_branches(ast);
     for (id, stmt) in ast.stmts.iter() {
         let Stmt::If {
             condition,
@@ -635,6 +635,54 @@ fn branches(ast: &Ast) -> Vec<Branch> {
         }
     }
     out
+}
+
+/// The branches around items that were read: the others aren't parsed.
+fn item_branches(ast: &Ast) -> Vec<Branch> {
+    (ast.item_branches.iter())
+        .map(|branch| {
+            let systems = (branch.conditions.iter())
+                .filter_map(|&(condition, holds)| {
+                    let on = systems_of(ast, condition)?;
+                    Some(if holds { on } else { on.not() })
+                })
+                .fold(Systems::ALL, Systems::and);
+            Branch {
+                within: branch.span.clone(),
+                systems,
+                left_out: false,
+            }
+        })
+        .collect()
+}
+
+/// The systems each function inside an `@if` around items is compiled for. A shader is
+/// compiled with the target's branch.
+fn declared_for(ast: &Ast) -> HashMap<Id<Func>, Systems> {
+    let branches = item_branches(ast);
+    if branches.is_empty() {
+        return HashMap::new();
+    }
+    (ast.funcs.iter())
+        .filter_map(|(f, _)| {
+            let span = ast.funcs.span(f);
+            let on = (branches.iter())
+                .filter(|b| contains(&b.within, span))
+                .fold(Systems::ALL, |on, b| on.and(b.systems.or(Systems::GPU)));
+            (on != Systems::ALL).then_some((f, on))
+        })
+        .collect()
+}
+
+/// The words in the branches around items that weren't read. A function named there may well
+/// be declared for the other systems too.
+fn words_unread(ast: &Ast) -> HashSet<&str> {
+    (ast.skipped.iter())
+        .flat_map(|s| {
+            let range = s.span.start_offset..s.span.start_offset + s.span.length;
+            s.span.source.content()[range].split(|c: char| !c.is_alphanumeric() && c != '_')
+        })
+        .collect()
 }
 
 /// From the start of the first of `stmts` to the end of the last.
@@ -673,15 +721,22 @@ struct Use {
 }
 
 /// The systems each function can run on, worked out from what it uses: a function can't run
-/// where something it calls, outside an `@if` that leaves that system out, can't.
+/// where something it calls, outside an `@if` that leaves that system out, can't, nor where
+/// the `@if` it's declared in leaves it out.
 pub struct Inferred {
     systems: HashMap<Id<Func>, Systems>,
+    /// What each function in an `@if` around items is compiled for.
+    declared_for: HashMap<Id<Func>, Systems>,
     uses: HashMap<Id<Func>, Vec<Use>>,
 }
 
 impl Inferred {
     fn of(&self, f: Id<Func>) -> Systems {
         self.systems.get(&f).copied().unwrap_or(Systems::ALL)
+    }
+
+    fn declared_for(&self, f: Id<Func>) -> Systems {
+        self.declared_for.get(&f).copied().unwrap_or(Systems::ALL)
     }
 
     fn needs(&self, need: &Need) -> Systems {
@@ -701,6 +756,7 @@ impl Inferred {
 }
 
 pub fn infer(ast: &Ast, names: &Names) -> Inferred {
+    let declared_for = declared_for(ast);
     let mut uses = HashMap::new();
     for (f, func) in ast.funcs.iter() {
         let Some(body) = func.body else { continue };
@@ -710,13 +766,19 @@ pub fn infer(ast: &Ast, names: &Names) -> Inferred {
             names,
             found: &mut found,
         }
-        .expr(body, Systems::ALL);
+        .expr(body, declared_for.get(&f).copied().unwrap_or(Systems::ALL));
         if !found.is_empty() {
             uses.insert(f, found);
         }
     }
+    let elsewhere = words_unread(ast);
+    let systems = (declared_for.iter())
+        .filter(|&(&f, _)| !elsewhere.contains(&*ast.funcs[f].name.name))
+        .map(|(&f, &on)| (f, on))
+        .collect();
     let mut inferred = Inferred {
-        systems: HashMap::new(),
+        systems,
+        declared_for,
         uses,
     };
     // Each pass can only take systems away, so it settles.
@@ -1006,7 +1068,7 @@ pub fn check_entries(
             (false, true) => systems,
             (false, false) => continue,
         };
-        let missing = checked.without(inferred.of(f));
+        let missing = (checked.and(inferred.declared_for(f))).without(inferred.of(f));
         if missing.is_empty() {
             continue;
         }
