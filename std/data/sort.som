@@ -100,7 +100,7 @@ fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, le
             let end = (middle + width).min(count)
             // Already in order: the left run's last isn't greater than the right's first.
             if less(value_at(values, middle), value_at(values, middle - 1)) {
-                merge(values, &mut aside, start, middle, end, less)
+                merge(values, &aside, start, middle, end, less)
             }
             start = end
         }
@@ -112,7 +112,7 @@ fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, le
 /// into `aside` first. From the right only if it's less: alike ones keep the left's first.
 fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
     values: &mut C
-    aside: &mut Alloc<C::Item>
+    aside: &Alloc<C::Item>
     start: usize
     middle: usize
     end: usize

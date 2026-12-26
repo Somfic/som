@@ -131,7 +131,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
     }
 
     /// Empties the slot `key` is in: which entry it's for, still there, or `none` if it isn't in it.
-    fn free_slot(&mut self, key: &K) -> usize? {
+    fn free_slot(&self, key: &K) -> usize? {
         let mut free = .find_slot(key, hash_of(key))
         let held = *.table.slots.at(free) & INDEX
         return none if held == 0
