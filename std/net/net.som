@@ -20,102 +20,103 @@ struct Address {
     pub port: u16
 }
 
-struct Socket {
-    descriptor: i32
-}
-
-impl Socket {
-    pub fn open(address: &Address) -> Self! {
-        Self::open(address.host, address.port)
+// The web has no sockets, and Windows' are not files: another type, started and closed another way.
+@if !(WINDOWS || WEB) {
+    struct Socket {
+        descriptor: i32
     }
 
-    pub fn open(host: string, port: u16) -> Self! {
-        let mut hints: c::Addrinfo = mem::zeroed()
-        hints.ai_family = c::AF_UNSPEC // IPv4 or IPv6
-        hints.ai_socktype = c::SOCK_STREAM
+    impl Socket {
+        pub fn open(address: &Address) -> Self! {
+            Self::open(address.host, address.port)
+        }
 
-        let service = "{port}"
-        let mut found: * = mem::null()
-        let code = c::getaddrinfo(host.c_str, service.c_str, &hints as *, &mut found)
-        if code != 0 { fail "could not find {host}: {c::gai_strerror(code)}" }
+        pub fn open(host: string, port: u16) -> Self! {
+            let mut hints: c::Addrinfo = mem::zeroed()
+            hints.ai_family = c::AF_UNSPEC // IPv4 or IPv6
+            hints.ai_socktype = c::SOCK_STREAM
 
-        // a name can have more than one address: the first that answers is used.
-        let mut next = found
-        let mut error = 0
-        while next != mem::null() {
-            let info = (next as *c::Addrinfo).at()
-            next = info.ai_next
+            let service = "{port}"
+            let mut found: * = mem::null()
+            let code = c::getaddrinfo(host.c_str, service.c_str, &hints as *, &mut found)
+            if code != 0 { fail "could not find {host}: {c::gai_strerror(code)}" }
 
-            let descriptor = c::socket(info.ai_family, info.ai_socktype, info.ai_protocol)
-            if descriptor < 0 {
+            // a name can have more than one address: the first that answers is used.
+            let mut next = found
+            let mut error = 0
+            while next != mem::null() {
+                let info = (next as *c::Addrinfo).at()
+                next = info.ai_next
+
+                let descriptor = c::socket(info.ai_family, info.ai_socktype, info.ai_protocol)
+                if descriptor < 0 {
+                    error = io::errno()
+                    continue
+                }
+
+                let socket = Self { descriptor: descriptor }
+                if c::connect(descriptor, info.ai_addr, info.ai_addrlen) == 0 {
+                    c::freeaddrinfo(found)
+                    return socket
+                }
+
                 error = io::errno()
-                continue
             }
 
-            let socket = Self { descriptor: descriptor }
-            if c::connect(descriptor, info.ai_addr, info.ai_addrlen) == 0 {
-                c::freeaddrinfo(found)
-                return socket
+            c::freeaddrinfo(found)
+            fail "could not connect to {host}:{port}: {c::strerror(error) as cstr}"
+        }
+
+        pub fn write(&self, data: &[u8], flags: i32 = 0) -> ! {
+            let mut rest = data
+            while rest.len > 0 {
+                let written = c::send(.descriptor, rest as *, rest.len, flags | c::MSG_NOSIGNAL)
+
+                if written < 0 {
+                    continue if io::errno() == c::EINTR // will try again
+                    fail "could not write to socket: {c::strerror(io::errno()) as cstr}"
+                }
+
+                rest = rest.slice(written..) else @impossible // we will never send more bytes than our inputs
             }
-
-            error = io::errno()
         }
 
-        c::freeaddrinfo(found)
-        fail "could not connect to {host}:{port}: {c::strerror(error) as cstr}"
-    }
+        pub fn read(&self, buffer: &mut [u8], flags: i32 = 0) -> usize! {
+            loop {
+                let read = c::recv(.descriptor, buffer as *, buffer.len, flags)
 
-    pub fn write(&self, data: &[u8], flags: i32 = 0) -> ! {
-        let mut rest = data
-        while rest.len > 0 {
-            let written = c::send(.descriptor, rest as *, rest.len, flags | c::MSG_NOSIGNAL)
+                if read < 0 {
+                    continue if io::errno() == c::EINTR // will try again
+                    fail "could not receive: {c::strerror(io::errno()) as cstr}"
+                }
 
-            if written < 0 {
-                continue if io::errno() == c::EINTR // will try again
-                fail "could not write to socket: {c::strerror(io::errno()) as cstr}"
+                return read as usize
             }
-
-            rest = rest.slice(written..) else @impossible // we will never send more bytes than our inputs
         }
-    }
 
-    pub fn read(&self, buffer: &mut [u8], flags: i32 = 0) -> usize! {
-        loop {
-            let read = c::recv(.descriptor, buffer as *, buffer.len, flags)
+        pub fn read_all(&self) -> List<u8>! {
+            let mut result = List::empty()
+            let mut buffer = [0 as u8; 4096]
 
-            if read < 0 {
-                continue if io::errno() == c::EINTR // will try again
-                fail "could not receive: {c::strerror(io::errno()) as cstr}"
+            loop {
+                let count = .read(&mut buffer)?
+                return result if count == 0
+                for byte in buffer.slice(0..count) else @impossible { result.push(byte) }
             }
-
-            return read as usize
         }
     }
 
-    pub fn read_all(&self) -> List<u8>! {
-        let mut result = List::empty()
-        let mut buffer = [0 as u8; 4096]
-
-        loop {
-            let count = .read(&mut buffer)?
-            return result if count == 0
-            for byte in buffer.slice(0..count) else @impossible { result.push(byte) }
+    impl Drop for Socket {
+        fn drop(self: &mut Self) {
+            c::close(.descriptor)
         }
     }
-}
 
-impl Drop for Socket {
-    fn drop(self: &mut Self) {
-        c::close(.descriptor)
+    struct Http {
+        socket: Socket
     }
-}
 
-struct Http {
-    socket: Socket
-}
-
-impl Http {
-    @if !WEB {
+    impl Http {
         /// What `url` answers a GET with, its status and headers too.
         pub fn get(url: string) -> string! = Self::get(Url::parse(url)?)
 
@@ -131,10 +132,10 @@ impl Http {
             string::from_bytes(&socket.read_all()?)
         }
     }
-}
 
-@test
-fn test() {
-    let answer = Http::get("http://httpbin.org/get")?
-    assert(answer.contains("200 OK"))
+    @test
+    fn test() {
+        let answer = Http::get("http://httpbin.org/get")?
+        assert(answer.contains("200 OK"))
+    }
 }
