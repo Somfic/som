@@ -2064,20 +2064,30 @@ fn generate_libc(cc: String) -> ExitCode {
     };
     let dir = std.join(toolchain::LIBC_BINDINGS_DIR);
     let scratch = std::env::temp_dir().join(format!("som-libc-{}", std::process::id()));
-    let mut ok = std::fs::create_dir_all(&dir).is_ok();
-    for (os, triple) in toolchain::LIBC_TARGETS {
-        let target = Target::new(Some(*triple), None);
-        let toolchain = Toolchain {
+    let toolchains: Vec<Toolchain> = (toolchain::LIBC_TARGETS.iter())
+        .map(|(_, triple)| Toolchain {
             cc: cc.clone(),
-            target,
+            target: Target::new(Some(*triple), None),
             library_dirs: Vec::new(),
             profiling: false,
             profile_only: None,
             check_proofs: false,
             every_module: false,
-        };
+        })
+        .collect();
+    let bindings = match som_driver::libc_bindings(&scratch, &toolchains) {
+        Ok(bindings) => bindings,
+        Err(e) => {
+            ui::error(format!(
+                "could not generate the C library's declarations: {e}"
+            ));
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut ok = std::fs::create_dir_all(&dir).is_ok();
+    for ((os, _), text) in toolchain::LIBC_TARGETS.iter().zip(bindings) {
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
-        let written = som_driver::libc_bindings(&scratch, &toolchain)
+        let written = text
             .and_then(|text| {
                 som_fmt::format(&text, &som_fmt::Options::default()).map_err(|e| e.to_string())
             })

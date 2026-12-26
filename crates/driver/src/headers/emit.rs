@@ -14,6 +14,7 @@ use std::fmt::Write;
 use super::ctype::Converter;
 use super::docs::Docs;
 use super::macros::float_text;
+use super::names::ParamNames;
 use super::values::{CValue, Known, eval};
 use super::{LIBC, identifier, macros, top_level};
 use som_lang::Primitive;
@@ -33,6 +34,7 @@ pub(super) fn generate(
     preprocessed: &str,
     probes: &[(String, Value)],
     target: &Target,
+    names: ParamNames,
 ) -> (String, String) {
     let decls = top_level(json);
     // All of Windows' own API, which its sockets' headers bring in: not the C library's.
@@ -50,6 +52,7 @@ pub(super) fn generate(
         origins: String::new(),
     };
     let mut c = Converter::of(decls, target);
+    c.param_names = names;
     c.paths = macros::member_paths(preprocessed);
     c.packed = macros::packed(preprocessed);
     // The C library's enums are left out, as they're mostly the system's.

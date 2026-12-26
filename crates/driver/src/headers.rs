@@ -32,6 +32,7 @@ mod ctype;
 mod docs;
 mod emit;
 mod macros;
+mod names;
 mod values;
 
 pub use cache::origins;
@@ -294,6 +295,7 @@ impl HeaderImport<'_> {
             &preprocessed,
             &probes,
             &self.toolchain.target,
+            names::ParamNames::default(),
         ))
     }
 }
@@ -311,24 +313,55 @@ fn folder_named(header: &str, found: &Path) -> String {
     }
 }
 
-/// The C library's declarations on `toolchain`'s target, as som source: what's kept in
-/// the standard library's `c-library/` folder. `scratch` is where the header including
-/// all of the C library's goes.
-pub fn libc_bindings(scratch: &Path, toolchain: &Toolchain) -> Result<String, String> {
-    let header = cache::libc_header(scratch, &toolchain.target).map_err(|e| e.to_string())?;
-    let preprocessed = clang::preprocessed(&header, scratch, toolchain).unwrap_or_default();
-    let json = clang::syntax_tree(&header, scratch, toolchain)?;
-    let (generated, _) = emit::generate(
-        &json,
-        Some(LIBC),
-        "c.h",
-        &[],
-        None,
-        &preprocessed,
-        &[],
-        &toolchain.target,
-    );
-    Ok(generated)
+/// The C library's declarations on each of `toolchains`' targets, as som source: what's kept in
+/// the standard library's `c/` folder. `scratch` is where the header including all of the C
+/// library's goes. Parameters one system's header doesn't name are named as in this system's man
+/// pages, or as in another's header.
+pub fn libc_bindings(
+    scratch: &Path,
+    toolchains: &[Toolchain],
+) -> Result<Vec<Result<String, String>>, String> {
+    // Without them most of the names would be lost, and nothing would say so.
+    if crate::man::page("socket").is_none() {
+        return Err(
+            "there are no man pages here to name parameters from: run it on macOS, \
+                    with the command line tools"
+                .into(),
+        );
+    }
+    let read: Vec<Result<(String, Value), String>> = (toolchains.iter())
+        .map(|toolchain| {
+            let header =
+                cache::libc_header(scratch, &toolchain.target).map_err(|e| e.to_string())?;
+            let preprocessed = clang::preprocessed(&header, scratch, toolchain).unwrap_or_default();
+            Ok((
+                preprocessed,
+                clang::syntax_tree(&header, scratch, toolchain)?,
+            ))
+        })
+        .collect();
+    let systems: Vec<&[Value]> = (read.iter().flatten())
+        .map(|(_, json)| top_level(json))
+        .collect();
+    let names = names::ParamNames::of(&systems);
+    let written = (read.iter().zip(toolchains))
+        .map(|(read, toolchain)| {
+            let (preprocessed, json) = read.as_ref().map_err(Clone::clone)?;
+            let (generated, _) = emit::generate(
+                json,
+                Some(LIBC),
+                "c.h",
+                &[],
+                None,
+                preprocessed,
+                &[],
+                &toolchain.target,
+                names.clone(),
+            );
+            Ok(generated)
+        })
+        .collect();
+    Ok(written)
 }
 
 /// The declarations at the top of clang's JSON.

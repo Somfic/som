@@ -1,8 +1,6 @@
 //! The C library's documentation: this system's man pages, `man 2 bind`, as Markdown.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
 /// The parts of a page that are shown, by their headings.
@@ -26,21 +24,8 @@ pub(crate) fn page(name: &str) -> Option<String> {
 }
 
 fn read(name: &str) -> Option<String> {
-    // Section 2 has the system's calls, 3 the library's functions.
-    let found = output(Command::new("man").args(["-w", "-S", "2:3", name]))?;
-    let file = Path::new(found.lines().next()?.trim());
-    let page = output(Command::new("mandoc").args(["-T", "markdown"]).arg(file))?;
-    // `bind.2`, `bind.2.gz`: which section it's in.
-    let section =
-        (file.file_name()?.to_str()?.split('.')).find(|part| part.starts_with(['2', '3']))?;
-    shortened(&page, &format!("man {section} {name}"))
-}
-
-/// What `command` prints, if it can be run and succeeds. It's given nothing to read: the editor's
-/// messages come in where it would read from.
-fn output(command: &mut Command) -> Option<String> {
-    let output = command.stdin(Stdio::null()).output().ok()?;
-    (output.status.success()).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let page = som_driver::man::page(name)?;
+    shortened(&page.markdown, &format!("man {} {name}", page.section))
 }
 
 /// What's shown of `page`, `mandoc`'s Markdown: what the function is for, then the parts of

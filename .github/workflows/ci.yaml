@@ -200,6 +200,42 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test -p som_driver --lib extern_code
 
+  # The C library's declarations, std/c, as this code generates them: which headers they're read from, and
+  # how, is in crates/driver. On macOS, whose man pages name the parameters its headers don't. What
+  # differs from what was pushed goes to `tidy`, to be tested and committed with the rest.
+  bindings:
+    name: bindings
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # The headers are Zig's own, so they're the same on every machine with this version.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-size-limit: 1024
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: bindings
+
+      # A debug build: a release has no `generate-libc`.
+      - run: cargo run -p som-cli --bin som -- generate-libc
+
+      - run: git diff --stat -- std/c && git diff -- std/c > bindings.diff
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bindings-diff
+          path: bindings.diff
+          retention-days: 1
+
   # Beside the tests, which are of the code as it was pushed. What changes is committed by the bot, in `release`,
   # only once everything passes: std is tested again as changed, so a fix that changes what it does fails the
   # run instead (the change is kept as an artifact, to see which). A pull request is left as it is: a
@@ -207,7 +243,7 @@ jobs:
   # come back here.
   tidy:
     name: tidy
-    needs: [build]
+    needs: [build, bindings]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -231,6 +267,13 @@ jobs:
 
       - name: Unpack the tests
         run: tar --use-compress-program unzstd -xf tests.tar.zst
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bindings-diff
+
+      - name: Take the generated bindings
+        run: if [ -s bindings.diff ]; then git apply --stat --apply bindings.diff; fi
 
       - name: Tidy
         run: |
@@ -416,7 +459,7 @@ jobs:
           git apply --index "$RUNNER_TEMP/tidy.diff"
           git config user.name "github-actions[bot]"
           git config user.email "$bot"
-          git commit -m "tidy: format, and apply suggested fixes"
+          git commit -m "tidy: format, apply suggested fixes, and regenerate std/c"
           if ! git push origin "HEAD:$GITHUB_REF_NAME"; then
             git fetch origin "refs/heads/$GITHUB_REF_NAME"
             [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ] || newer

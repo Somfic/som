@@ -20,6 +20,7 @@ use som_lang::Primitive;
 use std::collections::{BTreeMap, HashMap};
 
 use super::identifier;
+use super::names::ParamNames;
 
 pub(super) const UNIT: &str = "()";
 pub(super) const POINTER: &str = "*";
@@ -167,6 +168,8 @@ pub(super) struct Converter {
     /// The header's enums and flags, as distinct types: C's name (a typedef's, or `enum
     /// tag`) → som's. A field or parameter of one is of the distinct type.
     pub distinct: HashMap<String, String>,
+    /// Names for the parameters the header leaves unnamed.
+    pub param_names: ParamNames,
 }
 
 /// The sockets' structs that a parameter pointing to one can't be a reference to: `sockaddr` stands
@@ -223,22 +226,46 @@ impl Converter {
     pub fn signature(&mut self, decl: &Value) -> Result<Signature, String> {
         let signature = decl["type"]["qualType"].as_str().unwrap_or_default();
         let returns = self.ty(return_type(signature).ok_or("its return type is too complex")?)?;
-        let mut params = Vec::new();
-        for (i, param) in decl["inner"].as_array().into_iter().flatten().enumerate() {
-            if param["kind"] != "ParmVarDecl" {
-                continue;
-            }
-            let ty = self.param_ty(self.type_text(&param["type"]))?;
-            let name = param["name"]
-                .as_str()
-                .map_or(format!("arg{i}"), |n| identifier(&snake_case(n)));
-            params.push((name, ty));
-        }
+        let declared: Vec<&Value> = (decl["inner"].as_array().into_iter().flatten())
+            .filter(|param| param["kind"] == "ParmVarDecl")
+            .collect();
+        let types = (declared.iter())
+            .map(|param| self.param_ty(self.type_text(&param["type"])))
+            .collect::<Result<Vec<_>, _>>()?;
+        let params = self
+            .param_names(decl, &declared)
+            .into_iter()
+            .zip(types)
+            .collect();
         Ok(Signature {
             params,
             variadic: decl["variadic"] == true,
             returns,
         })
+    }
+
+    /// What each of the parameters `declared` by `decl` is called in som: as in the header, or
+    /// else as in [`Converter::param_names`], or `arg0`.
+    fn param_names(&self, decl: &Value, declared: &[&Value]) -> Vec<String> {
+        let own: Vec<Option<&str>> = declared.iter().map(|p| p["name"].as_str()).collect();
+        let elsewhere = (own.contains(&None))
+            .then(|| self.param_names.get(decl))
+            .flatten();
+        let mut names: Vec<String> = Vec::new();
+        for (i, own) in own.iter().enumerate() {
+            let name = own.or_else(|| Some(elsewhere.as_ref()?[i].as_str()));
+            // `__fd`, as a C library writes it to stay clear of macros, is `fd`, unless that's
+            // another parameter.
+            let plain = name
+                .map(|n| n.trim_start_matches('_'))
+                .filter(|n| n.starts_with(|c: char| c.is_ascii_alphabetic()));
+            let name = ([plain, name].into_iter().flatten())
+                .map(|n| identifier(&snake_case(n)))
+                .find(|n| !names.contains(n))
+                .unwrap_or_else(|| format!("arg{i}"));
+            names.push(name);
+        }
+        names
     }
 
     /// The function's type as C declares it, with no typedefs left, so it can be declared

@@ -14,6 +14,7 @@ pub mod incremental;
 mod libraries;
 mod load;
 mod loops;
+pub mod man;
 mod package;
 mod pipeline;
 mod plan;
