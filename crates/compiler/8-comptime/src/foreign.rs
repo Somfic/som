@@ -131,12 +131,26 @@ fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
             return Ok(*found);
         }
     }
+    in_process(name).ok_or_else(|| Missing::NotFound(library.map(Path::to_path_buf)))
+}
+
+/// Where C function `name` is in what the compiler's own process has loaded, the C library.
+#[cfg(unix)]
+fn in_process(name: &str) -> Option<*mut c_void> {
     let this = libloading::os::unix::Library::this();
-    // SAFETY: as above.
-    match unsafe { this.get::<*mut c_void>(name) } {
-        Ok(found) => Ok(*found),
-        Err(_) => Err(Missing::NotFound(library.map(Path::to_path_buf))),
-    }
+    // SAFETY: only the address is taken; it's called through libffi, by its signature.
+    unsafe { this.get::<*mut c_void>(name) }.ok().map(|found| *found)
+}
+
+/// Where C function `name` is in what the compiler's own process has loaded: on Windows a
+/// function is looked for in one DLL, so in the C library's, then the system's.
+#[cfg(windows)]
+fn in_process(name: &str) -> Option<*mut c_void> {
+    ["ucrtbase.dll", "kernel32.dll"].into_iter().find_map(|dll| {
+        let lib = libloading::os::windows::Library::open_already_loaded(dll).ok()?;
+        // SAFETY: only the address is taken, and neither DLL is ever unloaded.
+        unsafe { lib.get::<*mut c_void>(name) }.ok().map(|found| *found)
+    })
 }
 
 /// The files and folders compile-time code gave C a path of, in this process, each time it did.

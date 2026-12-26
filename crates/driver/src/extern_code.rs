@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use crate::package::{Dependency, ExternCode, Package, fetch_in, link_to, patched};
+use crate::package::{Dependency, ExternCode, Package, fetch_in, link_to, patched, unlink};
 use crate::toolchain::Toolchain;
 
 /// Where what's made of libraries is, in a package's `.build/`.
@@ -236,7 +236,7 @@ fn link(at: &Path, to: &Path) -> Result<(), String> {
     match std::fs::read_link(at) {
         // Another som made it while this one waited.
         Ok(was) if was == to => return Ok(()),
-        Ok(_) => std::fs::remove_file(at)
+        Ok(_) => unlink(at)
             .map_err(|e| format!("can't replace `{}`: {e}", at.display()))?,
         Err(_) if at.symlink_metadata().is_ok() => {
             return Err(format!(
@@ -667,7 +667,7 @@ fn typed(cmd: &Command) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::glob;
+    use super::{glob, link};
 
     #[test]
     fn a_star_is_within_one_name_and_two_are_any_folders() {
@@ -678,5 +678,30 @@ mod tests {
         assert!(glob("a?.c", "ab.c"));
         assert!(!glob("a?.c", "a.c"));
         assert!(glob("stb.c", "stb.c"));
+    }
+
+    #[test]
+    fn a_link_is_made_anew_when_it_was_to_another_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("link");
+        for name in ["one", "two"] {
+            let to = dir.path().join(name);
+            std::fs::create_dir(&to).unwrap();
+            std::fs::write(to.join("name"), name).unwrap();
+            link(&at, &to).unwrap();
+            link(&at, &to).unwrap();
+            assert_eq!(std::fs::read_to_string(at.join("name")).unwrap(), name);
+        }
+        // Only the link was replaced, not what was in the folder it was to.
+        assert!(dir.path().join("one/name").is_file());
+    }
+
+    #[test]
+    fn a_folder_that_is_no_link_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("mine");
+        std::fs::create_dir(&at).unwrap();
+        assert!(link(&at, dir.path()).is_err());
+        assert!(at.is_dir());
     }
 }

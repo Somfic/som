@@ -1,0 +1,28 @@
+use stb
+
+// What CI runs with som as it's packaged: std, a list, text, and a C library fetched and compiled.
+
+fn total(xs: &List<i32>) -> i32 {
+    let mut sum = 0
+    for x in xs { sum += x }
+    sum
+}
+
+// Perlin noise is 0 at whole coordinates.
+fn noise() -> f32 = stb::stb_perlin_noise3(1.0, 2.0, 3.0, 0, 0, 0)
+
+fn main() {
+    let xs: List<i32> = [1, 2, 3]
+    som::io::println("total {total(&xs)}, noise {noise()}")
+}
+
+@test
+fn adds_up() {
+    let xs: List<i32> = [1, 2, 3]
+    assert(total(&xs) == 6)
+}
+
+@test
+fn calls_the_c_library() {
+    assert(noise() == 0.0)
+}

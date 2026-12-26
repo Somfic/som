@@ -716,11 +716,28 @@ pub(crate) fn link_to(place: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(place, link)
 }
 
-#[cfg(not(unix))]
-pub(crate) fn link_to(_: &Path, _: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other(
-        "a link, which this system doesn't give yet",
-    ))
+/// A folder's is a junction, as making a symbolic link takes rights most users don't have.
+#[cfg(windows)]
+pub(crate) fn link_to(place: &Path, link: &Path) -> std::io::Result<()> {
+    // A link's place is from the folder it's in.
+    let from_link = link.parent().map_or_else(|| place.to_path_buf(), |dir| dir.join(place));
+    if place.is_absolute() && place.is_dir() {
+        junction::create(place, link)
+    } else if from_link.is_dir() {
+        std::os::windows::fs::symlink_dir(place, link)
+    } else {
+        std::os::windows::fs::symlink_file(place, link)
+    }
+}
+
+/// Removes the link at `link`, not what it's to.
+pub(crate) fn unlink(link: &Path) -> std::io::Result<()> {
+    // On Windows a link to a folder is removed as one.
+    #[cfg(windows)]
+    if std::fs::remove_dir(link).is_ok() {
+        return Ok(());
+    }
+    std::fs::remove_file(link)
 }
 
 /// `step` as it's typed: `make -C vendor/cui`.

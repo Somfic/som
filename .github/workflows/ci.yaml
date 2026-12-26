@@ -142,6 +142,61 @@ jobs:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
+  # som as it would be installed on Windows, on a small program: std, `som test` and a C library. Nothing
+  # waits for it and a failure doesn't fail the run, as there's no Windows release for it to hold up.
+  windows:
+    name: windows
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The files as they are in the repository, and in a release.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-size-limit: 1024
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+
+      # Not the whole workspace: the fuzzer is for Unix only.
+      - run: cargo build -p som-cli
+
+      - name: Package
+        run: |
+          mkdir "$RUNNER_TEMP/som"
+          cp target/debug/som.exe "$RUNNER_TEMP/som/"
+          git archive HEAD std | tar -x -C "$RUNNER_TEMP/som"
+          "$RUNNER_TEMP/som/som.exe" --version
+
+      # Each is run even if one before it failed, to see all that's wrong at once.
+      - name: Check
+        run: '"$RUNNER_TEMP/som/som.exe" check --trust .github/smoke'
+
+      - name: Run
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/som/som.exe" run --trust .github/smoke'
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/som/som.exe" test --trust .github/smoke'
+
+      - name: Test the links to C libraries
+        if: ${{ !cancelled() }}
+        run: cargo test -p som_driver --lib extern_code
+
   # Beside the tests, which are of the code as it was pushed. What changes is committed by the bot, in `release`,
   # only once everything passes: std is tested again as changed, so a fix that changes what it does fails the
   # run instead (the change is kept as an artifact, to see which). A pull request is left as it is: a
