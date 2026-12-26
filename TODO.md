@@ -1760,3 +1760,20 @@ False errors (safe, but rejected):
 - [x] **A tuple's values didn't become optionals**: `(before, after)` of two `string`s wasn't a `(string, string?)`. Fixed (2026-12-26): a tuple literal's values become what the tuple expected there has in their place, an optional, a `T!`, an `any` or a function's address.
 - [x] An enum written as a field's type couldn't name the struct's type parameters. Fixed (2026-12-26): it has those it names, `Slot::State<T>`.
 - [x] No method could be called on a character in quotes, `'e'.is_alpha()` or `for c in ['g', 'é'] { c.to_upper() }`: "a character has no method". Fixed (2026-12-26): it's a `char` there, as text in quotes is a `string`.
+
+
+### Found adding up an ocean's waves with an inverse Fourier transform in tria (2026-12-25)
+- [ ] **A `@const` `f64` converted to `f32` is "the GPU has no `f64`" in a shader.** Wrote `@const AGAIN: f64 = 600.0` and `AGAIN as f32` in a method a kernel calls. The value is known while compiling, so only the `f32` need get to the shader. Workaround: the const is an `f32`, and the CPU's code converts it (`AGAIN as f64`).
+- [ ] **`som run --hot` takes 16 s from a save to `swapped in` for tria's `example/planet`** (494 files, one constant of one kernel changed, `target/debug/som`), and says nothing meanwhile, so it looks as if the save wasn't seen. A line when it starts to check (`changed: spectrum.som`) would tell. The faster check that's listed under hot-swapping is what would make it live.
+
+### Found giving a body of Jolt's a weight, in the `physics` package (2026-12-25)
+- [ ] **The importer leaves joltc's `JPH_MassProperties` (a `float` and a `JPH_Mat4`) out, and says so nowhere**: what takes one takes a bare `*`, and `JPHMassProperties` is "cannot find type". Expected the struct, or a line in the import that says which types it left opaque and why, which the error could then show. Workaround: `JoltExt_BodyCreationSettings_SetMass` in `jolt_ext.cpp`.
+
+### Found giving the planet's sea its storms (2026-12-25)
+
+- [ ] **wgpu: a shader that captures more than 4096 bytes is drawn with the rest missing, and nothing says so.** `Packing::word` (`packing.som`) leaves out each word past `UNIFORM_WORDS` (1024), and
+      `Gpu::uniforms` then copies `bindings.size` bytes from those words, past their end. tria's `planet::Light` captures 3492 bytes; with a `[Vec4; 64]` more (4516) every frame was black, with no error. Expected:
+      an error that names the shader and how many bytes it captures. `Packing::size` in `~/wgpu` stops the program with the size (2026-12-25, not released yet), but doesn't name the shader. Better while compiling: the compiler lays out the captures anyway, so a
+      `gpu::uniform_bytes<F>()` that it writes, as it does `each_uniform`, would let `fill` and `draw` say `@require gpu::uniform_bytes<F>() <= UNIFORM_BYTES`. A `@contract` on `Packing` itself can't do it: `pack` gets it
+      as a raw pointer from a closure, and how many values it's called with isn't known there. The limit could go up too: WebGPU promises 64 KB. Workaround: the storms are in a `gpu::Buffer`.
+- [ ] A method can't be called `or`, as that's a keyword: `stands.or(found)`. After a `.` it could be a name.
