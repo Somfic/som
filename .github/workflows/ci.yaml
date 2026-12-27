@@ -90,7 +90,10 @@ jobs:
 
   test:
     name: test (${{ matrix.part }})
-    needs: [build]
+    needs: [build, tidy]
+    # Also where nothing was tidied, on a pull request or as `tidy` or `bindings` failed: then it's the code as
+    # it was pushed. The release needs all of them.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,6 +116,15 @@ jobs:
 
       - name: Unpack the tests
         run: tar --use-compress-program unzstd -xf tests.tar.zst
+
+      - uses: actions/download-artifact@v4
+        if: needs.tidy.result == 'success'
+        with:
+          name: tidy-diff
+
+      - name: Take what was tidied
+        if: needs.tidy.result == 'success'
+        run: if [ -s tidy.diff ]; then git apply --stat --apply tidy.diff; fi
 
       # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
       # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
@@ -155,23 +167,42 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      ZIG_VERSION: 0.17.1
     steps:
       - uses: actions/checkout@v7
 
+      # Which macOS, as the man pages are its own.
+      - id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+
+      # What was generated last, taken over the checkout's. The key is all it's made from: the code that
+      # reads the headers and writes the som, the formatter with what it parses with, Zig's headers and
+      # the man pages. Generating has to depend on nothing else, or a change to that goes unseen.
+      - uses: actions/cache@v6
+        id: generated
+        with:
+          path: std/c
+          key: "bindings-${{ steps.image.outputs.os }}-zig-${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock', 'crates/driver/src/headers.rs', 'crates/driver/src/headers/**', 'crates/driver/src/man.rs', 'crates/driver/src/toolchain.rs', 'crates/core/lang/**', 'crates/core/base/**', 'crates/core/ast/**', 'crates/compiler/1-lexer/**', 'crates/compiler/2-parser/**', 'crates/tools/fmt/src/**', 'crates/tools/cli/src/lib.rs') }}"
+
       # The headers are Zig's own, so they're the same on every machine with this version.
       - uses: mlugg/setup-zig@v2
+        if: steps.generated.outputs.cache-hit != 'true'
         with:
-          version: 0.17.1
+          version: ${{ env.ZIG_VERSION }}
           cache-size-limit: 1024
 
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.generated.outputs.cache-hit != 'true'
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.generated.outputs.cache-hit != 'true'
         with:
           shared-key: bindings
 
       # A debug build: a release has no `generate-libc`.
       - run: cargo run -p som-cli --bin som -- generate-libc
+        if: steps.generated.outputs.cache-hit != 'true'
 
       - run: git diff --stat -- std/c && git diff -- std/c > bindings.diff
 
@@ -181,11 +212,10 @@ jobs:
           path: bindings.diff
           retention-days: 1
 
-  # Beside the tests, which are of the code as it was pushed. What changes is committed by the bot, in `release`,
-  # only once everything passes: std is tested again as changed, so a fix that changes what it does fails the
-  # run instead (the change is kept as an artifact, to see which). A pull request is left as it is: a
-  # fork's can't be pushed to. A push with the job's own token starts no new run, so the commit doesn't
-  # come back here.
+  # Before the tests, which are of the code as it's tidied here. What changes is committed by the bot, in
+  # `release`, only once everything passes: a fix that changes what std does fails the tests instead (the
+  # change is kept as an artifact, to see which). A pull request is left as it is: a fork's can't be
+  # pushed to. A push with the job's own token starts no new run, so the commit doesn't come back here.
   tidy:
     name: tidy
     needs: [build, bindings]
@@ -247,20 +277,7 @@ jobs:
           git diff -- $TIDY > tidy.diff
           exit $broken
 
-      # The other machines test std as it was, so one that changed is tested here.
-      - name: Test the std that changed
-        run: |
-          if git diff --quiet -- std; then
-            echo "std is as it was."
-            exit 0
-          fi
-          failed=0
-          for part in corpus tools rest; do .github/run-tests.sh tests.list "$part" || failed=1; done
-          exit $failed
-        env:
-          SOM_CHECK_PROOFS: 1
-
-      # For the release to commit, and to see what broke a run that failed.
+      # For `test` to test and the release to commit, and to see what broke a run that failed.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
