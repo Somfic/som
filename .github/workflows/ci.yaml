@@ -399,13 +399,124 @@ jobs:
             gh cache delete "$id" || true
           done < old.tsv
 
+  # The version `release` will release this as, if there's something to release. Worked out before it, as
+  # what's released is built with its version in it, `binary`. It's of the std that was tidied.
+  version:
+    name: version
+    needs: [build, tidy]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      released: ${{ steps.next.outputs.released }}
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # it's worked out from the tags
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tidy-diff
+          path: ${{ runner.temp }}
+
+      - name: Take what was tidied
+        run: if [ -s "$RUNNER_TEMP/tidy.diff" ]; then git apply --stat --apply "$RUNNER_TEMP/tidy.diff"; fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: som
+          path: ${{ runner.temp }}/som
+
+      - run: chmod +x "$RUNNER_TEMP/som/som"
+
+      # As in `release`, which has to come to the same version.
+      - uses: ./action
+        id: next
+        with:
+          path: std
+          code: crates Cargo.toml Cargo.lock
+          prerelease-branch: dev
+          som-path: ${{ runner.temp }}/som/som
+          dry-run: true
+
+  # The som that's released, on each system, with the version it's released as. Beside the tests, so a
+  # release doesn't wait for it after them. `release` waits for all of them: one that doesn't build or run
+  # is no release, and nothing is committed. The tidied std comes with it in `publish`.
+  binary:
+    name: binary (${{ matrix.target }})
+    needs: [version]
+    if: needs.version.outputs.released == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # The files as they are in the repository: on Windows, git would change their line endings.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # What som compiles hello world's C with.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-key: release-${{ matrix.target }}
+          cache-size-limit: 1024
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+
+      # What `som --version` says.
+      - run: sed -i.bak "s/^version = \".*\"/version = \"$VERSION\"/" crates/tools/cli/Cargo.toml
+
+      - run: cargo build --release -p som-cli
+
+      # As it's installed, with std beside it.
+      - name: Compile and run a program
+        run: |
+          case "$RUNNER_OS" in Windows) exe=.exe ;; *) exe="" ;; esac
+          mkdir installed
+          cp "target/release/som$exe" installed/
+          git archive HEAD std | tar -x -C installed
+          [ "$("installed/som$exe" --version | tr -d '\r')" = "som $VERSION" ]
+          said=$("installed/som$exe" run .github/hello | tr -d '\r')
+          echo "$said"
+          [ "$said" = "Hello, world!" ]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: installed/som*
+          if-no-files-found: error
+          retention-days: 1
+
   # `main` releases stable versions, `dev` releases alphas of the next one. See ./action. Made
   # from what the tests passed with, tidied: so the tidying is in this release, not the next.
   # It's a draft until `publish`, so the latest release always has its binaries.
   release:
     name: release
-    needs: [test, tidy]
-    if: github.event_name == 'push'
+    needs: [test, tidy, version, binary]
+    # Also where there's nothing to release and `binary` is skipped: what was tidied is still committed.
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -479,89 +590,49 @@ jobs:
           som-path: ${{ runner.temp }}/som/som
           draft: true
 
-  # som as it's installed, which is what the packages' own CI runs: `som`, and the standard
-  # library beside it, `std/`.
-  binary:
-    name: binary (${{ matrix.target }})
+  # Once everything passed: each `binary` is packaged as it's installed, which is what the packages' own CI
+  # runs: `som`, and the standard library as it was tidied, `std/`, beside it. If one can't be, the
+  # release stays a draft.
+  publish:
+    name: publish
     needs: [release]
     if: needs.release.outputs.released == 'true'
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    defaults:
-      run:
-        shell: bash
     env:
       VERSION: ${{ needs.release.outputs.version }}
       TAG: ${{ needs.release.outputs.tag }}
-      TARGET: ${{ matrix.target }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      # The files as they are in the repository: on Windows, git would change their line endings.
-      - run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.ref }}
 
-      # What som compiles hello world's C with.
-      - uses: mlugg/setup-zig@v2
+      - uses: actions/download-artifact@v4
         with:
-          version: 0.17.1
-          cache-key: release-${{ matrix.target }}
-          cache-size-limit: 1024
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-${{ matrix.target }}
-
-      # What `som --version` says.
-      - run: sed -i.bak "s/^version = \".*\"/version = \"$VERSION\"/" crates/tools/cli/Cargo.toml
-
-      - run: cargo build --release -p som-cli
+          pattern: binary-*
+          path: ${{ runner.temp }}/binaries
 
       # A zip for Windows, which opens one without other tools, and a tarball for the others.
       - name: Package
         run: |
-          name="som-$VERSION-$TARGET"
-          case "$TARGET" in
-            *-windows-*) exe=.exe archive="$name.zip" ;;
-            *) exe="" archive="$name.tar.gz" ;;
-          esac
-          mkdir "$name"
-          cp "target/release/som$exe" "$name/"
-          git archive HEAD std | tar -x -C "$name"
-          "$name/som$exe" --version
-          # Nothing is uploaded unless it compiles and runs a program, with the std beside it.
-          said=$("$name/som$exe" run .github/hello | tr -d '\r')
-          echo "$said"
-          [ "$said" = "Hello, world!" ]
-          case "$archive" in
-            *.zip) 7z a "$archive" "$name" ;;
-            *) tar -czf "$archive" "$name" ;;
-          esac
-          gh release upload "$TAG" "$archive" --clobber
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+            case "$target" in *-windows-*) exe=.exe ;; *) exe="" ;; esac
+            name="som-$VERSION-$target"
+            mkdir "$name"
+            cp "$RUNNER_TEMP/binaries/binary-$target/som$exe" "$name/"
+            # An artifact doesn't keep that it can be run.
+            chmod +x "$name/som$exe"
+            git archive HEAD std | tar -x -C "$name"
+            case "$target" in
+              *-windows-*) zip -qr "$name.zip" "$name" ;;
+              *) tar -czf "$name.tar.gz" "$name" ;;
+            esac
+          done
+          # The version it was built with is what was released. This is the one that runs here.
+          [ "$("./som-$VERSION-x86_64-unknown-linux-gnu/som" --version)" = "som $VERSION" ]
 
-  # Once every binary is there. If one can't be built, the release stays a draft.
-  publish:
-    name: publish
-    needs: [release, binary]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-        env:
-          TAG: ${{ needs.release.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
+      - run: gh release upload "$TAG" som-*.tar.gz som-*.zip --clobber
+
+      - run: gh release edit "$TAG" --draft=false
