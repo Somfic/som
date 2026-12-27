@@ -73,7 +73,7 @@ inputs:
   som-version:
     description: >-
       The tag of the som release to install, such as `v0.4.0`, or `latest`. It's of the
-      Somfic/som repository, for Linux x64 and macOS arm64
+      Somfic/som repository, for Linux x64, macOS arm64 and Windows x64
     default: latest
 
 outputs:
@@ -112,9 +112,11 @@ runs:
           exit 0
         fi
 
+        exe="" ext=tar.gz
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) target=x86_64-unknown-linux-gnu ;;
           macOS-ARM64) target=aarch64-apple-darwin ;;
+          Windows-X64) target=x86_64-pc-windows-msvc exe=.exe ext=zip ;;
           *)
             echo "::error::there's no som release for $RUNNER_OS $RUNNER_ARCH: give som-path"
             exit 1
@@ -125,9 +127,10 @@ runs:
         mkdir -p "$dir"
         tag=()
         if [ "$SOM_VERSION" != latest ]; then tag=("$SOM_VERSION"); fi
-        gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.tar.gz" --dir "$dir"
-        (cd "$dir" && tar -xzf som-*-"$target".tar.gz)
-        echo "som=$(echo "$dir"/som-*-"$target")/som" >> "$GITHUB_OUTPUT"
+        gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.$ext" --dir "$dir"
+        cd "$dir"
+        if [ "$ext" = zip ]; then unzip -q som-*-"$target.zip"; else tar -xzf som-*-"$target.tar.gz"; fi
+        echo "som=$dir/$(echo som-*-"$target")/som$exe" >> "$GITHUB_OUTPUT"
 
     - name: Work out the release
       id: release

@@ -1,0 +1,4 @@
+use som::io
+
+// What each release runs with som as it's packaged, before it's uploaded.
+fn main() = io::println("Hello, world!")

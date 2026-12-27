@@ -15,6 +15,9 @@ env:
   # No debug info: each of the test binaries has a copy, and with only a backtrace's line numbers
   # target/ is three times as big, slower to link and to restore. A panic says its line without.
   CARGO_PROFILE_DEV_DEBUG: 0
+  # Windows only: Microsoft's C runtime goes in the program. Otherwise som.exe needs vcruntime140.dll,
+  # which a Windows without Visual Studio's redistributable hasn't got.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
 
 jobs:
   # Everything is built once, here, and the tests run on machines of their own, `test`, with what's built.
@@ -142,64 +145,6 @@ jobs:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
-  # som as it would be installed on Windows, on a small program: std, `som test` and a C library. Nothing
-  # waits for it and a failure doesn't fail the run, as there's no Windows release for it to hold up.
-  windows:
-    name: windows
-    runs-on: windows-latest
-    continue-on-error: true
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # The files as they are in the repository, and in a release.
-      - run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v7
-
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
-          cache-size-limit: 1024
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: windows
-
-      # Not the whole workspace: the fuzzer is for Unix only.
-      - run: cargo build -p som-cli
-
-      - name: Package
-        id: package
-        run: |
-          mkdir "$RUNNER_TEMP/som"
-          cp target/debug/som.exe "$RUNNER_TEMP/som/"
-          # From in the folder: tar takes the `D:` of a path for another machine's name.
-          git archive HEAD std | (cd "$RUNNER_TEMP/som" && tar -x)
-          "$RUNNER_TEMP/som/som.exe" --version
-
-      # Each is run even if one before it failed, to see all that's wrong at once. Not without the
-      # package: som would find the checkout's std instead.
-      - name: Check
-        run: '"$RUNNER_TEMP/som/som.exe" check --trust .github/smoke'
-
-      - name: Run
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        run: '"$RUNNER_TEMP/som/som.exe" run --trust .github/smoke'
-
-      - name: Test
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        run: '"$RUNNER_TEMP/som/som.exe" test --trust .github/smoke'
-
-      - name: Test the links to C libraries
-        if: ${{ !cancelled() }}
-        run: cargo test -p som_driver --lib extern_code
-
   # The C library's declarations, std/c, as this code generates them: which headers they're read from, and
   # how, is in crates/driver. On macOS, whose man pages name the parameters its headers don't. What
   # differs from what was pushed goes to `tidy`, to be tested and committed with the rest.
@@ -279,8 +224,8 @@ jobs:
         run: |
           som=./target/debug/som
           "$som" format $TIDY
-          # The first lines of what checking said, as one annotation's text.
-          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
+          # The first error checking gave, past any warnings, as one annotation's text.
+          why() { printf '%s\n' "$1" | sed -n '/^error/,$p' | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
           # Each program on its own, std first. One that doesn't check here (a C library this
           # runner hasn't) is left as it is: a fix for an error could be a guess. One that
           # stops checking once fixed is a fix that's wrong: the run fails.
@@ -500,18 +445,33 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: macos-latest
             target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
+    defaults:
+      run:
+        shell: bash
     env:
       VERSION: ${{ needs.release.outputs.version }}
       TAG: ${{ needs.release.outputs.tag }}
       TARGET: ${{ matrix.target }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The files as they are in the repository: on Windows, git would change their line endings.
+      - run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.ref }}
+
+      # What som compiles hello world's C with.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-key: release-${{ matrix.target }}
+          cache-size-limit: 1024
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -524,15 +484,27 @@ jobs:
 
       - run: cargo build --release -p som-cli
 
+      # A zip for Windows, which opens one without other tools, and a tarball for the others.
       - name: Package
         run: |
           name="som-$VERSION-$TARGET"
+          case "$TARGET" in
+            *-windows-*) exe=.exe archive="$name.zip" ;;
+            *) exe="" archive="$name.tar.gz" ;;
+          esac
           mkdir "$name"
-          cp target/release/som "$name/"
+          cp "target/release/som$exe" "$name/"
           git archive HEAD std | tar -x -C "$name"
-          "$name/som" --version
-          tar -czf "$name.tar.gz" "$name"
-          gh release upload "$TAG" "$name.tar.gz" --clobber
+          "$name/som$exe" --version
+          # Nothing is uploaded unless it compiles and runs a program, with the std beside it.
+          said=$("$name/som$exe" run .github/hello | tr -d '\r')
+          echo "$said"
+          [ "$said" = "Hello, world!" ]
+          case "$archive" in
+            *.zip) 7z a "$archive" "$name" ;;
+            *) tar -czf "$archive" "$name" ;;
+          esac
+          gh release upload "$TAG" "$archive" --clobber
 
   # Once every binary is there. If one can't be built, the release stays a draft.
   publish:
