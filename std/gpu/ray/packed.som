@@ -121,13 +121,13 @@ impl Packed {
 /// shader for such a GPU traces that instead of walking the trees.
 @Copy
 pub struct Traced {
-    pub nodes: gpu::Buffer<Node>
-    pub order: gpu::Buffer<u32>
-    pub placed: gpu::Buffer<Instance>
-    pub triangles: gpu::Buffer<Triangle>
-    pub leaves: gpu::Buffer<Leaf>
-    pub parts: gpu::Buffer<u32>
-    pub accelerated: gpu::Accelerated
+    pub nodes: Buffer<Node>
+    pub order: Buffer<u32>
+    pub placed: Buffer<Instance>
+    pub triangles: Buffer<Triangle>
+    pub leaves: Buffer<Leaf>
+    pub parts: Buffer<u32>
+    pub accelerated: Accelerated
 }
 
 /// A copy names the same scene on the GPU: it's what a kernel captures.

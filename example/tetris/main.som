@@ -270,7 +270,9 @@ fn update(g: &mut Game, dt: f32) {
     g.fall_timer = g.fall_timer + dt
     if g.fall_timer >= interval {
         g.fall_timer = 0.0
-        if !try_move(g, 0, 1) { lock(g) } else if raylib::is_key_down(KeyboardKey::Down as i32) { g.score = g.score + 1 }
+        if !try_move(g, 0, 1) { lock(g) } else if raylib::is_key_down(KeyboardKey::Down as i32) {
+            g.score = g.score + 1
+        }
     }
 }
 

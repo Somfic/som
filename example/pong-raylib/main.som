@@ -55,7 +55,9 @@ fn overlaps(by: f32, top: f32) -> bool {
 
 fn update(g: &mut Game, dt: f32) {
     // Player: W/S or the arrow keys.
-    if raylib::is_key_down(KeyboardKey::W as i32) || raylib::is_key_down(KeyboardKey::Up as i32) { g.left = g.left - PADDLE_SPEED * dt }
+    if raylib::is_key_down(KeyboardKey::W as i32) || raylib::is_key_down(KeyboardKey::Up as i32) {
+        g.left = g.left - PADDLE_SPEED * dt
+    }
     if raylib::is_key_down(KeyboardKey::S as i32) || raylib::is_key_down(KeyboardKey::Down as i32) {
         g.left = g.left + PADDLE_SPEED * dt
     }

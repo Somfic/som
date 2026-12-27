@@ -97,7 +97,7 @@ pub @const LATTICE: i32 = 256
 
 /// `value`'s numbers baked into a texture, `LATTICE` by `LATTICE`, for `baked` to read in place of working out eight of them: each pixel the number at its place
 /// and, in `y`, the number 37 places across and 17 down, which `baked` takes for the layer above. Made once, filled by `lattice_pixel`.
-pub type Lattice = gpu::Texture<Vec4, gpu::Half>
+pub type Lattice = Texture<Vec4, Half>
 
 /// Where smooth noise (`value`) is had from: worked out (`Worked`), or read from a `Lattice` in a shader, which is the same numbers for less work. What a
 /// function that wants the same noise on the CPU and in a shader takes.
@@ -112,7 +112,7 @@ impl Smooth for Worked {
     fn smooth(&self, p: Vec3) -> f32 = value(p)
 }
 
-impl Smooth for gpu::Texture<Vector<4, f32>, gpu::Half> {
+impl Smooth for Texture<Vector<4, f32>, Half> {
     fn smooth(&self, p: Vec3) -> f32 = baked(self, p)
 }
 

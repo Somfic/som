@@ -1,5 +1,3 @@
-use som::mem
-
 struct ArcBox<T> {
     value: T
     count: usize

@@ -158,7 +158,7 @@ pub fn blue_pair(first: f32, second: f32, frame: u32) -> Vec2 {
 /// into any kernel that wants it.
 @Copy
 pub struct Blue {
-    pub texels: gpu::Buffer<Vec4>
+    pub texels: Buffer<Vec4>
 }
 
 impl Blue {

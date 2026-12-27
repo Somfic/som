@@ -1,5 +1,3 @@
-use som::io
-
 @if !(WINDOWS || WEB) {
     pub struct Socket {
         descriptor: i32
@@ -7,7 +5,7 @@ use som::io
 
     impl Socket {
         pub fn open(host: string, port: u16) -> Self! {
-            let mut hints: c::Addrinfo = mem::zeroed()
+            let mut hints: Addrinfo = mem::zeroed()
             hints.ai_family = c::AF_UNSPEC // IPv4 or IPv6
             hints.ai_socktype = c::SOCK_STREAM
 
@@ -20,7 +18,7 @@ use som::io
             let mut next = found
             let mut error = 0
             while next != mem::null() {
-                let info = (next as *c::Addrinfo).at()
+                let info = (next as *Addrinfo).at()
                 next = info.ai_next
 
                 let descriptor = c::socket(info.ai_family, info.ai_socktype, info.ai_protocol)

@@ -57,10 +57,7 @@ impl Camera {
     }
 
     /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
-    pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(
-        .eye
-        (.forward * .focal + .right * p.x + .up * p.y).normalized
-    )
+    pub fn ray(&self, p: Vec2) -> Ray = Ray::new(.eye, (.forward * .focal + .right * p.x + .up * p.y).normalized)
 
     /// Where `position` is in the picture, as clip space has it before the picture is moved: across and up, each from -1 to 1 where the picture is square (`aspect` wide for each of high).
     pub fn ndc_of(&self, position: Vec3, aspect: f32) -> Vec2 {

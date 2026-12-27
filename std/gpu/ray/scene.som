@@ -259,7 +259,9 @@ impl Scene {
             parts: .merged.parts.as_slice()
         }
         // With nothing placed, the first node's box is empty, so no ray goes into it.
-        if top.nodes.is_empty { top.nodes.push(Node { low: vec3(ray::FAR), start: 0, high: vec3(-ray::FAR), count: 0 }) }
+        if top.nodes.is_empty {
+            top.nodes.push(Node { low: vec3(ray::FAR), start: 0, high: vec3(-ray::FAR), count: 0 })
+        }
         let mut roots: List<u32> = List::with_capacity(.meshes.len)
         let mut firsts: List<u32> = List::with_capacity(.meshes.len)
         let mut root = room.nodes as u32
