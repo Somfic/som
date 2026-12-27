@@ -377,6 +377,8 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
                 });
                 continue;
             }
+            // One module, whether it's named from here or by what's imported from its header.
+            let path = std::path::absolute(&path).unwrap_or(path);
             if !found.contains(&path) {
                 found.push(path.clone());
             }

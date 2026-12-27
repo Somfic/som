@@ -155,13 +155,15 @@ pub fn import(
             && imported.insert(name.clone())
         {
             // A JavaScript module, and its header, sit beside the file that names them; its
-            // functions are declared with its path, which the library check finds it by.
+            // functions are declared with its whole path, which the library check finds it by: what's
+            // imported is written to a folder of its own.
             let beside = (library.as_deref())
                 .filter(|l| som_lang::is_js_module(l))
                 .and_then(|_| Path::new(span.source.identifier()).parent())
                 .map(Path::to_path_buf);
             let js_path = (beside.as_ref().zip(library.as_deref()))
-                .map(|(dir, library)| dir.join(library).display().to_string());
+                .map(|(dir, library)| dir.join(library))
+                .map(|path| std::path::absolute(&path).unwrap_or(path).display().to_string());
             let import = HeaderImport {
                 library: js_path.as_deref().or(library.as_deref()),
                 header: &header,

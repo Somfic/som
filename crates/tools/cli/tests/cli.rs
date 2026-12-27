@@ -1303,3 +1303,18 @@ fn a_condition_on_self_is_written_as_self_s_field() {
     assert!(said.contains("can't tell `i < .count` holds here"), "{said}");
     assert!(said.contains("check it first: `if i < .count { … }`"), "{said}");
 }
+
+/// What's imported from its header is written to a folder of its own, which names the script too.
+#[test]
+fn a_script_with_a_header_is_found_from_the_programs_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(dir.path().join(file), text).unwrap();
+    write("page.h", "int page_width(void);\n");
+    write("page.js", "export const page_width = () => 7;\n");
+    write(
+        "main.som",
+        "use extern \"page.js\" from \"page.h\"\nfn main() -> i32 = page::page_width()\n",
+    );
+    let out = som(dir.path(), &["check", "--target", "web", "."]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
