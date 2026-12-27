@@ -362,11 +362,11 @@ impl Session {
 
     /// The library in `folder`, on its own: checked after the standard library and the
     /// libraries it uses, as saved or checked now, and saved in its own `.build` as
-    /// `<name>.sompkg`. `None` if there's no standard library to be found, or it has errors, for
+    /// `<name>.sompkg`, by the name its `@package.som` gives, or its folder's if it has none. `None` if there's no standard library to be found, or it has errors, for
     /// the library to be checked as a program instead, which says what's wrong.
     pub fn build(given: &Path, options: &Options) -> Option<Built> {
         let folder = given.canonicalize().unwrap_or_else(|_| given.to_path_buf());
-        let name = folder.file_name()?.to_string_lossy().into_owned();
+        let name = crate::package::package_name(&folder, options);
         let chain = Chain::of(&folder, options)?;
         let used: Vec<String> = chain.libraries.iter().map(|l| l.stamp.clone()).collect();
         let used: Vec<&str> = used.iter().map(String::as_str).collect();

@@ -82,17 +82,24 @@ impl Resolver<'_> {
     /// constant is written with its module.
     fn through_its_module(&self, name: &Ident, expect: Expect, change_to: &dyn Fn(String) -> Vec<Fix>) -> Option<Hint> {
         let here = self.cx.module;
-        let own = self.own_name(here).map(|own| match self.imported_as(own) {
-            // Something `use`d has its last name.
-            Some(other) if other != here => (here, Some(&*self.ast.modules[here].name)),
-            _ => (here, Some(own)),
+        let own = self.own_name(here).and_then(|own| match self.imported_as(own) {
+            // Something `use`d has its last name: its whole one, which a package's root has none of.
+            Some(other) if other != here => {
+                Some(&*self.ast.modules[here].name).filter(|n| !n.is_empty()).map(|n| (here, Some(n)))
+            }
+            _ => Some((here, Some(own))),
         });
         let blocks = (self.cx.block_imports.iter().rev()).map(|b| (b.module, b.alias.as_deref()));
         let uses = (self.modules.imports[here].iter())
             .map(|m| (*m, self.modules.aliases[here].get(m).map(|a| &**a)));
         let file = name.span.source.identifier();
         let (module, def, called) = own.into_iter().chain(blocks).chain(uses).find_map(|(used, called)| {
-            let def = (self.modules.with_reexports(std::iter::once(used)).into_iter())
+            // What this module passes on is through the `use` that brings it in.
+            let passed = match used == here {
+                true => vec![here],
+                false => self.modules.with_reexports(std::iter::once(used)),
+            };
+            let def = (passed.into_iter())
                 .find_map(|m| self.modules.items[m].get(&*name.name).copied())
                 .filter(|&def| self.needs_module(def, file) && self.fits(def, expect) && !self.never_seen_from_here(def))?;
             Some((used, def, called.or_else(|| self.own_name(used))?))

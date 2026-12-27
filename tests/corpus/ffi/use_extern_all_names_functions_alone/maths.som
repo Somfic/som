@@ -1,0 +1,4 @@
+/// The library's functions are named alone in the module's other files too.
+use extern "c"::* {
+    pkg fn fabs(x: f64) -> f64
+}

@@ -201,12 +201,13 @@ impl<'a> Resolver<'a> {
             let Some(&def) = self.modules.items[m].get(name) else {
                 continue;
             };
-            if self.never_seen_from_here(def) {
-                hidden.get_or_insert(def);
+            // `io::println`: a function or constant of another module or file is written with its
+            // module, so one that can't be seen isn't what's meant either.
+            if self.needs_module(def, ident.span.source.identifier()) {
                 continue;
             }
-            // `io::println`: a function or constant of another module or file is written with its module.
-            if self.needs_module(def, ident.span.source.identifier()) {
+            if self.never_seen_from_here(def) {
+                hidden.get_or_insert(def);
                 continue;
             }
             return self.fitting(def, expect);

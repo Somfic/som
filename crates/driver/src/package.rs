@@ -787,6 +787,15 @@ pub(crate) fn name(folder: &Path, options: &Options) -> Option<String> {
         .map(|package| package.name)
 }
 
+/// What the package in `folder` is called: by its `@package.som`, or as its folder is where that
+/// doesn't say.
+pub fn package_name(folder: &Path, options: &Options) -> String {
+    name(folder, options).unwrap_or_else(|| {
+        let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+        folder.file_name().map_or("program".into(), |name| name.to_string_lossy().into_owned())
+    })
+}
+
 /// The package the `@package.som` at `file`, which says `text` now, was worked out to be, as
 /// saved in its folder's `.build`; or worked out now and saved there, for the next process
 /// that asks: working it out is checking it, after the standard library. `None` if it has

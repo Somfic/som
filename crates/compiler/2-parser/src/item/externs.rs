@@ -112,6 +112,7 @@ impl Parser<'_> {
         }
         let mut block = self.extern_block(start, library, header, funcs);
         block.alias = alias;
+        block.all = all;
         Some(block)
     }
 

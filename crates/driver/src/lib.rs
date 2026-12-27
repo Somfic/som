@@ -54,7 +54,7 @@ pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
 pub use load::{LoadError, load};
 pub use package::{
     BuildStep, Dependency, ExternCode, Locked, Package, SystemLibrary, Updated, is_package_file, linked,
-    package, package_file, pinned, read_lock, system_libraries, update,
+    package, package_file, package_name, pinned, read_lock, system_libraries, update,
     version_of,
 };
 pub use plan::{Line, Plan, Planned, State};
@@ -254,6 +254,8 @@ pub(crate) fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> 
             func.is_entry = false;
         }
         mir.funcs[tests].is_entry = true;
+        // What ends the program by what `main` gives isn't called: `main` isn't.
+        mir.main_exit = None;
     }
     if !options.no_optimize {
         timings::time("optimize", || som_optimize::optimize(&mut mir));

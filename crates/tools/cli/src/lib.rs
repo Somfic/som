@@ -1641,11 +1641,7 @@ fn build_std(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
 fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
     let args = &build.check;
     let options = options(args, target, false);
-    let name = program_name(
-        &folder
-            .canonicalize()
-            .unwrap_or_else(|_| folder.to_path_buf()),
-    );
+    let name = som_driver::package_name(folder, &options);
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
     if !build_extern(folder, &build.check, &build.trust, target, "som build") {

@@ -316,7 +316,8 @@ impl Modules {
             return false;
         }
         let in_file = |def: DefId| names.def(def).span.source.identifier() == file;
-        if module == here && (own_name(ast, here).is_none() || names.overloads(def).into_iter().any(in_file)) {
+        // A library's functions declared in the file are its own too, though they're of its module.
+        if module == here && own_name(ast, here).is_none() || names.overloads(def).into_iter().any(in_file) {
             return false;
         }
         let prelude = self.by_name.get(som_lang::PRELUDE_MODULE).copied();

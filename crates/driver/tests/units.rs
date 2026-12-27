@@ -519,6 +519,26 @@ fn a_package_is_used_by_its_name_not_its_folders() {
     assert_eq!(exit_code(&main), 42);
 }
 
+/// So it is where it's built on its own, and its files call each other's functions by that name.
+#[test]
+fn a_package_is_built_by_its_name_not_its_folders() {
+    package_in(
+        "new",
+        "own_name",
+        &[],
+        &[
+            ("lib.som", "pub fn answer() -> i32 = own_name::half() * 2;\n"),
+            ("half.som", "mod fn half() -> i32 = 21;\n"),
+        ],
+    );
+    let folder = packages().join("new");
+    let built = som_driver::Session::build(&folder, &som_driver::Options::default());
+    let Some(som_driver::Built::Saved(path)) = built else {
+        panic!("not built");
+    };
+    assert!(path.ends_with("own_name.sompkg"), "{}", path.display());
+}
+
 /// A package `@package.som` doesn't name isn't found, though it's in a folder nearby.
 #[test]
 fn a_package_the_manifest_doesnt_name_isnt_found() {

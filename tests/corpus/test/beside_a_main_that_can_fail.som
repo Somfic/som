@@ -1,0 +1,13 @@
+// run: tests
+// expect: exit 0
+use som::io
+
+/// `main` isn't called, nor what ends the program by what it gives.
+fn main() -> ! {
+    io::println("not run")
+}
+
+@test
+fn adds_up() {
+    assert(1 + 1 == 2)
+}

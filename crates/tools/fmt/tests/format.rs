@@ -260,3 +260,11 @@ fn an_impls_needless_parameters_are_left_out() {
     // One whose struct isn't in the file, so whose parameters aren't known.
     check("impl<T> List<T> {}\n", "impl<T> List<T> {}\n");
 }
+
+#[test]
+fn a_uses_star_is_apart_from_the_block_after_it() {
+    check(
+        "use extern \"c\"::*{\n    fn fabs(x: f64) -> f64\n}\nuse som::io::*\n",
+        "use extern \"c\"::* {\n    fn fabs(x: f64) -> f64\n}\nuse som::io::*\n",
+    )
+}

@@ -295,6 +295,10 @@ fn roles(toks: &mut [Tok]) {
             _ if tok.role != Role::Plain => tok.role,
             TokenKind::Bang if fails => Role::Plain,
             TokenKind::Bang | TokenKind::Tilde => Role::Prefix,
+            // `use extern "c"::* {`: every name there is, not the pointer to what follows.
+            TokenKind::Star if before.is_some_and(|b| toks[b].kind == TokenKind::DoubleColon) => {
+                Role::Plain
+            }
             TokenKind::Else => match before.map(|b| toks[b].kind) {
                 Some(TokenKind::CloseBrace) | None => Role::Plain,
                 _ => Role::Binary(1),

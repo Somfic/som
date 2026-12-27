@@ -1824,3 +1824,8 @@ False errors (safe, but rejected):
 
 - [ ] **The needless `,` hint's fix breaks an `@for` among fields.** `@for c in @columns("test.csv") { @ident(c.name): @ident(c.kind) }` in `example/test/test.som` has no `,`, but `som check --hints` says one isn't needed, once for each column, and points at the `)`.
   `--fix --hints` then removes that `)`, and the file no longer parses. Expected: no hint, as no `,` is written. Workaround: put the `)` back.
+
+### Found qualifying the packages' functions (2026-12-27)
+
+- [ ] **A name that isn't found in an `@for` is only said for the first type it's copied for.** `resolve_copies` drops the errors of every copy but the first. In `dessert`'s `derive.som`, `read_only(…)` in the `@for f in v` of an enum's variants isn't there in the first copy, whose variants hold nothing, so all that was said was "cannot infer the type of this expression".
+  Expected: "a function of another file is written with its module: `dessert::read_only`". Errors of later copies could be left out only where the same place has one already. Workaround: read "cannot infer" there as a name that isn't found.
