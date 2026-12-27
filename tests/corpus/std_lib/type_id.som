@@ -10,17 +10,17 @@ struct Wrapper<T> { value: T }
 struct Mixed { flag: bool, n: i64 }
 
 /// Found while compiling, and the same as the program's own.
-@const POSITION: u64 = type_id<Position>();
+@const POSITION: u64 = mem::type_id<Position>();
 
 fn main() -> i32 {
-    if type_id<Position>() != type_id<Position>() { return 1; }
+    if mem::type_id<Position>() != mem::type_id<Position>() { return 1; }
     // The same fields, but not the same type.
-    if type_id<Position>() == type_id<Velocity>() { return 2; }
-    if type_id<i32>() == type_id<u32>() { return 3; }
-    if type_id<Wrapper<i32>>() == type_id<Wrapper<u32>>() { return 4; }
-    if type_id<Wrapper<i32>>() != type_id<Wrapper<i32>>() { return 5; }
-    if type_id<&i32>() == type_id<&mut i32>() { return 6; }
-    if POSITION != type_id<Position>() { return 7; }
+    if mem::type_id<Position>() == mem::type_id<Velocity>() { return 2; }
+    if mem::type_id<i32>() == mem::type_id<u32>() { return 3; }
+    if mem::type_id<Wrapper<i32>>() == mem::type_id<Wrapper<u32>>() { return 4; }
+    if mem::type_id<Wrapper<i32>>() != mem::type_id<Wrapper<i32>>() { return 5; }
+    if mem::type_id<&i32>() == mem::type_id<&mut i32>() { return 6; }
+    if POSITION != mem::type_id<Position>() { return 7; }
 
     // Two closures are different types.
     let a = (x: i32) => x + 1;
@@ -28,16 +28,16 @@ fn main() -> i32 {
     if type_id_of(&a) == type_id_of(&b) { return 8; }
     if type_id_of(&a) != type_id_of(&a) { return 9; }
 
-    if align_of<u8>() != 1 { return 10; }
-    if align_of<i32>() != 4 { return 11; }
-    if align_of<Mixed>() != 8 { return 12; }
-    if align_of<[u16; 5]>() != 2 { return 13; }
+    if mem::align_of<u8>() != 1 { return 10; }
+    if mem::align_of<i32>() != 4 { return 11; }
+    if mem::align_of<Mixed>() != 8 { return 12; }
+    if mem::align_of<[u16; 5]>() != 2 { return 13; }
 
-    if type_name<i32>() != "i32" { return 14; }
-    if type_name<Wrapper<i32>>() != "Wrapper<i32>" { return 15; }
-    if type_name<&[u8]>() != "&[u8]" { return 16; }
-    if type_name<Position>() != "Position" { return 17; }
+    if mem::type_name<i32>() != "i32" { return 14; }
+    if mem::type_name<Wrapper<i32>>() != "Wrapper<i32>" { return 15; }
+    if mem::type_name<&[u8]>() != "&[u8]" { return 16; }
+    if mem::type_name<Position>() != "Position" { return 17; }
     0
 }
 
-fn type_id_of<T>(value: &T) -> u64 = type_id<T>()
+fn type_id_of<T>(value: &T) -> u64 = mem::type_id<T>()

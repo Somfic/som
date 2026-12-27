@@ -2,11 +2,11 @@
 
 use som_ast::{Attribute, AttributeTargets, Ident, ModuleId, Path, Written};
 use som_base::message::code;
-use som_base::{Fix, msg};
+use som_base::{Fix, Span, msg};
 
 use crate::names::{DefId, DefKind};
 use crate::error::AttributePlace;
-use crate::{Expect, ResolveError, Resolver, visibility};
+use crate::{Expect, ResolveError, Resolver, own_name, visibility};
 
 impl<'a> Resolver<'a> {
     /// Resolves `path`, reporting an error and returning `None` if it doesn't name an `expect`.
@@ -30,7 +30,7 @@ impl<'a> Resolver<'a> {
         }
         let found = if let [only] = &path.segments[..] {
             // `W` alone, for `Key::W`: of the enums in scope, the one variant of that name.
-            (self.lookup(&only.name, expect))
+            (self.lookup(only, expect))
                 .or_else(|| {
                     matches!(expect, Expect::Value | Expect::Func)
                         .then(|| self.only_variant(&only.name))
@@ -44,7 +44,11 @@ impl<'a> Resolver<'a> {
             self.errors.push(error);
             return None;
         };
+        let through_module = self.through_module(&path.segments);
         self.note_import(self.names.def(def).module);
+        if let Some((_, len)) = through_module {
+            self.note_module_qualifier(path, len, def, expect);
+        }
         // Found, but not to be seen from here: `pub` or `mod` would let it be.
         let span = path.span();
         let viewer = visibility::Viewer {
@@ -156,7 +160,8 @@ impl<'a> Resolver<'a> {
         (self.cx.scopes.iter().rev()).find_map(|scope| scope.get(name).copied())
     }
 
-    pub(crate) fn lookup(&self, name: &str, expect: Expect) -> Option<DefId> {
+    pub(crate) fn lookup(&self, ident: &Ident, expect: Expect) -> Option<DefId> {
+        let name = &*ident.name;
         if expect == Expect::Value
             && let Some(&def) = self
                 .cx
@@ -200,15 +205,37 @@ impl<'a> Resolver<'a> {
                 hidden.get_or_insert(def);
                 continue;
             }
+            // `io::println`: a function or constant of another module or file is written with its module.
+            if self.needs_module(def, ident.span.source.identifier()) {
+                continue;
+            }
             return self.fitting(def, expect);
         }
         hidden.and_then(|def| self.fitting(def, expect))
     }
 
+    /// Whether `def` is a function or constant that file `file` only names through its module:
+    /// `io::println`, without a `use som::io::*`, or `io::errno` in another file of `som::io`.
+    /// Types, traits and variants are named alone wherever their module is `use`d.
+    pub(crate) fn needs_module(&self, def: DefId, file: &str) -> bool {
+        let module = self.names.def(def).module;
+        let in_block = || {
+            let all = self.cx.block_imports.iter().filter(|b| b.all).map(|b| b.module);
+            self.modules.with_reexports(all).contains(&module)
+        };
+        self.modules.needs_module(self.ast, &self.names, def, self.cx.module, file) && !in_block()
+    }
+
+    /// The name module `module` goes by, its last part: `io` of `som::io`. A package's root goes by the
+    /// package's, and a program's has none.
+    pub(crate) fn own_name(&self, module: ModuleId) -> Option<&'a str> {
+        own_name(self.ast, module)
+    }
+
     /// Whether `def`, an item of another module, is hidden from every file of this one: not `pub`, and
     /// not `pkg` of this package. What is only private to its file in the module being resolved is not
     /// asked, as that depends on the file.
-    fn never_seen_from_here(&self, def: DefId) -> bool {
+    pub(crate) fn never_seen_from_here(&self, def: DefId) -> bool {
         if self.names.def(def).module == self.cx.module {
             return false;
         }
@@ -224,16 +251,20 @@ impl<'a> Resolver<'a> {
     /// those `use`d in enclosing blocks, those it `use`s, and the standard library's root
     /// module, `som`, where the traits the language uses are; each with what it `pub use`s.
     pub(crate) fn visible_modules(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        let block_imports = self.cx.block_imports.iter().rev().map(|&(_, m, _)| m);
+        let block_imports = self.cx.block_imports.iter().rev().map(|b| b.module);
         self.modules.visible(self.cx.module, block_imports).into_iter()
     }
 
-    /// Notes the program's `use`s that `module`'s items are seen through here, as used.
+    /// Notes the program's `use`s that `module`'s items are seen through here, as used. A module's
+    /// `use` of itself gives nothing it doesn't have, but for a `use som::io::*`.
     pub(crate) fn note_import(&mut self, module: ModuleId) {
         if self.cx.module.unit() != self.ast.unit {
             return;
         }
         for i in self.modules.imports[self.cx.module].clone() {
+            if i == self.cx.module && !self.modules.all[i].contains(&i) {
+                continue;
+            }
             if self.modules.with_reexports(std::iter::once(i)).contains(&module) {
                 self.names.used_imports.insert((self.cx.module, i));
             }
@@ -247,7 +278,7 @@ impl<'a> Resolver<'a> {
             return;
         }
         for i in self.modules.imports[self.cx.module].clone() {
-            let names_it = (self.modules.with_reexports(std::iter::once(i)).into_iter())
+            let names_it = i != self.cx.module && (self.modules.with_reexports(std::iter::once(i)).into_iter())
                 .any(|m| self.modules.variant_names[m].contains(name));
             if names_it {
                 self.names.used_imports.insert((self.cx.module, i));
@@ -274,7 +305,7 @@ impl<'a> Resolver<'a> {
         if path.written.is_some()
             || self.cx.settled_condition
             || !matches!(expect, Expect::Value | Expect::Func)
-            || self.lookup(&only.name, expect).is_some()
+            || self.lookup(only, expect).is_some()
         {
             return None;
         }
@@ -317,7 +348,7 @@ impl<'a> Resolver<'a> {
     /// another name, `pub use extern "stb" as image2d`.
     pub(crate) fn imported_as(&self, name: &str) -> Option<ModuleId> {
         let module = self.cx.module;
-        let blocks = (self.cx.block_imports.iter().rev()).map(|(_, m, alias)| (*m, alias.as_deref()));
+        let blocks = (self.cx.block_imports.iter().rev()).map(|b| (b.module, b.alias.as_deref()));
         let uses = (self.modules.imports[module].iter())
             .map(|m| (*m, self.modules.aliases[module].get(m).map(|a| &**a)));
         let called = |(m, alias): (ModuleId, Option<&str>)| {
@@ -360,30 +391,70 @@ impl<'a> Resolver<'a> {
         (!self.modules.declared[self.cx.module].contains(&module)).then_some(&**library)
     }
 
-    /// `module::item`, `Struct::method`, or `module::Struct::method`.
-    pub(crate) fn lookup_qualified(&self, path: &Path, expect: Expect) -> Option<DefId> {
-        let segments = &path.segments;
+    /// Notes the first `len` segments of `path`, `io::` of `io::File`: needless if what's
+    /// after them names the same `def`, as a type does after `use som::io`, and anything in `io` itself.
+    fn note_module_qualifier(&mut self, path: &Path, len: usize, def: DefId, expect: Expect) {
+        if self.cx.module.unit() != self.ast.unit {
+            return;
+        }
+        let rest = Path { segments: path.segments[len..].to_vec(), written: None };
+        let first = &*rest.segments[0].name;
+        // A variable or type parameter of that name would be what's meant.
+        let shadowed = self.local(first).is_some() || self.cx.type_params.iter().any(|(n, _)| *n == first);
+        let alias = self.through_alias.get();
+        let alone = match &rest.segments[..] {
+            [only] => self.lookup(only, expect),
+            _ => self.lookup_qualified(&rest, expect),
+        };
+        self.through_alias.set(alias);
+        let start = path.span();
+        let qualifier = Span::from_range(
+            start.start_offset..rest.segments[0].span.start_offset,
+            start.source.clone(),
+        );
+        // A name an `@for` made isn't written as a path.
+        if qualifier.get_text().trim_end().ends_with("::") {
+            self.names.module_qualifiers.push((qualifier, !shadowed && alone == Some(def)));
+        }
+    }
+
+    /// The module `segments` start with, and how many of them name it: `io` of `io::println`.
+    pub(crate) fn through_module(&self, segments: &[Ident]) -> Option<(ModuleId, usize)> {
+        if segments.len() < 2 {
+            return None;
+        }
         // A module this one `use`s is named by its last part too: `io::println` after
         // `use som::io;`. That's what's meant even where another module has that name:
         // `c::printf` after `use som::c;`, in a program with a module `c` of its own.
         let first = &*segments[0].name;
         let imported = self.imported_as(first).map(|m| (m, 1));
-        let module_prefix = match self.module_prefix(segments) {
+        let (mut m, mut len) = match self.module_prefix(segments) {
             // A path of modules, `som::io::println`, says which it means.
-            Some((m, len)) if len > 1 => Some((m, len)),
-            absolute => imported.or(absolute),
+            Some((m, len)) if len > 1 => (m, len),
+            absolute => {
+                // Its own name needs no `use`: `io::errno` in module `som::io`.
+                let own = (self.own_name(self.cx.module) == Some(first)).then_some((self.cx.module, 1));
+                // A module checked by itself has no name but its folder's.
+                let folder = || {
+                    let module = &self.ast.modules[self.cx.module];
+                    (module.name.is_empty() && module.path.file_name()? == first).then_some((self.cx.module, 1))
+                };
+                imported.or(own).or(absolute).or_else(folder)?
+            }
         };
         // `tria::scene::Model`: `scene` is a module that `tria` passes on, so the path goes on through it.
-        let module_prefix = module_prefix.map(|(mut m, mut len)| {
-            while len + 1 < segments.len()
-                && let Some(next) = self.reexported_module(m, &segments[len].name)
-            {
-                (m, len) = (next, len + 1);
-            }
-            (m, len)
-        });
+        while len + 1 < segments.len()
+            && let Some(next) = self.reexported_module(m, &segments[len].name)
+        {
+            (m, len) = (next, len + 1);
+        }
+        Some((m, len))
+    }
 
-        let (owner, rest) = match module_prefix {
+    /// `module::item`, `Struct::method`, or `module::Struct::method`.
+    pub(crate) fn lookup_qualified(&self, path: &Path, expect: Expect) -> Option<DefId> {
+        let segments = &path.segments;
+        let (owner, rest) = match self.through_module(segments) {
             Some((m, len)) => {
                 let rest = &segments[len..];
                 // `som::Queue`, of `pub use som::collections;` in `som`: its own, or passed on.
@@ -399,9 +470,9 @@ impl<'a> Resolver<'a> {
                 )
             }
             None => {
-                let first = &segments[0].name;
+                let first = &segments[0];
                 let owner = (self.lookup(first, Expect::Struct))
-                    .or_else(|| self.names.primitives_named(first))
+                    .or_else(|| self.names.primitives_named(&first.name))
                     .or_else(|| self.lookup(first, Expect::Trait))?;
                 (owner, &segments[1..])
             }

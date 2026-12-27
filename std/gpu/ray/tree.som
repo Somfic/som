@@ -23,7 +23,7 @@ fn halvings(n: usize, leaf: usize) -> usize {
 /// Which of `BINS` slices along `axis` `centre` is in, slices `1 / scale` wide from `low`.
 @contract result < BINS
 fn bin(centre: Vec3, axis: usize, low: f32, scale: f32) -> usize {
-    let b = ((along(centre, axis) - low) * scale) as usize
+    let b = ((ray::along(centre, axis) - low) * scale) as usize
     if b < BINS { b } else { BINS - 1 }
 }
 
@@ -73,7 +73,7 @@ fn clipped(box: Bounds, axis: usize, low: f32, high: f32) -> Bounds {
 /// into `second`: two halves by count, however their boxes lie.
 fn halve(refs: List<Ref>, axis: usize, first: &mut List<Ref>, second: &mut List<Ref>) {
     let mut sorted = refs
-    sorted.sort(r => along(r.box.centre, axis))
+    sorted.sort(r => ray::along(r.box.centre, axis))
     let middle = sorted.len / 2
     for k in 0..sorted.len {
         let r = sorted[k]
@@ -150,7 +150,7 @@ impl Tree {
     /// boxes would overlap, as big triangles' do, it may split some items' boxes too, each
     /// part going to its side (Stich, Friedrich and Dietrich's spatial splits), up to 3 in 10
     /// items more. Walked with a stack of `DEPTH`.
-    pub fn build(boxes: &[Bounds]) -> Self = Self::built(boxes, DEPTH, true)
+    pub fn build(boxes: &[Bounds]) -> Self = Self::built(boxes, ray::DEPTH, true)
 
     /// The tree over items with these boxes, less deep than `depth`, the stack it's walked
     /// with: its leaves hold `LEAF` items, or more where there are too many for that. No
@@ -223,7 +223,7 @@ impl Tree {
         let extent = middles.high - middles.low
         let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 }
         // Few enough for a leaf, or their middles all at one point, which no split tells apart.
-        if refs.len <= shape.leaf || along(extent, axis) <= 0.0 {
+        if refs.len <= shape.leaf || ray::along(extent, axis) <= 0.0 {
             for r in &refs { .order.push(r.item) }
             return
         }
@@ -268,8 +268,8 @@ impl Tree {
         first: &mut List<Ref>
         second: &mut List<Ref>
     ) {
-        let low = along(middles.low, axis)
-        let scale = BINS as f32 / (along(middles.high, axis) - low)
+        let low = ray::along(middles.low, axis)
+        let scale = BINS as f32 / (ray::along(middles.high, axis) - low)
         let mut counts = [0 as usize; BINS]
         let mut sizes = [Bounds::empty(); BINS]
         for r in refs {
@@ -298,8 +298,8 @@ impl Tree {
                 cut_axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z {
                     1
                 } else { 2 }
-                cut_low = along(bounds.low, cut_axis)
-                cut_scale = BINS as f32 / along(extent, cut_axis)
+                cut_low = ray::along(bounds.low, cut_axis)
+                cut_scale = BINS as f32 / ray::along(extent, cut_axis)
                 let mut entering = [0 as usize; BINS]
                 let mut leaving = [0 as usize; BINS]
                 let mut slices = [Bounds::empty(); BINS]
@@ -340,8 +340,8 @@ impl Tree {
                 } else if from > c.after {
                     second.push(r)
                 } else {
-                    first.push(Ref { item: r.item, box: clipped(r.box, cut_axis, -FAR, plane) })
-                    second.push(Ref { item: r.item, box: clipped(r.box, cut_axis, plane, FAR) })
+                    first.push(Ref { item: r.item, box: clipped(r.box, cut_axis, -ray::FAR, plane) })
+                    second.push(Ref { item: r.item, box: clipped(r.box, cut_axis, plane, ray::FAR) })
                     spare.splits -= 1
                 }
             }
@@ -356,8 +356,8 @@ impl Tree {
     /// The nearest item `ray` meets: `meet` says where along it an item is met, given an item
     /// and how far the nearest hit so far is, if it's nearer than that.
     pub fn walk<F is fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? {
-        let deep: Stack<DEPTH> = Stack {}
-        walk(self, 0, ray, deep, (tree, i, far) => {
+        let deep: Stack<ray::DEPTH> = Stack {}
+        ray::walk(self, 0, ray, deep, (tree, i, far) => {
             let item = tree.item(i) else return none
             meet(item, far)
         })
@@ -365,8 +365,8 @@ impl Tree {
 
     /// The item nearest to `point` within `reach`, and how far it is: `distance` says how far an item is, given the item and how far the nearest so far is, if it's nearer than that.
     pub fn near<F is fn(u32, f32) -> f32?>(&self, point: Vec3, reach: f32, distance: F) -> (u32, f32)? {
-        let deep: Stack<DEPTH> = Stack {}
-        let found = nearest(self, 0, point, reach, deep, (tree, i, within) => {
+        let deep: Stack<ray::DEPTH> = Stack {}
+        let found = ray::nearest(self, 0, point, reach, deep, (tree, i, within) => {
             let item = tree.item(i) else return none
             distance(item, within)
         })?
@@ -376,8 +376,8 @@ impl Tree {
 
     /// Whether `ray` meets any item at all: `meets` says whether it meets an item.
     pub fn any<F is fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
-        let deep: Stack<DEPTH> = Stack {}
-        any(self, 0, ray, deep, (tree, i) => {
+        let deep: Stack<ray::DEPTH> = Stack {}
+        ray::any(self, 0, ray, deep, (tree, i) => {
             let item = tree.item(i) else return false
             meets(item)
         })

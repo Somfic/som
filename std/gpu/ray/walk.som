@@ -35,7 +35,7 @@ pub fn walk<S is Nodes, F is fn(&S, u32, f32) -> Hit?, N: usize>(
     _size: Stack<N>
     meet: F
 ) -> Hit? {
-    let inverse = inverse(ray.dir)
+    let inverse = ray::inverse(ray.dir)
     let scaled = ray.origin * inverse
     let mut node = tree.node(root)?
     return none if !entered_root(node, ray, inverse, scaled)
@@ -120,7 +120,7 @@ pub fn any<S is Nodes, F is fn(&S, u32) -> bool, N: usize>(
     _size: Stack<N>
     meets: F
 ) -> bool {
-    let inverse = inverse(ray.dir)
+    let inverse = ray::inverse(ray.dir)
     let scaled = ray.origin * inverse
     let mut node = tree.node(root) else return false
     return false if !entered_root(node, ray, inverse, scaled)

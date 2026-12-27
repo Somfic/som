@@ -1,0 +1,5 @@
+// expect: error UnknownFunction
+
+/// Another module's function is `io::println`, never `println` alone.
+use som::io
+println("hi")

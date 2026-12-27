@@ -137,7 +137,7 @@ impl f64 {
         // C would skip space in front; som doesn't.
         if bytes.len == 0 || bytes[0] <= 32 return none
         let start = text.c_str
-        let mut end: * = null()
+        let mut end: * = mem::null()
         let value = c::strtod(start, &mut end)
         // All of it read, up to the zero byte after it.
         let after = start as * + text.len
@@ -157,7 +157,7 @@ fn shortest<F is fn(f64) -> bool>(value: f64, most: i32, same: F) -> string {
     let mut room: [i8; 40] = [0; 40]
     for digits in 1..=most {
         c::snprintf(&mut room[0], 40, "%.*g", digits, value)
-        let mut end: * = null()
+        let mut end: * = mem::null()
         break if same(c::strtod(&room[0] as *i8 as cstr, &mut end))
     }
     string::from_c(&room[0] as *i8 as cstr)

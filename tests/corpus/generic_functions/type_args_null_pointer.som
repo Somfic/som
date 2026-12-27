@@ -4,7 +4,7 @@
 use som::mem;
 
 fn make<T>() -> *T {
-    let ptr = null<T>();
+    let ptr = mem::null<T>();
     ptr
 }
 

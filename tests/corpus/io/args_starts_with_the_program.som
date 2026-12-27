@@ -5,6 +5,6 @@
 use som::io;
 
 fn main() -> i32 {
-    let all = args();
+    let all = io::args();
     all.len as i32
 }

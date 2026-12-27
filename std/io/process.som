@@ -58,7 +58,7 @@ impl Process {
                 c::dup2(out[1], 1)
                 c::execvp(program.c_str, given.as_slice() as *)
                 // It only comes back if it couldn't: why goes to the program that asked.
-                let mut code = errno()
+                let mut code = io::errno()
                 c::write(failed[1], &mut code as *, 4)
                 _exit(127)
             }
@@ -110,7 +110,7 @@ impl Process {
             loop {
                 let n = c::read(.out, &mut chunk as *, chunk.len)
                 if n < 0 {
-                    continue if errno() == c::EINTR
+                    continue if io::errno() == c::EINTR
                     return none
                 }
                 break if n == 0

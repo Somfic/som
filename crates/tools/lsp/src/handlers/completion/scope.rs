@@ -46,7 +46,13 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
             continue;
         }
         if in_scope.contains(&m) {
-            items.extend(module_items(a, m, None, request.insert, &visible));
+            let needs_module = |def| a.scopes.needs_module(&a.ast, &a.names, def, here, request.file);
+            items.extend(module_items(a, m, None, request.insert, &|def| visible(def) && !needs_module(def)));
+            // `io::println`: a function or constant is written with its module.
+            if let Some(called) = som_resolve::own_name(&a.ast, m) {
+                let theirs = |def| visible(def) && needs_module(def);
+                items.extend(module_items(a, m, Some(called), request.insert, &theirs));
+            }
         }
         if m != here && !module.name.is_empty() {
             items.push(CompletionItem {

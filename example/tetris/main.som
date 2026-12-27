@@ -35,7 +35,7 @@ fn kind_index(k: Kind) -> i32 {
 }
 
 fn random_kind() -> Kind {
-    let n = get_random_value(0, 6)
+    let n = raylib::get_random_value(0, 6)
     if n == 0 { return I }
     if n == 1 { return J }
     if n == 2 { return L }
@@ -243,21 +243,21 @@ fn ghost_y(g: &Game) -> i32 {
 }
 
 fn update(g: &mut Game, dt: f32) {
-    if is_key_pressed(KeyboardKey::R as i32) { reset(g); return }
+    if raylib::is_key_pressed(KeyboardKey::R as i32) { reset(g); return }
     return if g.over
-    if is_key_pressed(KeyboardKey::P as i32) { g.paused = !g.paused }
+    if raylib::is_key_pressed(KeyboardKey::P as i32) { g.paused = !g.paused }
     return if g.paused
 
-    if is_key_pressed(KeyboardKey::Left as i32) || is_key_pressed_repeat(KeyboardKey::Left as i32) {
+    if raylib::is_key_pressed(KeyboardKey::Left as i32) || raylib::is_key_pressed_repeat(KeyboardKey::Left as i32) {
         try_move(g, -1, 0)
     }
-    if is_key_pressed(KeyboardKey::Right as i32) || is_key_pressed_repeat(KeyboardKey::Right as i32) {
+    if raylib::is_key_pressed(KeyboardKey::Right as i32) || raylib::is_key_pressed_repeat(KeyboardKey::Right as i32) {
         try_move(g, 1, 0)
     }
-    if is_key_pressed(KeyboardKey::Up as i32) || is_key_pressed(KeyboardKey::X as i32) { rotate(g, 1) }
-    if is_key_pressed(KeyboardKey::Z as i32) { rotate(g, -1) }
+    if raylib::is_key_pressed(KeyboardKey::Up as i32) || raylib::is_key_pressed(KeyboardKey::X as i32) { rotate(g, 1) }
+    if raylib::is_key_pressed(KeyboardKey::Z as i32) { rotate(g, -1) }
 
-    if is_key_pressed(KeyboardKey::Space as i32) {
+    if raylib::is_key_pressed(KeyboardKey::Space as i32) {
         let y = ghost_y(g)
         g.score = g.score + (y - g.py) * 2
         g.py = y
@@ -266,15 +266,15 @@ fn update(g: &mut Game, dt: f32) {
     }
 
     let mut interval = fall_interval(g)
-    if is_key_down(KeyboardKey::Down as i32) { interval = 0.04 }
+    if raylib::is_key_down(KeyboardKey::Down as i32) { interval = 0.04 }
     g.fall_timer = g.fall_timer + dt
     if g.fall_timer >= interval {
         g.fall_timer = 0.0
-        if !try_move(g, 0, 1) { lock(g) } else if is_key_down(KeyboardKey::Down as i32) { g.score = g.score + 1 }
+        if !try_move(g, 0, 1) { lock(g) } else if raylib::is_key_down(KeyboardKey::Down as i32) { g.score = g.score + 1 }
     }
 }
 
-fn draw_cell(px: i32, py: i32, c: Color) = draw_rectangle(px + 1, py + 1, CELL - 2, CELL - 2, c)
+fn draw_cell(px: i32, py: i32, c: Color) = raylib::draw_rectangle(px + 1, py + 1, CELL - 2, CELL - 2, c)
 
 fn draw_piece(k: Kind, rot: i32, ox: i32, oy: i32, c: Color) {
     let mask = shape(k, rot)
@@ -297,8 +297,8 @@ fn draw(g: &Game) {
     let bg = Color { r: 14, g: 14, b: 22, a: 255 }
     let ghost = Color { r: 70, g: 70, b: 90, a: 255 }
 
-    begin_drawing()
-    clear_background(bg)
+    raylib::begin_drawing()
+    raylib::clear_background(bg)
 
     // Board and settled blocks.
     let mut y = 0
@@ -318,7 +318,7 @@ fn draw(g: &Game) {
 
     // Side panel.
     let side = BOARD_X + COLS * CELL + 30
-    draw_text("NEXT", side, 30, 20, dim)
+    raylib::draw_text("NEXT", side, 30, 20, dim)
     draw_piece(g.next, 0, side, 60, color(kind_index(g.next) + 1))
 
     let score = g.score
@@ -327,34 +327,34 @@ fn draw(g: &Game) {
     let score_s = "{score}"
     let lines_s = "{lines}"
     let level_s = "{lvl}"
-    draw_text("SCORE", side, 200, 20, dim)
-    draw_text(score_s.c_str, side, 225, 30, white)
-    draw_text("LINES", side, 275, 20, dim)
-    draw_text(lines_s.c_str, side, 300, 30, white)
-    draw_text("LEVEL", side, 350, 20, dim)
-    draw_text(level_s.c_str, side, 375, 30, white)
+    raylib::draw_text("SCORE", side, 200, 20, dim)
+    raylib::draw_text(score_s.c_str, side, 225, 30, white)
+    raylib::draw_text("LINES", side, 275, 20, dim)
+    raylib::draw_text(lines_s.c_str, side, 300, 30, white)
+    raylib::draw_text("LEVEL", side, 350, 20, dim)
+    raylib::draw_text(level_s.c_str, side, 375, 30, white)
 
-    draw_text("<- ->  move", side, 470, 16, dim)
-    draw_text("up / x  rotate", side, 492, 16, dim)
-    draw_text("z  rotate back", side, 514, 16, dim)
-    draw_text("down  soft drop", side, 536, 16, dim)
-    draw_text("space  hard drop", side, 558, 16, dim)
-    draw_text("p  pause   r  restart", side, 580, 16, dim)
+    raylib::draw_text("<- ->  move", side, 470, 16, dim)
+    raylib::draw_text("up / x  rotate", side, 492, 16, dim)
+    raylib::draw_text("z  rotate back", side, 514, 16, dim)
+    raylib::draw_text("down  soft drop", side, 536, 16, dim)
+    raylib::draw_text("space  hard drop", side, 558, 16, dim)
+    raylib::draw_text("p  pause   r  restart", side, 580, 16, dim)
 
     if g.over {
-        draw_rectangle(BOARD_X, 250, COLS * CELL, 100, Color { r: 0, g: 0, b: 0, a: 200 })
-        draw_text("GAME OVER", BOARD_X + 55, 270, 36, white)
-        draw_text("r to restart", BOARD_X + 90, 315, 20, dim)
+        raylib::draw_rectangle(BOARD_X, 250, COLS * CELL, 100, Color { r: 0, g: 0, b: 0, a: 200 })
+        raylib::draw_text("GAME OVER", BOARD_X + 55, 270, 36, white)
+        raylib::draw_text("r to restart", BOARD_X + 90, 315, 20, dim)
     } else if g.paused {
-        draw_rectangle(BOARD_X, 250, COLS * CELL, 100, Color { r: 0, g: 0, b: 0, a: 200 })
-        draw_text("PAUSED", BOARD_X + 85, 285, 36, white)
+        raylib::draw_rectangle(BOARD_X, 250, COLS * CELL, 100, Color { r: 0, g: 0, b: 0, a: 200 })
+        raylib::draw_text("PAUSED", BOARD_X + 85, 285, 36, white)
     }
-    end_drawing()
+    raylib::end_drawing()
 }
 
 fn main() {
-    init_window(560, 660, "tetris")
-    set_target_fps(60)
+    raylib::init_window(560, 660, "tetris")
+    raylib::set_target_fps(60)
 
     let mut g = Game {
         board: [0; COLS * ROWS]
@@ -371,9 +371,9 @@ fn main() {
     }
     reset(&mut g)
 
-    while !window_should_close() {
-        update(&mut g, get_frame_time())
+    while !raylib::window_should_close() {
+        update(&mut g, raylib::get_frame_time())
         draw(&g)
     }
-    close_window()
+    raylib::close_window()
 }

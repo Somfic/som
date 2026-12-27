@@ -64,10 +64,11 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 Item::Alias(alias) if alias.visibility == Visibility::Public => {
                     lines.push(alias_line(ast, names, alias));
                 }
-                Item::Use(used) if used.public => match &used.alias {
-                    Some(alias) => lines.push(format!("use {} as {}", used.path, alias.name)),
-                    None => lines.push(format!("use {}", used.path)),
-                },
+                Item::Use(used) if used.public => {
+                    let all = if used.all.is_some() { "::*" } else { "" };
+                    let alias = used.alias.as_ref().map_or(String::new(), |a| format!(" as {}", a.name));
+                    lines.push(format!("use {}{all}{alias}", used.path));
+                }
                 Item::Const(c)
                     if ast.consts[*c].visibility == Visibility::Public
                         && !from_header(ast.consts.span(*c)) =>

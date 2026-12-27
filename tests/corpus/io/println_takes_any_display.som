@@ -13,15 +13,15 @@ impl Display for Point {
 
 fn main() -> i32 {
     let p = Point { x: 1, y: 2 };
-    println(&p);
-    println(&p);
-    println(p);
-    println(42);
-    print(1.5);
-    println(true);
+    io::println(&p);
+    io::println(&p);
+    io::println(p);
+    io::println(42);
+    io::print(1.5);
+    io::println(true);
     let mut values: List<i32> = List::empty();
     values.push(7);
-    println(values.get(0));
-    for value in &values { println(value); }
+    io::println(values.get(0));
+    for value in &values { io::println(value); }
     0
 }

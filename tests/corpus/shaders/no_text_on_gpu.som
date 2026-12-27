@@ -4,7 +4,7 @@ use som::io;
 use som::gpu;
 
 fn helper(x: f32) -> f32 {
-    println("hi");
+    io::println("hi");
     x
 }
 

@@ -23,13 +23,13 @@ extern {
 mod fn compile_error(line: i64, message: string) {
     let text = "error: line " + line.to_string() + ": " + message + "\n"
     write(2, text.c_str, text.len)
-    exit(1)
+    io::exit(1)
 }
 
 fn main() {
     let mut source: string = ""
     loop {
-        let line = read_line()
+        let line = io::read_line()
         break if line == none
         source = source + line + "\n"
     }
@@ -51,12 +51,12 @@ fn main() {
     }
     c.program()
 
-    println("    .section __TEXT,__cstring")
+    io::println("    .section __TEXT,__cstring")
     for i in 0..c.strings.len {
-        println("Lstr" + i.to_string() + ":")
-        println("    .asciz \"" + c.strings[i] + "\"")
+        io::println("Lstr" + i.to_string() + ":")
+        io::println("    .asciz \"" + c.strings[i] + "\"")
     }
-    println("")
-    println("    .text")
-    for line in &c.text { println(line) }
+    io::println("")
+    io::println("    .text")
+    for line in &c.text { io::println(line) }
 }

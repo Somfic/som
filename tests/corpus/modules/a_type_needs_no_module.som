@@ -1,0 +1,8 @@
+// expect: exit 3
+
+/// After its `use`, a module's type is named alone, and its functions through it.
+use som::io
+use som::mem
+let kind = IoErrorKind::NotFound
+let n: i32 = match kind { NotFound => 3, _ => 0 }
+io::exit(n + mem::size_of<u8>() as i32 - 1)

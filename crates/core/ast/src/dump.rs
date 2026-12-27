@@ -65,7 +65,8 @@ impl Dumper<'_> {
             Item::Struct(id) => self.struct_(*id),
             Item::Use(u) => {
                 let alias = (u.alias.as_ref()).map_or(String::new(), |a| format!(" as {}", a.name));
-                self.line(format!("use {}{alias}", u.path));
+                let all = if u.all.is_some() { "::*" } else { "" };
+                self.line(format!("use {}{all}{alias}", u.path));
             }
             Item::Alias(a) => self.alias(a),
             Item::Const(id) => {

@@ -197,7 +197,7 @@ fn main() {
         Light { position: Vec3::new(4.0, 3.0, -1.0), color: Vec3::new(0.3, 0.3, 0.4) }
     ]
 
-    print("P3\n{WIDTH} {HEIGHT}\n255\n")
+    io::print("P3\n{WIDTH} {HEIGHT}\n255\n")
     let aspect = WIDTH as f64 / HEIGHT as f64
     let mut y = 0
     while y < HEIGHT {
@@ -217,7 +217,7 @@ fn main() {
                 sy = sy + 1
             }
             let c = sum * (1.0 / (SAMPLES * SAMPLES) as f64)
-            print("{to_byte(c.x)} {to_byte(c.y)} {to_byte(c.z)}\n")
+            io::print("{to_byte(c.x)} {to_byte(c.y)} {to_byte(c.z)}\n")
             x = x + 1
         }
         y = y + 1

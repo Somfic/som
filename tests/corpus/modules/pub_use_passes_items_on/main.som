@@ -4,4 +4,4 @@ use shelf;
 
 /// `deep` is `inner`'s, passed on by `shelf`'s `pub use`: named unqualified, through `shelf`,
 /// and at its own path.
-fn main() -> i32 = deep() + shelf::deep() + inner::deep() + shallow();
+fn main() -> i32 = shelf::deep() + shelf::deep() + inner::deep() + shelf::shallow();

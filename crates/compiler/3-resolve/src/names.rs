@@ -297,6 +297,11 @@ pub struct Names {
     #[serde(skip)]
     #[units(keep)]
     pub(crate) qualifiers: Vec<(Span, bool)>,
+    /// The program's own `io::` of `io::File`, and whether `File` alone names the same
+    /// thing, as in `qualifiers`.
+    #[serde(skip)]
+    #[units(keep)]
+    pub(crate) module_qualifiers: Vec<(Span, bool)>,
     /// The program's modules' `use`s something is named through: (the module, the one it
     /// uses).
     #[serde(skip)]
@@ -371,6 +376,7 @@ impl Names {
             let path = u.path.span();
             let end = match &u.alias {
                 Some(alias) => alias.span.start_offset + alias.span.length,
+                None if let Some(all) = &u.all => all.start_offset + all.length,
                 None => path.start_offset + path.length,
             };
             let text = path.source.content();
@@ -384,8 +390,23 @@ impl Names {
     /// The `Key::`s of the program's own code that could be left out: `Key::W` where `W` alone
     /// names the same variant.
     pub fn needless_qualifiers(&self) -> Vec<Span> {
+        Self::always_needless(&self.qualifiers)
+    }
+
+    /// The `io::`s of the program's own code that could be left out: `io::File` after
+    /// `use som::io`, or `io::errno` in module `io` itself. Not where the enum after it could be too, which `needless_qualifiers` has whole.
+    pub fn needless_modules(&self) -> Vec<Span> {
+        let at = |s: &Span| (s.source.identifier().to_string(), s.start_offset);
+        let whole: HashSet<_> = self.needless_qualifiers().iter().map(at).collect();
+        let mut spans = Self::always_needless(&self.module_qualifiers);
+        spans.retain(|s| !whole.contains(&at(s)));
+        spans
+    }
+
+    /// Those of `noted` that are needless each time they're noted, in the order they're written.
+    fn always_needless(noted: &[(Span, bool)]) -> Vec<Span> {
         let mut needed: HashMap<(Box<str>, usize), (Span, bool)> = HashMap::new();
-        for (span, needless) in &self.qualifiers {
+        for (span, needless) in noted {
             let key = (span.source.identifier().into(), span.start_offset);
             needed.entry(key).or_insert((span.clone(), true)).1 &= needless;
         }
@@ -447,6 +468,7 @@ impl Names {
             built_in: HashMap::new(),
             sites: Vec::new(),
             qualifiers: Vec::new(),
+            module_qualifiers: Vec::new(),
             used_imports: HashSet::new(),
         };
         names.grow(ast, from);

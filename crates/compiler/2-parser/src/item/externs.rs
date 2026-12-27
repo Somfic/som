@@ -38,6 +38,7 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect(TokenKind::Extern, "an extern block")?;
         let library = self.at(TokenKind::Text).then(|| self.parse_quoted());
+        let all = library.as_ref().and_then(|_| self.parse_use_all());
         // `use extern "stb_image" as image2d`: its module called by another name.
         let alias = match library.is_some() && self.at(TokenKind::As) {
             true => {
@@ -58,6 +59,7 @@ impl Parser<'_> {
             });
             let mut block = self.extern_block(start, library, header, Vec::new());
             block.alias = alias;
+            block.all = all;
             return Some(block);
         }
         self.expect(
@@ -129,6 +131,7 @@ impl Parser<'_> {
             use_module: false,
             public: false,
             alias: None,
+            all: None,
             module: None,
             funcs,
         }

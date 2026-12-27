@@ -13,7 +13,7 @@ fn main() -> i32 {
     let d = "abc".replace(&"", &"y")
     let e = "--".replace(&"-", &"")
     let f = "\n".replace(&"\n", &"\\n")
-    println("{a}|{b}|{c}|{d}|{e}|{f}")
+    io::println("{a}|{b}|{c}|{d}|{e}|{f}")
     if SHOWN != "x::y" || a != "a, b, c" || b != "bb" || c != "none here" || d != "abc" || e != "" || f != "\\n" {
         return 1
     }

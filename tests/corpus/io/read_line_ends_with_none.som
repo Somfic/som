@@ -7,8 +7,8 @@ use som::io;
 fn count_lines() -> i32 {
     let mut lines = 0;
     while true {
-        let line = read_line() else break;
-        println("read: " + line);
+        let line = io::read_line() else break;
+        io::println("read: " + line);
         lines = lines + 1;
     }
     lines

@@ -165,7 +165,7 @@ impl Traced {
             let instance = .instance(met.instance)?
             // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
             let corners = .triangle(instance.first + met.triangle)?
-            let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a))
+            let normal = ray::into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a))
             if instance.merged == 0 {
                 return Hit {
                     t: met.t
@@ -265,16 +265,16 @@ impl Layout for Traced {
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed
 /// meshes it goes near, and each one's tree, in its own space, the triangles.
 fn trace<S is Layout>(scene: &S, ray: Ray) -> Hit? {
-    let shallow: Stack<SCENE_DEPTH> = Stack {}
-    walk(scene, 0, ray, shallow, (scene, i, far) => {
+    let shallow: Stack<ray::SCENE_DEPTH> = Stack {}
+    ray::walk(scene, 0, ray, shallow, (scene, i, far) => {
         let p = scene.item(i) else return none
         let instance = scene.instance(p) else return none
         let mut local = ray.moved(instance.inverse)
         local.far = far
-        let deep: Stack<DEPTH> = Stack {}
-        let hit = walk(scene, instance.root, local, deep, (scene, i, far) => {
+        let deep: Stack<ray::DEPTH> = Stack {}
+        let hit = ray::walk(scene, instance.root, local, deep, (scene, i, far) => {
             let leaf = scene.leaf(i) else return none
-            let hit = triangle(local, leaf.a, leaf.b, leaf.c, far) else return none
+            let hit = ray::triangle(local, leaf.a, leaf.b, leaf.c, far) else return none
             Hit {
                 t: hit.t
                 placed: 0
@@ -285,7 +285,7 @@ fn trace<S is Layout>(scene: &S, ray: Ray) -> Hit? {
                 normal: hit.normal
             }
         }) else return none
-        let normal = into_world(instance.inverse, hit.normal)
+        let normal = ray::into_world(instance.inverse, hit.normal)
         if instance.merged == 0 {
             return Hit {
                 t: hit.t
@@ -315,15 +315,15 @@ fn trace<S is Layout>(scene: &S, ray: Ray) -> Hit? {
 
 /// Whether `ray` meets any triangle at all in a laid out scene.
 fn blocked<S is Layout>(scene: &S, ray: Ray) -> bool {
-    let shallow: Stack<SCENE_DEPTH> = Stack {}
-    any(scene, 0, ray, shallow, (scene, i) => {
+    let shallow: Stack<ray::SCENE_DEPTH> = Stack {}
+    ray::any(scene, 0, ray, shallow, (scene, i) => {
         let p = scene.item(i) else return false
         let instance = scene.instance(p) else return false
         let local = ray.moved(instance.inverse)
-        let deep: Stack<DEPTH> = Stack {}
-        any(scene, instance.root, local, deep, (scene, i) => {
+        let deep: Stack<ray::DEPTH> = Stack {}
+        ray::any(scene, instance.root, local, deep, (scene, i) => {
             let leaf = scene.leaf(i) else return false
-            triangle(local, leaf.a, leaf.b, leaf.c, local.far) != none
+            ray::triangle(local, leaf.a, leaf.b, leaf.c, local.far) != none
         })
     })
 }

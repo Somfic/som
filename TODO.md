@@ -1819,3 +1819,8 @@ False errors (safe, but rejected):
 
 - [ ] **A package that doesn't check is reported as another one that's missing.** While `packages/creature` had an error of its own (a constant defined twice), `som check example/planet`, which uses it, said only "module `cui` not found" at `use cui` in `badges.som`.
   `cui` comes in through `local("../..")`, and was found again as soon as `creature` checked, with nothing changed about the packages. Expected: the error in `creature`. Workaround: check each local package by itself.
+
+### Found applying every hint to `example/` (2026-12-27)
+
+- [ ] **The needless `,` hint's fix breaks an `@for` among fields.** `@for c in @columns("test.csv") { @ident(c.name): @ident(c.kind) }` in `example/test/test.som` has no `,`, but `som check --hints` says one isn't needed, once for each column, and points at the `)`.
+  `--fix --hints` then removes that `)`, and the file no longer parses. Expected: no hint, as no `,` is written. Workaround: put the `)` back.

@@ -98,7 +98,7 @@ impl Scene {
             boxes.push(mesh.bounds.moved(p.transform))
             kept.push(i as u32)
         }
-        .tree = Tree::build_within(boxes.as_slice(), SCENE_DEPTH)
+        .tree = Tree::build_within(boxes.as_slice(), ray::SCENE_DEPTH)
         // Each item by where it's placed, not where it is among those kept.
         for item in .tree.order.as_slice_mut() {
             *item = *(kept.get(*item) else continue)
@@ -229,7 +229,7 @@ impl Scene {
             triangle: hit.triangle
             weights: hit.weights
             front: hit.front
-            normal: into_world(placed.inverse, hit.normal)
+            normal: ray::into_world(placed.inverse, hit.normal)
         }
     }
 }
@@ -259,7 +259,7 @@ impl Scene {
             parts: .merged.parts.as_slice()
         }
         // With nothing placed, the first node's box is empty, so no ray goes into it.
-        if top.nodes.is_empty { top.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 }) }
+        if top.nodes.is_empty { top.nodes.push(Node { low: vec3(ray::FAR), start: 0, high: vec3(-ray::FAR), count: 0 }) }
         let mut roots: List<u32> = List::with_capacity(.meshes.len)
         let mut firsts: List<u32> = List::with_capacity(.meshes.len)
         let mut root = room.nodes as u32
@@ -319,7 +319,7 @@ impl Scene {
         }
         // Room that nothing reaches.
         while packed.nodes.len < room.nodes {
-            packed.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 })
+            packed.nodes.push(Node { low: vec3(ray::FAR), start: 0, high: vec3(-ray::FAR), count: 0 })
         }
         while packed.order.len < room.order { packed.order.push(0) }
         let nothing = Leaf::of(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }, 0)

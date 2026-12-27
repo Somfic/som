@@ -72,12 +72,27 @@ impl Scopes {
         self.modules.visible(module, block_imports.iter().copied())
     }
 
+    /// Whether `def` is only named through its module in file `file` of module `here`: a function or
+    /// constant of another module or file, `io::println`.
+    pub fn needs_module(&self, ast: &Ast, names: &Names, def: DefId, here: ModuleId, file: &str) -> bool {
+        self.modules.needs_module(ast, names, def, here, file)
+    }
+
     /// What `module` declares by name, in the order it's declared: one of several functions
     /// sharing a name stands for them all (`Names::overloads`).
     pub fn items(&self, module: ModuleId) -> Vec<DefId> {
         let mut items: Vec<DefId> = self.modules.items[module].values().copied().collect();
         items.sort();
         items
+    }
+}
+
+/// The name module `module` goes by: see [`Resolver::own_name`].
+pub fn own_name(ast: &Ast, module: ModuleId) -> Option<&str> {
+    let module = &ast.modules[module];
+    match &*module.name {
+        "" => Some(&*module.unit).filter(|unit| !unit.is_empty() && *unit != som_ast::STD_UNIT),
+        name => name.rsplit("::").next(),
     }
 }
 
@@ -118,12 +133,23 @@ pub(crate) struct Site {
     pub of: SiteOf,
     module: ModuleId,
     scopes: Vec<Vec<(Box<str>, DefId)>>,
-    block_imports: Vec<(usize, ModuleId, Option<Box<str>>)>,
+    block_imports: Vec<BlockImport>,
     type_params: Vec<(Box<str>, DefId)>,
     block_types: Vec<(Box<str>, DefId)>,
     owner: Option<DefId>,
     const_depth: Option<usize>,
     closures: Vec<(som_ast::Id<som_ast::Expr>, usize)>,
+}
+
+/// A `use` inside a block.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct BlockImport {
+    /// How many scopes deep it is.
+    depth: usize,
+    module: ModuleId,
+    alias: Option<Box<str>>,
+    /// `use som::io::*`.
+    all: bool,
 }
 
 /// Where a `@for` over a generic `T` is written, which says where its copies are.
@@ -197,6 +223,7 @@ impl<'a> Resolver<'a> {
     fn run(mut self, base: Option<&'a Resolved>) -> (Resolved, Vec<ResolveError>) {
         // A library resolved before this program had its own.
         self.names.qualifiers.clear();
+        self.names.module_qualifiers.clear();
         self.collect_modules();
         self.collect_items();
         self.collect_methods();
@@ -249,6 +276,8 @@ struct Modules {
     imports: PerId<Module, Vec<ModuleId>>,
     /// The modules it `pub use`s: seen, wherever it is, as if their items were its own.
     reexports: PerId<Module, Vec<ModuleId>>,
+    /// The modules it `use`s all of, `use som::io::*`: their functions and constants are named alone.
+    all: PerId<Module, HashSet<ModuleId>>,
     /// The modules it `use`s by another name, `use wgpu as gpu3d`: the name, for each.
     aliases: PerId<Module, HashMap<ModuleId, Box<str>>>,
     /// Its enums' variant names. A bare name in a pattern that's one of those, here or in a
@@ -277,6 +306,23 @@ impl Modules {
         self.with_reexports(direct)
     }
 
+    /// Whether function or constant `def` is only named through its module in file `file` of module
+    /// `here`. Not one of the file's own, of what `here` `use`s all of (`use som::io::*`), or of the
+    /// standard library's root module, each with what it passes on. Nor one of a program's root,
+    /// which has no name to write.
+    fn needs_module(&self, ast: &Ast, names: &Names, def: DefId, here: ModuleId, file: &str) -> bool {
+        let module = names.def(def).module;
+        if !matches!(names.def(def).kind, DefKind::Func(_) | DefKind::Const(_)) {
+            return false;
+        }
+        let in_file = |def: DefId| names.def(def).span.source.identifier() == file;
+        if module == here && (own_name(ast, here).is_none() || names.overloads(def).into_iter().any(in_file)) {
+            return false;
+        }
+        let prelude = self.by_name.get(som_lang::PRELUDE_MODULE).copied();
+        !self.with_reexports(self.all[here].iter().copied().chain(prelude)).contains(&module)
+    }
+
     /// `modules`, each followed by what it passes on through `pub use`, and what those pass
     /// on, each once: a module passing on one that passes it back stops there.
     fn with_reexports(&self, modules: impl Iterator<Item = ModuleId>) -> Vec<ModuleId> {
@@ -299,6 +345,7 @@ impl Modules {
             let count = ast.modules.slots_of(unit);
             self.items.grow(unit, count);
             self.imports.grow(unit, count);
+            self.all.grow(unit, count);
             self.reexports.grow(unit, count);
             self.aliases.grow(unit, count);
             self.variant_names.grow(unit, count);
@@ -327,7 +374,7 @@ struct Context<'a> {
     scopes: Vec<HashMap<&'a str, DefId>>,
     /// The modules `use`d inside the blocks being resolved, with how many scopes deep each
     /// `use` is: gone when its block ends.
-    block_imports: Vec<(usize, ModuleId, Option<Box<str>>)>,
+    block_imports: Vec<BlockImport>,
     type_params: Vec<(&'a str, DefId)>,
     /// Types named inside a trait or impl block besides its parameters: `Self`, and its
     /// associated types.
@@ -391,7 +438,7 @@ impl<'a> Resolver<'a> {
     fn pop_scope(&mut self) {
         self.cx.scopes.pop();
         let depth = self.cx.scopes.len();
-        self.cx.block_imports.retain(|&(d, ..)| d <= depth);
+        self.cx.block_imports.retain(|b| b.depth <= depth);
     }
 }
 

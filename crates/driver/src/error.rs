@@ -118,6 +118,9 @@ pub enum Warning {
     /// `Key::` of `Key::W`, where `W` alone names the same variant: the only enum in scope
     /// with one of that name, or the type matched decides. Likewise only shown faded.
     NeedlessQualifier(som_base::Span),
+    /// `io::` of `io::File` after `use som::io`, or of `io::errno()` in module `io` itself, where the name
+    /// alone names the same. Likewise only shown faded.
+    NeedlessModule(som_base::Span),
     /// `Http` in `impl Http { fn new() -> Http … }`, or `List<T>` in `impl List`: the
     /// block's own type, which `Self` names. A hint; `som format` writes it too.
     CouldBeSelf(som_base::Span),
@@ -158,6 +161,7 @@ impl Warning {
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
             Warning::NeedlessQualifier(_) => "NeedlessQualifier".to_string(),
+            Warning::NeedlessModule(_) => "NeedlessModule".to_string(),
             Warning::CouldBeSelf(_) => "CouldBeSelf".to_string(),
             Warning::NeedlessImplParams(_) => "NeedlessImplParams".to_string(),
             Warning::Unused(u) => format!("{:?}", u.kind),
@@ -238,13 +242,14 @@ impl Warning {
                     .with_label(Label::primary(span.clone(), "the type this impl block is for"))
                     .with_fix(Fix::replace(msg!["write ", code(own)], span.clone(), own.to_string()))
             }
-            Warning::NeedlessQualifier(span) => {
+            Warning::NeedlessQualifier(span) | Warning::NeedlessModule(span) => {
+                let why = match self {
+                    Warning::NeedlessModule(_) => "the name alone names it",
+                    _ => "the variant's name alone names it",
+                };
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])
-                    .with_label(Label::primary(
-                        span.clone(),
-                        "the variant's name alone names it",
-                    ))
+                    .with_label(Label::primary(span.clone(), why))
                     .with_fix(Fix::replace(
                         msg!["remove ", code(written)],
                         span.clone(),
@@ -277,13 +282,14 @@ impl Warning {
     }
 
     /// What an editor shows faded: the ` as T` of a cast, both parentheses, a `;` or `,`, or an
-    /// enum's `Key::`.
+    /// enum's `Key::` or module's `io::`.
     pub fn faded(&self) -> Vec<som_base::Span> {
         match self {
             Warning::NeedlessCast(span)
             | Warning::NeedlessSemicolon(span)
             | Warning::NeedlessComma(span)
-            | Warning::NeedlessQualifier(span) => vec![span.clone()],
+            | Warning::NeedlessQualifier(span)
+            | Warning::NeedlessModule(span) => vec![span.clone()],
             Warning::NeedlessImplParams(p) => p.needless.clone(),
             Warning::Unused(u) => u.faded.clone(),
             Warning::NeedlessParens(group) => {
@@ -304,6 +310,7 @@ impl Warning {
                 | Warning::NeedlessSemicolon(_)
                 | Warning::NeedlessComma(_)
                 | Warning::NeedlessQualifier(_)
+                | Warning::NeedlessModule(_)
                 | Warning::Unused(_)
         ) || matches!(self, Warning::NeedlessImplParams(p) if !p.needless.is_empty())
     }

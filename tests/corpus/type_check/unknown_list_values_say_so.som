@@ -6,6 +6,6 @@ use som::io;
 
 fn main() -> i32 {
     let xs = List::empty();
-    println(xs.get(0));
+    io::println(xs.get(0));
     0
 }

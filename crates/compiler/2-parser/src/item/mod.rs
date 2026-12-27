@@ -261,6 +261,7 @@ impl Parser<'_> {
         self.add_item(Item::Use(som_ast::Use {
             path: path(&som_lang::PACKAGE_MODULE),
             alias: None,
+            all: Some(start.clone()),
             public: false,
         }));
         let call = Expr::Call {
@@ -478,6 +479,7 @@ impl Parser<'_> {
                 Some(Fix::change_to(span, fixed)),
             );
         }
+        let all = self.parse_use_all();
         // `use wgpu as gpu3d`: called by another name here.
         let alias = match self.at(TokenKind::As) {
             true => {
@@ -491,6 +493,7 @@ impl Parser<'_> {
             path,
             public,
             alias,
+            all,
         })
     }
 }

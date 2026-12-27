@@ -14,7 +14,7 @@ pub struct Arc<T> {
 }
 impl Arc {
     pub fn new(value: T) -> Self {
-        let ptr = alloc<ArcBox<T>>()
+        let ptr = mem::alloc<ArcBox<T>>()
         ptr.put(ArcBox { value, count: 1 })
         Arc { ptr }
     }

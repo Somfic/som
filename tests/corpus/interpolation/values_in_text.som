@@ -11,6 +11,6 @@ fn main() -> i32 {
     let held: i32? = 7;
     let r = &n;
     let text = "{name}: {n} {0.5} {true} {none_here} {held} {r} {n + 1} {{x}}";
-    println(text);
+    io::println(text);
     if text == "som: 42 0.5 true none 7 42 43 {{x}}" { 0 } else { 1 }
 }

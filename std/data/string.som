@@ -23,7 +23,7 @@ struct StringView {
 
 impl string {
     fn with_len(len: usize) -> Self {
-        let mut block = null<u8>().many(0)
+        let mut block = mem::null<u8>().many(0)
         // The view, the bytes, and the zero byte after them.
         block.resize(HEADER + len + 1)
         block.put(HEADER + len, 0)

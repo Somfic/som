@@ -9,7 +9,7 @@ pub struct Rc<T> {
 
 impl Rc {
     pub fn new(value: T) -> Self {
-        let ptr = alloc<RcBox<T>>()
+        let ptr = mem::alloc<RcBox<T>>()
         ptr.put(RcBox { count: 1, value })
 
         Rc { ptr }

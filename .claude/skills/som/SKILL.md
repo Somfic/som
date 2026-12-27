@@ -78,6 +78,9 @@ Each point has its section in `docs/tour.md`.
 - `type` is a keyword only before an alias's name, `type Meters = f32`. Anywhere else it's a name: `event.type`, `fn socket(type: i32)`.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
   closure is taken as `F is fn(i32) -> i32`.
+- Functions and constants of another module, or of another file of this one, are always written with their module, `io::println`,
+  `c::puts` (its own needs no `use`; the program's root has no name, so its files share them alone); its types and traits can be
+  named alone after the `use`, `File`. `use som::io::*` lets all of them be. The prelude's (`assert`, `vec3`) have no `use` and are written alone.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
   `@package.som` names the packages a program uses, `package("wgpu", "0.3")`, and the C libraries that have to be
   installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.

@@ -996,7 +996,7 @@ impl Loader {
             let span = first.span.clone();
             // The module is named as the library is, and the program names it as `@package.som` does.
             let renamed = (library.name != library.library).then(|| first.clone());
-            let (public, alias) = (used.public, used.alias.clone().or(renamed));
+            let (public, alias, all) = (used.public, used.alias.clone().or(renamed), used.all.clone());
             *item = Item::Extern(som_ast::Extern {
                 span: span.clone(),
                 library: Some(library.library.clone()),
@@ -1005,6 +1005,7 @@ impl Loader {
                 use_module: true,
                 public,
                 alias,
+                all,
                 module: None,
                 funcs: Vec::new(),
             });

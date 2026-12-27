@@ -37,6 +37,9 @@ impl<'a> Resolver<'a> {
                 if !self.modules.imports[index].contains(&used) {
                     self.modules.imports[index].push(used);
                 }
+                if u.all.is_some() {
+                    self.modules.all[index].insert(used);
+                }
                 if u.public && !self.modules.reexports[index].contains(&used) {
                     self.modules.reexports[index].push(used);
                 }
@@ -383,7 +386,7 @@ impl<'a> Resolver<'a> {
                 return false;
             };
             let found = match path.segments.len() {
-                1 => self.lookup(&path.segments[0].name, Expect::Struct),
+                1 => self.lookup(&path.segments[0], Expect::Struct),
                 _ => self.lookup_qualified(path, Expect::Struct),
             };
             found.is_some_and(|def| {

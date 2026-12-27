@@ -265,7 +265,7 @@ fn kept(a: i32) -> i32 {
     b
 }
 fn given() -> i32 = 1
-fn say() { println(\"hi\") }
+fn say() { io::println(\"hi\") }
 fn thrown() { given() }
 fn main() -> i32 { say()\n thrown()\n add(1, 2) + pick(0) + noted(1) + kept(1) }
 ";
@@ -277,7 +277,7 @@ fn main() -> i32 { say()\n thrown()\n add(1, 2) + pick(0) + noted(1) + kept(1) }
             "-> i32 {\n    match n {\n        0 => 1,\n        _ => 2,\n    }\n}",
             "-> i32 = match n {\n    0 => 1,\n    _ => 2,\n}",
         )
-        .replace("fn say() { println(\"hi\") }", "fn say() = println(\"hi\")");
+        .replace("fn say() { io::println(\"hi\") }", "fn say() = io::println(\"hi\")");
     assert_eq!(fixed(&main, "ExpressionBody")[0], expected);
 }
 

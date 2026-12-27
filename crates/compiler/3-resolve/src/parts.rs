@@ -91,8 +91,8 @@ impl Resolver<'_> {
     /// used and checked to be visible here.
     fn part_owner(&mut self, prefix: &[Ident]) -> Option<DefId> {
         let found = match prefix {
-            [only] => (self.lookup(&only.name, Expect::Func))
-                .or_else(|| self.lookup(&only.name, Expect::Type)),
+            [only] => (self.lookup(only, Expect::Func))
+                .or_else(|| self.lookup(only, Expect::Type)),
             _ => {
                 let path = Path {
                     segments: prefix.to_vec(),

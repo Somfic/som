@@ -28,7 +28,7 @@ fn shown(plan: &Plan) -> string {
 @const SHOWN: string = shown(&Plan { places: [Place::Here { path: "a" }, Place::There { url: "b", at: "c" }, Place::Here { path: "d" }] });
 
 fn main() -> i32 {
-    println(SHOWN)
+    io::println(SHOWN)
     if SHOWN != "here a;there b@c;here d;" {
         return 1
     }

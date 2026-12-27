@@ -12,11 +12,11 @@ struct Options {
 }
 
 fn main() -> i32 {
-    let mut options: Options = zeroed();
+    let mut options: Options = mem::zeroed();
     if options.width != 0 || options.scale != 0.0 || options.flags[3] != 0 || options.on {
         return 1;
     }
-    if options.next != null() {
+    if options.next != mem::null() {
         return 2;
     }
     options.width = 3;

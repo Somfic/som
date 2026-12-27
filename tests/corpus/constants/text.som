@@ -8,6 +8,6 @@ use som::c;
 @const GREETING: cstr = "hello from a constant";
 
 fn main() {
-    print("{NAME}\n");
+    io::print("{NAME}\n");
     c::puts(GREETING);
 }

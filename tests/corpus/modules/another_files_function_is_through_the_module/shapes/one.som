@@ -1,0 +1,2 @@
+mod fn helper() -> i32 = LIMIT * 2
+mod @const LIMIT = 20

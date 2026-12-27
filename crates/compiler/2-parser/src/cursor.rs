@@ -422,8 +422,8 @@ impl Parser<'_> {
             false => self.parse_ident(expected.clone())?,
         };
         let mut segments = vec![first];
-        // Up to `::return`, which only a type's path has (`parse_type_path`).
-        while self.at(TokenKind::DoubleColon) && self.peek_nth(1) != TokenKind::Return {
+        // Up to `::return`, which only a type's path has (`parse_type_path`), or a `use`'s `::*`.
+        while self.at(TokenKind::DoubleColon) && !matches!(self.peek_nth(1), TokenKind::Return | TokenKind::Star) {
             self.advance();
             segments.push(self.parse_ident(expected.clone())?);
         }
@@ -437,6 +437,17 @@ impl Parser<'_> {
             }
         });
         Some(Path { segments, written })
+    }
+
+    /// The `*` of `::*` after what a `use` names, if it's there.
+    pub(crate) fn parse_use_all(&mut self) -> Option<Span> {
+        if !self.at(TokenKind::DoubleColon) || self.peek_nth(1) != TokenKind::Star {
+            return None;
+        }
+        self.advance();
+        let star = self.current_span();
+        self.advance();
+        Some(star)
     }
 
     /// A path where a type is written: as [`Parser::parse_path`], and its last part can be

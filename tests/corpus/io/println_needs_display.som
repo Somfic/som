@@ -6,6 +6,6 @@ use som::io;
 struct Point { x: i32, y: i32 }
 
 fn main() -> i32 {
-    println(Point { x: 1, y: 2 });
+    io::println(Point { x: 1, y: 2 });
     0
 }

@@ -70,12 +70,13 @@ pub fn import(
         let Item::Extern(block) = &ast.modules[module].items[index] else {
             unreachable!()
         };
-        let (library, header, use_module, public, alias) = (
+        let (library, header, use_module, public, alias, all) = (
             block.library.clone(),
             block.header.clone(),
             block.use_module,
             block.public,
             block.alias.clone(),
+            block.all.clone(),
         );
         let span = block
             .library_span
@@ -105,6 +106,7 @@ pub fn import(
                         written: None,
                     },
                     alias: None,
+                    all: all.clone(),
                     public: false,
                 }));
             }
@@ -144,6 +146,7 @@ pub fn import(
             ast.modules[module].items.push(Item::Use(Use {
                 path,
                 alias,
+                all,
                 public,
             }));
         }

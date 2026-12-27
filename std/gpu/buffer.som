@@ -154,7 +154,7 @@ impl Atomic {
 
     /// Item `i`, as it is now.
     @require i < .len, "a position in it"
-    pub fn get(&self, i: usize) -> T = on_gpu()
+    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
 
     /// Makes item `i` `value`.
     @require i < .len, "a position in it"
@@ -166,35 +166,35 @@ impl Atomic {
 
     /// Adds `value` to item `i`.
     @require i < .len, "a position in it"
-    pub fn add(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn add(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Takes `value` from item `i`.
     @require i < .len, "a position in it"
-    pub fn sub(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn sub(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Makes item `i` the smaller of it and `value`.
     @require i < .len, "a position in it"
-    pub fn min(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn min(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Makes item `i` the larger of it and `value`.
     @require i < .len, "a position in it"
-    pub fn max(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn max(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where both are.
     @require i < .len, "a position in it"
-    pub fn and_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn and_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where either is.
     @require i < .len, "a position in it"
-    pub fn or_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn or_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where one of them is.
     @require i < .len, "a position in it"
-    pub fn xor_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn xor_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 
     /// Makes item `i` `value`.
     @require i < .len, "a position in it"
-    pub fn exchange(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn exchange(&self, i: usize, _value: T) -> T = gpu::on_gpu()
 }
 
 /// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
@@ -211,7 +211,7 @@ pub struct Shared<T, N: usize> {
 impl Shared {
     /// Item `i`.
     @require i < N, "a position in it"
-    pub fn get(&self, i: usize) -> T = on_gpu()
+    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
 
     /// Makes item `i` `value`.
     @require i < N, "a position in it"
@@ -224,7 +224,7 @@ impl Shared {
 
 /// Memory for this kernel's group of threads to share: a new `Shared` for each place it's
 /// written.
-pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu()
+pub fn shared<T, N: usize>() -> Shared<T, N> = gpu::on_gpu()
 
 /// Goes through every item of `items` in order, `step` making the next `A` from the one
 /// before, the item's index and the item, from `start`. The group's threads read the items a
@@ -239,7 +239,7 @@ pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu()
 /// ```
 pub fn tiled<T is Copy, A is Copy, F is fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
     let tile: Shared<T, 64> = shared()
-    let lane = lane()
+    let lane = gpu::lane()
     let mut acc = start
     let mut first: usize = 0
     while first < items.len {
@@ -247,12 +247,12 @@ pub fn tiled<T is Copy, A is Copy, F is fn(A, usize, T) -> A>(items: &Buffer<T>,
         if at < items.len {
             tile.set(lane, items.get(at))
         }
-        barrier()
+        gpu::barrier()
         for j in 0..GROUP {
             break if first + j >= items.len
             acc = step(acc, first + j, tile.get(j))
         }
-        barrier()
+        gpu::barrier()
         first = first + GROUP
     }
     acc
@@ -268,7 +268,7 @@ pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize,
     step: F
 ) -> A {
     let tile: Shared<S, 64> = shared()
-    let lane = lane()
+    let lane = gpu::lane()
     let mut acc = start
     let mut first: usize = 0
     while first < items.len {
@@ -276,12 +276,12 @@ pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize,
         if at < items.len {
             tile.set(lane, pick(items.get(at)))
         }
-        barrier()
+        gpu::barrier()
         for j in 0..GROUP {
             break if first + j >= items.len
             acc = step(acc, first + j, tile.get(j))
         }
-        barrier()
+        gpu::barrier()
         first = first + GROUP
     }
     acc
@@ -314,10 +314,10 @@ pub struct Scattered<T> {
 impl Scattered {
     /// Item `i`. Only on the GPU.
     @require i < .len, "a position in it"
-    pub fn get(&self, i: usize) -> T = on_gpu()
+    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
 
     /// Item `i`, or past the end the last, as `Buffer::clamped`. Only on the GPU.
-    pub fn clamped(&self, _i: usize) -> T = on_gpu()
+    pub fn clamped(&self, _i: usize) -> T = gpu::on_gpu()
 
     /// Makes item `i` `value`. Only on the GPU.
     @require i < .len, "a position in it"

@@ -2,7 +2,7 @@
 
 What som could say about a program besides its errors, roughly in order of how often each
 catches a real mistake. Done so far: unused code, needless `mut`/`else`/`== true`/parens/`;`/
-`,`/casts/qualifiers/`From::from`, `@fn()` for calls worked out while compiling, and conditions
+`,`/casts/qualifiers (an enum's or a module's)/`From::from`, `@fn()` for calls worked out while compiling, and conditions
 that are always true or never (`SettledCondition`, from the prover).
 
 A **warning** is shown always: the code very likely doesn't do what it reads like. A **hint**

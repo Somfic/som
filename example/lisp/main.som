@@ -467,11 +467,11 @@ impl Lisp {
         if name == "display" {
             // Strings without their quotes.
             let text = if .kind(a) == Kind::Str { .text(a) } else { .show(a) }
-            print(text)
+            io::print(text)
             return NIL
         }
         if name == "newline" {
-            println("")
+            io::println("")
             return NIL
         }
         .give_up("unknown builtin `" + name + "`")
@@ -579,7 +579,7 @@ fn main() {
     let mut lisp = Lisp::new()
     let mut pending: string = ""
     loop {
-        let line = read_line()
+        let line = io::read_line()
         break if line == none
         pending = pending + line + "\n"
         continue if depth(&pending) > 0
@@ -593,12 +593,12 @@ fn main() {
             // A definition's name isn't worth repeating back.
             let defines = lisp.kind(expr) == Kind::Cons && lisp.is_symbol(lisp.car(expr), "define")
             if !lisp.failed() && !defines && value != NIL {
-                println(lisp.show(value))
+                io::println(lisp.show(value))
             }
             rest = lisp.cdr(rest)
         }
         if lisp.failed() {
-            println("error: " + (lisp.error else ""))
+            io::println("error: " + (lisp.error else ""))
             lisp.error = none
         }
     }

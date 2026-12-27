@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use crate::error::AttributePlace;
 use crate::names::{DefId, DefKind, ImplId};
-use crate::{Expect, ResolveError, Resolver};
+use crate::{BlockImport, Expect, ResolveError, Resolver};
 
 impl<'a> Resolver<'a> {
     pub(crate) fn resolve_bodies(&mut self) {
@@ -446,10 +446,10 @@ impl<'a> Resolver<'a> {
         let [only] = &path.segments[..] else {
             return None;
         };
-        if self.lookup(&only.name, Expect::Type).is_some() {
+        if self.lookup(only, Expect::Type).is_some() {
             return None;
         }
-        self.lookup(&only.name, Expect::Trait)?;
+        self.lookup(only, Expect::Trait)?;
         let name = &generic.name;
         let to = Span::from_range(
             name.span.start_offset + name.span.length..only.span.start_offset,
@@ -489,7 +489,7 @@ impl<'a> Resolver<'a> {
         let [name] = &bound.trait_.segments[..] else {
             return None;
         };
-        let def = self.lookup(&name.name, Expect::Type)?;
+        let def = self.lookup(name, Expect::Type)?;
         let DefKind::Alias { ty } = self.names.def(def).kind else {
             return None;
         };
@@ -601,7 +601,8 @@ impl<'a> Resolver<'a> {
             Stmt::Use(u) => {
                 if let Some(&module) = self.modules.by_name.get(u.path.to_string().as_str()) {
                     let alias = u.alias.as_ref().map(|a| a.name.clone());
-                    self.cx.block_imports.push((self.cx.scopes.len(), module, alias));
+                    let (depth, all) = (self.cx.scopes.len(), u.all.is_some());
+                    self.cx.block_imports.push(BlockImport { depth, module, alias, all });
                 }
             }
             Stmt::Const(c) => {
@@ -710,7 +711,7 @@ impl<'a> Resolver<'a> {
     /// enclosing `for` loop's. An inner loop with the same name hides an outer one, as it does
     /// for reading it.
     fn resolve_loop_target(&mut self, stmt: Id<Stmt>, keyword: &'static str, name: &Ident) {
-        let Some(def) = self.lookup(&name.name, Expect::Value) else {
+        let Some(def) = self.lookup(name, Expect::Value) else {
             self.errors.push(ResolveError::UnboundVariable {
                 name: name.name.to_string(),
                 span: name.span.clone(),
@@ -882,7 +883,7 @@ impl<'a> Resolver<'a> {
             } => {
                 // `f(x: 1)`: a function, given its arguments by name as only a variant is.
                 let func = match self.ast.named_calls.contains(&id) {
-                    true if ty.segments.len() == 1 => self.lookup(&ty.name().name, Expect::Func),
+                    true if ty.segments.len() == 1 => self.lookup(ty.name(), Expect::Func),
                     true => self.lookup_qualified(ty, Expect::Func),
                     false => None,
                 };
@@ -954,8 +955,8 @@ impl<'a> Resolver<'a> {
         for operand in [lhs, rhs] {
             if let Expr::Var(path) = &self.ast.exprs[operand]
                 && let [only] = &path.segments[..]
-                && self.lookup(&only.name, Expect::Value).is_none()
-                && let Some(def) = self.lookup(&only.name, Expect::Type)
+                && self.lookup(only, Expect::Value).is_none()
+                && let Some(def) = self.lookup(only, Expect::Type)
             {
                 self.names.set_expr(operand, def);
             } else {
@@ -1020,10 +1021,17 @@ impl<'a> Resolver<'a> {
                     && let Some(def) = self.resolve_path(path, Expect::Value)
                 {
                     self.names.set_pattern(id, def);
+                    // `io::LIMIT` as `LIMIT` alone would be a variable.
+                    if !matches!(self.names.def(def).kind, DefKind::Variant { .. }) {
+                        let start = path.span().start_offset;
+                        self.names.module_qualifiers.retain(|(span, _)| {
+                            span.start_offset != start || span.source.identifier() != path.span().source.identifier()
+                        });
+                    }
                     // `Circle(r)` alone is found from the type matched; `Circle { r }` alone
                     // is a struct of that name, if there is one.
                     let a_struct_too = named
-                        && (self.lookup(&path.name().name, Expect::Type))
+                        && (self.lookup(path.name(), Expect::Type))
                             .is_some_and(|d| a_struct(self, d));
                     self.note_qualifier(id.unit(), path, def, !a_struct_too);
                 }
@@ -1036,7 +1044,7 @@ impl<'a> Resolver<'a> {
                 if let [only] = &path.segments[..]
                     && named
                     && self.names.pattern(id).is_none()
-                    && let Some(def) = self.lookup(&only.name, Expect::Type)
+                    && let Some(def) = self.lookup(only, Expect::Type)
                     && a_struct(self, def)
                 {
                     self.names.set_pattern(id, def);
@@ -1104,7 +1112,7 @@ impl<'a> Resolver<'a> {
         let [param, name] = &callee.segments[..] else {
             return None;
         };
-        let param = self.lookup(&param.name, Expect::Type)?;
+        let param = self.lookup(param, Expect::Type)?;
         if !matches!(
             self.names.def(param).kind,
             DefKind::TypeParam { .. }
@@ -1146,7 +1154,7 @@ impl<'a> Resolver<'a> {
             return;
         };
         if matches!(expect, Expect::Value | Expect::Func) && self.through_alias.get().is_none() {
-            let bare = (self.lookup(&path.name().name, expect))
+            let bare = (self.lookup(path.name(), expect))
                 .or_else(|| self.only_variant(&path.name().name));
             self.note_qualifier(id.unit(), path, def, bare == Some(def));
         }
@@ -1204,7 +1212,7 @@ impl<'a> Resolver<'a> {
     fn variant_arg(&self, path: &Path) -> Option<DefId> {
         let found = match &path.segments[..] {
             [name] => {
-                if self.lookup(&name.name, Expect::Type).is_some() {
+                if self.lookup(name, Expect::Type).is_some() {
                     return None;
                 }
                 // `Open` alone: of the enums in scope, the one variant of that name.
@@ -1261,7 +1269,7 @@ impl<'a> Resolver<'a> {
         let [name] = &path.segments[..] else {
             return None;
         };
-        if !args.is_empty() || self.lookup(&name.name, Expect::Type).is_some() {
+        if !args.is_empty() || self.lookup(name, Expect::Type).is_some() {
             return None;
         }
         let of_type = (self.names.value_type(param)).and_then(|ty| self.names.ty(ty));
@@ -1273,7 +1281,7 @@ impl<'a> Resolver<'a> {
             // `T::Item`, `Self::Item`: an associated type of a type parameter's trait.
             TypeExpr::Named { path, args }
                 if path.segments.len() == 2
-                    && let Some(base) = self.lookup(&path.segments[0].name, Expect::Type)
+                    && let Some(base) = self.lookup(&path.segments[0], Expect::Type)
                     && let Some(assoc) = self.associated(base, &path.segments[1].name) =>
             {
                 self.names.set_type(id, assoc);

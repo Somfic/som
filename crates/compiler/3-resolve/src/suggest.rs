@@ -66,15 +66,45 @@ impl Resolver<'_> {
             Expect::Type => foreign_type_hint(name, &change_to),
             _ => None,
         };
-        foreign
+        (self.through_its_module(path.name(), expect, &change_to))
+            .or(foreign)
             .or_else(|| {
                 matches!(expect, Expect::Value | Expect::Func)
                     .then(|| self.variant_of_several(name, &change_to))
                     .flatten()
             })
             .or_else(|| self.method_hint(name, expect))
-            .or_else(|| self.suggest_visible(name, expect, &change_to))
+            .or_else(|| self.suggest_visible(path.name(), expect, &change_to))
             .or_else(|| self.suggest_import(name, &span, expect, &change_to))
+    }
+
+    /// `println` alone after `use som::io`, or `errno` in another file of `som::io`: a function or
+    /// constant is written with its module.
+    fn through_its_module(&self, name: &Ident, expect: Expect, change_to: &dyn Fn(String) -> Vec<Fix>) -> Option<Hint> {
+        let here = self.cx.module;
+        let own = self.own_name(here).map(|own| match self.imported_as(own) {
+            // Something `use`d has its last name.
+            Some(other) if other != here => (here, Some(&*self.ast.modules[here].name)),
+            _ => (here, Some(own)),
+        });
+        let blocks = (self.cx.block_imports.iter().rev()).map(|b| (b.module, b.alias.as_deref()));
+        let uses = (self.modules.imports[here].iter())
+            .map(|m| (*m, self.modules.aliases[here].get(m).map(|a| &**a)));
+        let file = name.span.source.identifier();
+        let (module, def, called) = own.into_iter().chain(blocks).chain(uses).find_map(|(used, called)| {
+            let def = (self.modules.with_reexports(std::iter::once(used)).into_iter())
+                .find_map(|m| self.modules.items[m].get(&*name.name).copied())
+                .filter(|&def| self.needs_module(def, file) && self.fits(def, expect) && !self.never_seen_from_here(def))?;
+            Some((used, def, called.or_else(|| self.own_name(used))?))
+        })?;
+        let written = format!("{called}::{}", name.name);
+        let what = match self.names.def(def).kind {
+            DefKind::Const(_) => "a constant",
+            _ => "a function",
+        };
+        let other = if module == here { "file" } else { "module" };
+        let help = msg![what, " of another ", other, " is written with its module: ", code(&written)];
+        Some((help, change_to(written)))
     }
 
     /// `Red` alone, where more than one enum in scope has a variant of that name: which.
@@ -121,7 +151,7 @@ impl Resolver<'_> {
                 .filter(|&(_, &d)| self.fits(d, expect))
                 .map(|(n, _)| n.to_string())
                 .collect()
-        } else if let Some(owner) = self.lookup(&path.segments[0].name, Expect::Struct)
+        } else if let Some(owner) = self.lookup(&path.segments[0], Expect::Struct)
             && path.segments.len() == 2
         {
             let variants = match self.names.def(owner).kind {
@@ -160,7 +190,7 @@ impl Resolver<'_> {
         let [owner, member] = &path.segments[..] else {
             return None;
         };
-        let found = self.lookup(&owner.name, Expect::Struct)?;
+        let found = self.lookup(owner, Expect::Struct)?;
         let has = |def: DefId| {
             (self.names.variant(def, &member.name)).is_some() || self.names.method(def, &member.name).is_some()
         };
@@ -211,14 +241,15 @@ impl Resolver<'_> {
     /// A close match among the names visible here.
     fn suggest_visible(
         &self,
-        name: &str,
+        name: &Ident,
         expect: Expect,
         change_to: &dyn Fn(String) -> Vec<Fix>,
     ) -> Option<Hint> {
+        let file = name.span.source.identifier();
         let mut visible: Vec<String> = std::iter::once(self.cx.module)
             .chain(self.modules.imports[self.cx.module].iter().copied())
             .flat_map(|m| self.modules.items[m].iter())
-            .filter(|&(_, &def)| self.fits(def, expect))
+            .filter(|&(_, &def)| self.fits(def, expect) && !self.needs_module(def, file))
             .map(|(name, _)| name.to_string())
             .collect();
         if expect == Expect::Value {
@@ -230,7 +261,7 @@ impl Resolver<'_> {
         }
         visible.sort();
         visible.dedup();
-        let m = best_match(name, &visible)?;
+        let m = best_match(&name.name, &visible)?;
         Some((
             msg!["did you mean ", expect.name(m), "?"],
             change_to(m.to_string()),
@@ -318,7 +349,7 @@ impl Resolver<'_> {
         {
             return None;
         }
-        let owner = self.lookup(&path.segments[0].name, Expect::Struct)?;
+        let owner = self.lookup(&path.segments[0], Expect::Struct)?;
         // With whether they take nothing at all.
         let constructors: Vec<(String, bool)> = (self.names.methods_of(owner).into_iter())
             .filter_map(|(n, def)| match self.names.def(def).kind {
@@ -379,7 +410,7 @@ impl Resolver<'_> {
             return false;
         };
         let name = &*segment.name;
-        if self.lookup(name, Expect::Func).is_some() {
+        if self.lookup(segment, Expect::Func).is_some() {
             return false;
         }
         let span = self.ast.exprs.span(id).clone();
@@ -400,7 +431,7 @@ impl Resolver<'_> {
             let help = msg!["som writes a range ", code(&range), ": ", found.hint()];
             (help, Fix::change_to(span, range))
         } else if let Some(found) = foreign::print(name) {
-            let fix = Fix::change_to(segment.span.clone(), found.som);
+            let fix = Fix::change_to(segment.span.clone(), printing(found));
             let mut fixes = vec![fix];
             fixes.extend(self.import_for(found.som, &segment.span));
             self.errors.push(ResolveError::UnknownFunction {
@@ -425,14 +456,13 @@ impl Resolver<'_> {
     /// The `use` that names function `name` here, if it isn't already: `use som::io;` for
     /// `println`.
     fn import_for(&self, name: &str, span: &Span) -> Option<Fix> {
-        if self.lookup(name, Expect::Func).is_some() {
-            return None;
-        }
         let m = (self.modules.items.iter())
             .find(|(m, items)| {
                 *m != self.cx.module && items.get(name).is_some_and(|&d| self.fits(d, Expect::Func))
             })
-            .map(|(m, _)| &self.ast.modules[m].name)?;
+            .map(|(m, _)| m)
+            .filter(|&m| !self.visible_modules().any(|seen| seen == m))?;
+        let m = &self.ast.modules[m].name;
         let import = format!("use {m};");
         Some(Fix::add_line(
             msg!["add ", code(&import)],
@@ -462,11 +492,11 @@ impl Resolver<'_> {
         let Some(found) = foreign::print(&path) else {
             return false;
         };
-        if self.lookup(&root.name, Expect::Value).is_some() {
+        if self.lookup(root, Expect::Value).is_some() {
             return false;
         }
         let span = self.ast.exprs.span(receiver).merge(&method.span);
-        let mut fixes = vec![Fix::change_to(span.clone(), found.som)];
+        let mut fixes = vec![Fix::change_to(span.clone(), printing(found))];
         fixes.extend(self.import_for(found.som, &span));
         self.errors.push(ResolveError::UnknownFunction {
             name: path,
@@ -478,11 +508,16 @@ impl Resolver<'_> {
     }
 }
 
+/// som's function that prints, as it's written: `io::println`.
+fn printing(found: &foreign::Foreign) -> String {
+    format!("io::{}", found.som)
+}
+
 fn println_hint(found: &foreign::Foreign) -> Message {
     if found.som == PRINTLN {
         return msg![
             "som prints a line with ",
-            code(format!("{PRINTLN}(…)")),
+            code(format!("{}(…)", printing(found))),
             ": ",
             found.hint()
         ];
@@ -490,7 +525,7 @@ fn println_hint(found: &foreign::Foreign) -> Message {
     // `printf`'s `%d`s: som puts what's printed in the text, `"{n}"`.
     msg![
         "som prints with ",
-        code(format!("{}(…)", found.som)),
+        code(format!("{}(…)", printing(found))),
         ", values written into the text as ",
         code("\"{x}\""),
         ": ",

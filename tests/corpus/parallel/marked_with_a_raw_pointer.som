@@ -14,7 +14,7 @@ struct Recipe { device: Device, others: [Device; 2], pool: Pool<i32> }
 fn both<T is Parallel>(_x: &T) {}
 
 fn main() {
-    both(&Pool<i32> { at: mem::null(), any: null(), spare: none, text: "" })
+    both(&Pool<i32> { at: mem::null(), any: mem::null(), spare: none, text: "" })
     let recipe: Recipe = mem::zeroed()
     both(&recipe)
 }

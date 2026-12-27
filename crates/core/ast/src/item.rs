@@ -89,6 +89,8 @@ pub struct Use {
     pub path: Path,
     /// `use wgpu as gpu3d`: the name it's called by here, `gpu3d::Gpu`, in place of its own.
     pub alias: Option<Ident>,
+    /// The `*` of `use som::io::*`: its functions and constants are named alone too, `println`.
+    pub all: Option<Span>,
     /// `pub use som::collections;`: whoever sees this module sees what it uses too, as if
     /// written here.
     pub public: bool,
@@ -108,6 +110,8 @@ pub struct Extern {
     pub public: bool,
     /// `use extern "stb_image" as image2d`: the name the library's module is called by.
     pub alias: Option<Ident>,
+    /// The `*` of `use extern "raylib"::*`, as a [`Use`]'s.
+    pub all: Option<Span>,
     /// Set while loading, when it's not the one the block is written in: a library's
     /// functions go in a module named after it (`raylib::InitWindow`).
     pub module: Option<crate::ModuleId>,

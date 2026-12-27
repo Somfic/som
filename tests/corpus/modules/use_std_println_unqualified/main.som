@@ -2,5 +2,5 @@
 
 use som::io;
 fn main() {
-    println("Hello");
+    io::println("Hello");
 }

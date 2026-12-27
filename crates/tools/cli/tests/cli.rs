@@ -1041,7 +1041,7 @@ fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
         &ANSWER,
         "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"*.c\"], skip: [\"unused.c\"] }",
     );
-    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo_answer()\n").unwrap();
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo::demo_answer()\n").unwrap();
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(app.join(".build/extern/demo/libdemo.a").is_file());
@@ -1095,7 +1095,7 @@ fn the_package_s_own_c_is_compiled_with_what_it_is_built_with() {
     );
     std::fs::write(app.join("glue.c"), "#include \"answer.h\"\n#include \"glue.h\"\nint glue_answer(void) { return demo_answer(); }\n").unwrap();
     std::fs::write(app.join("glue.h"), "int glue_answer(void);\n").unwrap();
-    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"glue.h\"\n\nfn main() -> i32 = glue_answer()\n").unwrap();
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"glue.h\"\n\nfn main() -> i32 = demo::glue_answer()\n").unwrap();
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -1106,7 +1106,7 @@ fn c_code_is_patched_in_a_copy_and_a_compile_error_says_what_it_printed() {
         &ANSWER,
         "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"answer.c\"], patches: [\"base.patch\"] }",
     );
-    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo_answer()\n").unwrap();
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo::demo_answer()\n").unwrap();
     let patch = |from: &str, to: &str| {
         std::fs::write(
             app.join("base.patch"),
@@ -1144,7 +1144,7 @@ fn c_plus_plus_is_compiled_by_its_extension_and_linked_with_its_runtime() {
         ],
         "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"*.cpp\"], flags: [\"-std=c++17\"] }",
     );
-    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"sum.h\"\n\nfn main() -> i32 = demo_sum()\n").unwrap();
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"sum.h\"\n\nfn main() -> i32 = demo::demo_sum()\n").unwrap();
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }

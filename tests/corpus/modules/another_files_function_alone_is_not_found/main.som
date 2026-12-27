@@ -1,0 +1,5 @@
+// expect: error UnknownFunction
+
+/// `helper` is in `shapes/one.som`: `shapes::helper` in `shapes/two.som`.
+use shapes
+fn main() -> i32 = shapes::two()

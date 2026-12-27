@@ -1,0 +1,6 @@
+// expect: error UnknownFunction
+
+/// `use m::*` in a block is only for the rest of it.
+fn quiet() { use som::io::*; print("") }
+quiet()
+println("hi")

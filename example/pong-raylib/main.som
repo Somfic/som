@@ -31,7 +31,7 @@ fn reset_ball(g: &mut Game, dir: f32) {
     g.ball_x = SCREEN_W / 2.0 - BALL_SIZE / 2.0
     g.ball_y = SCREEN_H / 2.0 - BALL_SIZE / 2.0
     g.vel_x = 320.0 * dir
-    g.vel_y = get_random_value(-200, 200) as f32
+    g.vel_y = raylib::get_random_value(-200, 200) as f32
     g.serving = true
 }
 
@@ -55,8 +55,8 @@ fn overlaps(by: f32, top: f32) -> bool {
 
 fn update(g: &mut Game, dt: f32) {
     // Player: W/S or the arrow keys.
-    if is_key_down(KeyboardKey::W as i32) || is_key_down(KeyboardKey::Up as i32) { g.left = g.left - PADDLE_SPEED * dt }
-    if is_key_down(KeyboardKey::S as i32) || is_key_down(KeyboardKey::Down as i32) {
+    if raylib::is_key_down(KeyboardKey::W as i32) || raylib::is_key_down(KeyboardKey::Up as i32) { g.left = g.left - PADDLE_SPEED * dt }
+    if raylib::is_key_down(KeyboardKey::S as i32) || raylib::is_key_down(KeyboardKey::Down as i32) {
         g.left = g.left + PADDLE_SPEED * dt
     }
     g.left = clamp(g.left, 0.0, SCREEN_H - PADDLE_H)
@@ -69,7 +69,7 @@ fn update(g: &mut Game, dt: f32) {
     g.right = clamp(g.right, 0.0, SCREEN_H - PADDLE_H)
 
     if g.serving {
-        if is_key_pressed(KeyboardKey::Space as i32) { g.serving = false }
+        if raylib::is_key_pressed(KeyboardKey::Space as i32) { g.serving = false }
         return
     }
 
@@ -112,39 +112,39 @@ fn draw(g: &Game) {
     let dim = Color { r: 90, g: 90, b: 110, a: 255 }
     let bg = Color { r: 18, g: 18, b: 28, a: 255 }
 
-    begin_drawing()
-    clear_background(bg)
+    raylib::begin_drawing()
+    raylib::clear_background(bg)
 
     let mut y = 0
     while y < 450 {
-        draw_rectangle(398, y, 4, 15, dim)
+        raylib::draw_rectangle(398, y, 4, 15, dim)
         y = y + 30
     }
 
-    draw_rectangle(20, g.left as i32, PADDLE_W as i32, PADDLE_H as i32, white)
-    draw_rectangle((SCREEN_W - 20.0 - PADDLE_W) as i32, g.right as i32, PADDLE_W as i32, PADDLE_H as i32, white)
-    draw_rectangle(g.ball_x as i32, g.ball_y as i32, BALL_SIZE as i32, BALL_SIZE as i32, white)
+    raylib::draw_rectangle(20, g.left as i32, PADDLE_W as i32, PADDLE_H as i32, white)
+    raylib::draw_rectangle((SCREEN_W - 20.0 - PADDLE_W) as i32, g.right as i32, PADDLE_W as i32, PADDLE_H as i32, white)
+    raylib::draw_rectangle(g.ball_x as i32, g.ball_y as i32, BALL_SIZE as i32, BALL_SIZE as i32, white)
 
     let l = g.score_l
     let r = g.score_r
     let ls = "{l}"
     let rs = "{r}"
-    draw_text(ls.c_str, 340, 20, 48, white)
-    draw_text(rs.c_str, 440, 20, 48, white)
+    raylib::draw_text(ls.c_str, 340, 20, 48, white)
+    raylib::draw_text(rs.c_str, 440, 20, 48, white)
 
     if g.score_l >= WIN_SCORE {
-        draw_text("You win!  space to play again", 230, 200, 24, white)
+        raylib::draw_text("You win!  space to play again", 230, 200, 24, white)
     } else if g.score_r >= WIN_SCORE {
-        draw_text("CPU wins.  space to play again", 225, 200, 24, white)
+        raylib::draw_text("CPU wins.  space to play again", 225, 200, 24, white)
     } else if g.serving {
-        draw_text("space to serve   w/s to move", 250, 400, 20, dim)
+        raylib::draw_text("space to serve   w/s to move", 250, 400, 20, dim)
     }
-    end_drawing()
+    raylib::end_drawing()
 }
 
 fn main() {
-    init_window(800, 450, "pong")
-    set_target_fps(60)
+    raylib::init_window(800, 450, "pong")
+    raylib::set_target_fps(60)
 
     let mut g = Game {
         ball_x: 0.0
@@ -159,17 +159,17 @@ fn main() {
     }
     reset_ball(&mut g, 1.0)
 
-    while !window_should_close() {
+    while !raylib::window_should_close() {
         let over = g.score_l >= WIN_SCORE || g.score_r >= WIN_SCORE
         if over {
-            if is_key_pressed(KeyboardKey::Space as i32) {
+            if raylib::is_key_pressed(KeyboardKey::Space as i32) {
                 g.score_l = 0
                 g.score_r = 0
             }
         } else {
-            update(&mut g, get_frame_time())
+            update(&mut g, raylib::get_frame_time())
         }
         draw(&g)
     }
-    close_window()
+    raylib::close_window()
 }

@@ -152,6 +152,7 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::NeedlessSemicolon(_)
             | Warning::NeedlessComma(_)
             | Warning::NeedlessQualifier(_)
+            | Warning::NeedlessModule(_)
             | Warning::CouldBeSelf(_)
             | Warning::NeedlessImplParams(_)
             | Warning::Unused(_)
@@ -395,7 +396,7 @@ fn a_bare_extern_imports_the_library_header() {
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_add(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_add(40, 2) }",
     );
     let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let exe =
@@ -418,7 +419,7 @@ fn a_header_can_include_others_from_where_it_was_found() {
     std::fs::write(dir.path().join("demo.h"), "#include <demo/demo.h>\n").unwrap();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_add(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_add(40, 2) }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let text = std::fs::read_to_string(dir.path().join(".build").join("imports").join("demo.som"))
@@ -458,7 +459,7 @@ fn a_bare_extern_finds_a_header_in_a_folder_named_after_it() {
     std::fs::rename(dir.path().join("demo.h"), dir.path().join("demo/demo.h")).unwrap();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_add(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_add(40, 2) }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
 }
@@ -494,7 +495,7 @@ fn imported_names_are_snake_case_and_link_to_the_c_names() {
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { add_numbers(get_fps(), 2) - 20 }",
+        "use extern \"demo\"; fn main() -> i32 { demo::add_numbers(demo::get_fps(), 2) - 20 }",
     );
     let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let exe =
@@ -510,7 +511,7 @@ fn hand_written_snake_case_names_link_to_the_c_names() {
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\" { fn add_numbers(a: i32, b: i32) -> i32; } fn main() -> i32 { add_numbers(40, 2) }",
+        "use extern \"demo\" { fn add_numbers(a: i32, b: i32) -> i32; } fn main() -> i32 { demo::add_numbers(40, 2) }",
     );
     let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let exe =
@@ -536,7 +537,7 @@ fn imports_are_cached_in_a_readable_file_and_refreshed_when_the_header_changes()
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { add_numbers(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::add_numbers(40, 2) }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
 
@@ -578,7 +579,7 @@ fn imported_structs_are_pascal_case_with_snake_case_fields() {
         dir.path(),
         "use extern \"demo\";
          fn main() -> i32 {
-             let s: DemoSize = demo_size_of(10);
+             let s: DemoSize = demo::demo_size_of(10);
              s.w + s.h + s.sample_rate + 2
          }",
     );
@@ -596,7 +597,7 @@ fn header_comments_become_doc_comments() {
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { get_fps() }",
+        "use extern \"demo\"; fn main() -> i32 { demo::get_fps() }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let text = std::fs::read_to_string(dir.path().join(".build").join("imports").join("demo.som"))
@@ -624,7 +625,7 @@ fn checking_a_generated_file_checks_its_program() {
     let dir = project();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_add(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_add(40, 2) }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let generated = dir.path().join(".build").join("imports").join("demo.som");
@@ -668,7 +669,7 @@ fn origins_say_where_functions_and_structs_are_declared() {
     std::fs::write(dir.path().join("demo.h"), "#include <demo/demo.h>\n").unwrap();
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_add(40, 2) }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_add(40, 2) }",
     );
     check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
 
@@ -931,7 +932,7 @@ fn a_header_in_its_own_folder_brings_in_the_constants_of_the_folder() {
     assert!(status.success());
     let main = write(
         dir.path(),
-        "use extern \"demo\"; fn main() -> i32 { demo_zero() + DEMO_OWN + DEMO_MORE }",
+        "use extern \"demo\"; fn main() -> i32 { demo::demo_zero() + demo::DEMO_OWN + demo::DEMO_MORE }",
     );
     let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let generated = std::fs::read_to_string(dir.path().join(".build/imports/demo.som")).unwrap();

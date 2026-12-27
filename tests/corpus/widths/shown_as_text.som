@@ -11,7 +11,7 @@ fn main() -> i32 {
     let mut seen = Set::empty<u12>();
     seen.insert(7);
     seen.insert(7);
-    println("{a} {b} {zero} {[a, a]} {seen.len}");
+    io::println("{a} {b} {zero} {[a, a]} {seen.len}");
     let text = "{b}";
     if text.len == 5 { 0 } else { 1 }
 }

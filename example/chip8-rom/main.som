@@ -745,4 +745,4 @@ if rom.len > 0xE00 { @fail "{rom.len} bytes: more than fit" }
 let path = "../chip8/roms/som.rom"
 let mut file = File::create(path) else e => @fail "{e}"
 file.write(string::from_bytes(rom.as_slice())) else e => @fail "{e}"
-println("{path}: {rom.len} bytes")
+io::println("{path}: {rom.len} bytes")

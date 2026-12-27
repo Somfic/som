@@ -129,7 +129,7 @@ extern {
 /// the same place, so a host can keep its pipelines by where it is. Costs a call otherwise.
 pub fn current(source: string) -> string {
     let swapped = som_hot_current(source.c_str)
-    return source if swapped == null()
+    return source if swapped == mem::null()
     string::lasting(swapped)
 }
 
@@ -152,11 +152,11 @@ impl Compiled {
     pub fn closure(entry: &U) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.
-    pub fn each<F is fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = each_uniform(uniforms, set)
+    pub fn each<F is fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = gpu::each_uniform(uniforms, set)
 }
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.
-@contract result < GROUP
+@contract result < gpu::GROUP
 pub fn lane() -> usize {
     // On the GPU the compiler gives the lane instead: this is never run there.
     @if GPU {

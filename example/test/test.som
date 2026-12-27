@@ -66,5 +66,5 @@ fn row<T>(cells: &List<string>) -> T = T { @for (i, f) in T {
 } }
 
 fn main() {
-    for p in &PEOPLE { println("{p.name} is {p.age + 1} next year, {p.gender}") }
+    for p in &PEOPLE { io::println("{p.name} is {p.age + 1} next year, {p.gender}") }
 }

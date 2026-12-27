@@ -1,0 +1,14 @@
+// expect: exit 6
+
+/// `use m::*` gives the module's functions and constants alone too, and still through it.
+use som::mem::*
+
+fn in_a_block() {
+    use som::io::*
+    let missing: IoErrorKind = NotFound
+    match missing {
+        NotFound => exit(size_of<i32>() as i32 + mem::size_of<u16>() as i32)
+        _ => print("")
+    }
+}
+in_a_block()

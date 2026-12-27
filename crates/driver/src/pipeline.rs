@@ -157,15 +157,17 @@ impl<'a> Passes<'a> {
         });
         let (names, scopes) = resolved.into_parts();
         let qualifiers = names.needless_qualifiers();
+        let modules = names.needless_modules();
         // `Shape::` of `Shape::Empty` in `impl Shape`, where `Empty` alone would do: only that's said.
         let left_out: std::collections::HashSet<(&str, usize)> =
-            (qualifiers.iter()).map(|q| (q.source.identifier(), q.start_offset)).collect();
+            (qualifiers.iter().chain(&modules)).map(|q| (q.source.identifier(), q.start_offset)).collect();
         let could_be_self = (som_parser::could_be_self(&ast).into_iter())
             .filter(|s| !left_out.contains(&(s.source.identifier(), s.start_offset)));
         self.warnings.extend(could_be_self.map(Warning::CouldBeSelf));
         let params = som_parser::needless_impl_params(&ast);
         self.warnings.extend(params.into_iter().map(Warning::NeedlessImplParams));
         self.warnings.extend(qualifiers.into_iter().map(Warning::NeedlessQualifier));
+        self.warnings.extend(modules.into_iter().map(Warning::NeedlessModule));
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let pointer_bytes = toolchain.target.pointer_bytes();
         let rounds = match self.library {

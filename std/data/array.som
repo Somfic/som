@@ -96,7 +96,7 @@ impl Array {
     pub prop is_full = .len == N
 
     @effect .len = 0
-    pub fn empty() -> Self = Array { items: Manual { value: zeroed() }, len: 0 }
+    pub fn empty() -> Self = Array { items: Manual { value: mem::zeroed() }, len: 0 }
 
     /// Adds `value` at the end: failing if there are `N` already.
     @effect .len += 1

@@ -3,7 +3,7 @@
 /// `use` inside a block brings a module in for the rest of that block only.
 fn test() -> i32 {
     use som::mem;
-    let p: *i32 = null<i32>();
+    let p: *i32 = mem::null<i32>();
     if p.is_null() 1 else 0
 }
 

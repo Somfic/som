@@ -25,7 +25,7 @@ pub fn print_failure(failure: &Failure) {
 }
 
 fn halt() {
-    c::fflush(null())
+    c::fflush(mem::null())
     c::abort()
 }
 

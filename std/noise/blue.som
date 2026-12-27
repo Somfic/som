@@ -145,13 +145,13 @@ pub fn blue_texels() -> List<Vec4> {
 
 /// `texel` (one number of a pixel's four) moved on by `frame` steps of the golden ratio: over the last 1024 frames, to stay exact. A pixel's numbers over frames
 /// are spread as evenly as numbers go, and the pixels side by side stay as unlike as the blue noise makes them.
-pub fn blue_per_frame(texel: f32, frame: u32) -> f32 = shifted(texel, (frame % 1024) as f32 * GOLDEN)
+pub fn blue_per_frame(texel: f32, frame: u32) -> f32 = noise::shifted(texel, (frame % 1024) as f32 * noise::GOLDEN)
 
 /// Two numbers for a sample that needs two, as `pair` makes them: each of `first` and `second` moved on each frame by a step of the R2 sequence, which covers a
 /// square as evenly as a sequence goes.
 pub fn blue_pair(first: f32, second: f32, frame: u32) -> Vec2 {
     let n = (frame % 1024) as f32
-    vec2(shifted(first, n * 0.7548776662), shifted(second, n * 0.5698402910))
+    vec2(noise::shifted(first, n * 0.7548776662), noise::shifted(second, n * 0.5698402910))
 }
 
 /// What a pass that is averaged over frames takes its numbers from: the blue noise pictures (`blue_texels`) on the GPU. Made once (`gpu.upload(&blue_texels())`), and copied
@@ -310,7 +310,7 @@ fn blurred_error(which: i32, frames: i32, blue: bool, texels: &List<Vec4>) -> f3
             let t = *(texels.get(blue_spot(x, y)) else &vec4(0.0, 0.0, 0.0, 0.0))
             let mut sum: f32 = 0.0
             for f in 0..frames {
-                let point = if blue { blue_pair(t.x, t.y, f) } else { pair(vec2(x as f32, y as f32), f) }
+                let point = if blue { blue_pair(t.x, t.y, f) } else { noise::pair(vec2(x as f32, y as f32), f) }
                 sum += sampled(which, point.x, point.y)
             }
             means[blue_spot(x, y)] = sum / frames as f32

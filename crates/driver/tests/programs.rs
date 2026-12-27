@@ -635,6 +635,9 @@ fn unused(files: &[(&str, &str)]) -> Vec<(String, String)> {
             som_driver::Warning::Unused(u) => {
                 Some((format!("{:?}", u.kind), u.faded[0].get_text().to_string()))
             }
+            som_driver::Warning::NeedlessModule(at) | som_driver::Warning::NeedlessQualifier(at) => {
+                Some((w.kind(), at.get_text().to_string()))
+            }
             _ => None,
         })
         .collect()
@@ -725,8 +728,7 @@ fn a_variant_with_a_value_nothing_names_is_unused() {
         "enum Header: string { Accept = \"accept\", Host = \"host\" }\n\
          fn main() -> i32 = (Header::Host as string).len as i32\n",
     )]);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(format!("{found:?}").contains("Accept"), "{found:?}");
+    assert_eq!(kinds(&found, "UnusedVariant"), ["Accept"]);
 }
 
 #[test]
@@ -734,11 +736,68 @@ fn a_use_nothing_is_named_through_is_unused() {
     let found = unused(&[
         (
             "main.som",
-            "use som::io\nuse som::gpu\nuse shapes\nfn main() { println(\"{shapes::area()}\") }\n",
+            "use som::io\nuse som::gpu\nuse shapes\nfn main() { io::println(\"{shapes::area()}\") }\n",
         ),
         ("shapes/lib.som", "pub fn area() -> i32 = 1\n"),
     ]);
     assert_eq!(kinds(&found, "UnusedImport"), ["use som::gpu"]);
+}
+
+#[test]
+fn a_module_named_where_the_name_alone_would_do_is_needless() {
+    let main = ("main.som", "use shapes\nfn main() -> i32 = shapes::two(1) + shapes::Kind::A.n()\n");
+    let one = (
+        "shapes/one.som",
+        "mod fn helper() -> i32 = 1\n\
+         mod @const LIMIT: i32 = 3\n\
+         pub enum Kind { A, B }\n\
+         impl Kind { pub fn n(&self) -> i32 = match self { A => 1, B => 2 } }\n",
+    );
+    let found = unused(&[
+        main,
+        one,
+        (
+            "shapes/two.som",
+            "pub fn two(LIMIT: i32) -> i32 {\n\
+                 let k: shapes::Kind = shapes::Kind::B\n\
+                 shapes::helper() + shapes::LIMIT + LIMIT + k.n()\n\
+             }\n",
+        ),
+    ]);
+    // `shapes::Kind`, a type; `shapes::Kind::` before a variant goes whole. Not the functions and
+    // constants, which are another file's.
+    assert_eq!(kinds(&found, "NeedlessModule"), ["shapes::"]);
+    assert_eq!(kinds(&found, "NeedlessQualifier"), ["shapes::Kind::", "shapes::Kind::"]);
+}
+
+#[test]
+fn a_module_is_needless_before_a_type_and_not_before_a_function() {
+    let found = unused(&[
+        (
+            "main.som",
+            "use som::io\nuse som::c\nuse shapes\n\
+             fn area() -> i32 = 2\n\
+             fn main() -> i32 {\n\
+                 let _f: io::File? = none\n\
+                 io::println(\"{area()}\")\n\
+                 som::mem::size_of<i32>() as i32 + shapes::area() + c::abs(-1) + shapes::Kind::A.n()\n\
+             }\n",
+        ),
+        ("shapes/lib.som", "pub fn area() -> i32 = 1\npub enum Kind { A }\nimpl Kind { pub fn n(&self) -> i32 = 1 }\n"),
+    ]);
+    // Another module's functions are always written with it; its types needn't be.
+    assert_eq!(kinds(&found, "NeedlessModule"), ["io::"]);
+    assert_eq!(kinds(&found, "UnusedImport"), Vec::<String>::new());
+}
+
+#[test]
+fn a_module_used_whole_is_needless_before_a_function() {
+    let used = |main: &str| unused(&[("main.som", main)]);
+    let found = used("use som::io::*\nfn main() { io::println(\"a\"); println(\"b\") }\n");
+    assert_eq!(kinds(&found, "NeedlessModule"), ["io::"]);
+    assert_eq!(kinds(&found, "UnusedImport"), Vec::<String>::new());
+    let found = used("use som::io::*\nfn main() {}\n");
+    assert_eq!(kinds(&found, "UnusedImport"), ["use som::io::*"]);
 }
 
 #[test]
@@ -982,7 +1041,7 @@ fn a_use_that_alone_brings_a_module_in_is_not_unused() {
     let found = unused(&[
         (
             "main.som",
-            "use som::io\nuse checks\nfn main() { println(\"{area()}\") }\n",
+            "use som::io\nuse checks\nfn main() { io::println(\"{area()}\") }\n",
         ),
         (
             "parts.som",

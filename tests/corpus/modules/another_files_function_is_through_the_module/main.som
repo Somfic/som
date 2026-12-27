@@ -1,0 +1,5 @@
+// expect: exit 42
+
+/// A module's own name needs no `use`, and a file's own functions are named alone.
+use shapes
+fn main() -> i32 = shapes::two()

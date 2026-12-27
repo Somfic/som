@@ -11,11 +11,11 @@ impl Alloc {
     pub prop capacity = .slots.capacity
 
     @effect .capacity = 0
-    pub fn empty() -> Self = Alloc { slots: null<T>().many(0) }
+    pub fn empty() -> Self = Alloc { slots: mem::null<T>().many(0) }
 
     @effect .capacity = capacity
     pub fn with_capacity(capacity: usize) -> Self {
-        let mut slots = null<T>().many(0)
+        let mut slots = mem::null<T>().many(0)
         slots.resize(capacity)
         Alloc { slots }
     }

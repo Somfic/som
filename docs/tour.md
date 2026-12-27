@@ -39,7 +39,7 @@ A program is a folder with a `main.som`. `som run hello` compiles it and runs it
 ```som
 use som::io
 
-println("Hello, world!")
+io::println("Hello, world!")
 ```
 
 ## 2. Values and numbers
@@ -63,7 +63,7 @@ let yes = true
 let total = small as i32 + answer
 let half = answer as f32 * ratio
 
-println("{count} {total} {half} {precise} {yes}")   // 10 242 21 640 true
+io::println("{count} {total} {half} {precise} {yes}")   // 10 242 21 640 true
 ```
 
 A whole number that `+`, `-` or `*` takes past what its type holds stops the program, saying where: `200 + 100` isn't a `u8`. Where going round or stopping at the end is what's meant, the operator says so: `+%`, `-%` and `*%` wrap round, as a hash wants, and `+|`, `-|` and `*|` stay at the end. Each has its `+%=` too. While compiling, a constant that goes past is an error.
@@ -87,26 +87,26 @@ let version = 1
 
 // `{…}` in text puts a value there: anything `Display`.
 let greeting = "Hello from {name} {version}, {name.len} letters long"
-println(greeting)
+io::println(greeting)
 
 // A number that's to be read again: as many digits as it takes. In text it has six at most.
-println("{(2.0 / 3.0).exact} {2.0 / 3.0}")   // 0.6666667 0.666667
+io::println("{(2.0 / 3.0).exact} {2.0 / 3.0}")   // 0.6666667 0.666667
 
 // Text joins with `+`, and compares with `==`.
 let shout = name + "!"
-if shout == "som!" { println(shout) }
+if shout == "som!" { io::println(shout) }
 
 // Pieces of it, and its bytes.
 let world = "hello, world".slice(7, 12) else ""
 let mut ls = 0
 for b in "hello".bytes if b == 'l' as u8 { ls += 1 }
 let trimmed = "  padded  ".trim()
-println("{world} {ls} {trimmed}")   // world 2 padded
+io::println("{world} {ls} {trimmed}")   // world 2 padded
 
 // Text in quotes is lent on its own where a `&string` is asked for; a variable is lent with `&`.
 let sep = "/"
 let parts = "usr/bin".split("/")
-println("{parts.len == "usr/bin".split(&sep).len}")
+io::println("{parts.len == "usr/bin".split(&sep).len}")
 ```
 
 ## 4. Functions
@@ -131,7 +131,7 @@ fn double(x: i32) = x * 2
 
 /// Nothing to give: no `->`. A block without one gives nothing, whatever its last line is.
 fn greet(name: string) {
-    println("Hi, {name}")
+    io::println("Hi, {name}")
 }
 
 /// Functions can share a name, told apart by what they take.
@@ -148,11 +148,11 @@ fn countdown(mut n: i32) -> i32 {
 }
 
 greet("som")
-println("{add(2, 3)} {square(4)} {double(4)} {countdown(5)}")   // 5 16 8 0
-println(describe(1))
-println(describe(true))
-println(welcome("som"))              // Welcome, som
-println(welcome("som", "Hi again"))  // Hi again, som
+io::println("{add(2, 3)} {square(4)} {double(4)} {countdown(5)}")   // 5 16 8 0
+io::println(describe(1))
+io::println(describe(true))
+io::println(welcome("som"))              // Welcome, som
+io::println(welcome("som", "Hi again"))  // Hi again, som
 ```
 
 ## 5. Control flow
@@ -168,14 +168,14 @@ let n = 7
 // apart from the condition by a space: `if n < 0 -1 else 1`, `if n < 10 (n * 2) else 0`.
 let size = if n > 5 { "big" } else { "small" }
 let parity = if n % 2 == 0 "even" else "odd"
-println("{size} and {parity}")
+io::println("{size} and {parity}")
 
 // `for` over a range: 0, 1, 2, 3, 4.
 let mut sum = 0
 for i in 0..5 { sum += i }
 
 // A condition after the range only runs the body when it holds.
-for i in 0..10 if i % 3 == 0 { println("{i} divides by 3") }
+for i in 0..10 if i % 3 == 0 { io::println("{i} divides by 3") }
 
 // `while`, and `loop` until a `break`.
 let mut x = 1
@@ -185,7 +185,7 @@ loop {
     tries += 1
     break if tries == 3
 }
-println("{sum} {x} {tries}")   // 10 128 3
+io::println("{sum} {x} {tries}")   // 10 128 3
 ```
 
 ## 6. Arrays, slices, lists and maps
@@ -213,7 +213,7 @@ let [first, _, third] = [7, 8, 9]       // a variable for each of its values; `_
 for n, i in numbers { numbers[i] = n + 1 }
 
 // Tuples, taken apart as their turn comes; with `, i` after the names, their place too.
-for (name, count), i in [("ants", 3), ("bees", 5)] { println("{i}: {count} {name}") }
+for (name, count), i in [("ants", 3), ("bees", 5)] { io::println("{i}: {count} {name}") }
 
 // An index that might not be in range is asked for: `get` gives `none` past the end.
 let past = numbers.get(9) else -1
@@ -229,7 +229,7 @@ let last = list.pop() else 0
 // Lists of lists can be written out, however long each is; `join` makes one text of what a list holds.
 let faces: List<List<i32>> = [[0, 1, 2, 3], [1, 4, 2]]
 let first_face = faces.get(0) else @fail "there are two"
-println("{first_face.join(", ")}")
+io::println("{first_face.join(", ")}")
 
 // A map finds a value by its key.
 let mut ages: Map<string, i32> = Map::empty()
@@ -237,13 +237,13 @@ ages.insert("Ada", 36)
 ages.insert("Alan", 41)
 let name = "Ada"
 let age = ages.get(&name)               // `none` if the key isn't there
-if age { println("{name} is {*age}") }
+if age { io::println("{name} is {*age}") }
 let alan = ages.remove("Alan") else 0   // taken out, with its value; `swap_remove` is faster, and reorders
 
 // Each with its position.
-for x in list.with_index() { println("{x.index}: {x.value}") }
+for x in list.with_index() { io::println("{x.index}: {x.value}") }
 
-println("{alan} {first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
+io::println("{alan} {first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
 ```
 
 ## 7. Structs and methods
@@ -278,13 +278,13 @@ impl Rect {
 let mut r = Rect { w: 3.0, h: 4.0 }
 r.grow(1.0)
 let s = Rect::square(2.0)
-println("{r.area()} {r.is_square} {s.is_square}")   // 20 false true
+io::println("{r.area()} {r.is_square} {s.is_square}")   // 20 false true
 
 // Fields given by a variable of the same name.
 let w = 1.0
 let h = 2.0
 let thin = Rect { w, h }
-println("{thin.area()}")
+io::println("{thin.area()}")
 ```
 
 A field can have a default, `= value` after its type. A literal that leaves the field out gets that value, worked out again each time one is made, so two values never share one list. A field that's left out and has no default is an error, as before. A private field with a default doesn't stop other modules making the struct: they leave it out, and it's its default. `..base` gives every field left out, defaults or not. `default()` is what any type with a `Default` starts as (`0`, `false`, `""`, an empty list), the type expected there deciding which: `tabs: List<string> = default()`, or `let s: string = default()`.
@@ -375,7 +375,7 @@ enum Animal {
 }
 
 let shapes = [Shape::Circle(1.0), Shape::Rect { w: 2.0, h: 3.0 }, Shape::Empty]
-for s in &shapes { println("{area(s)}") }
+for s in &shapes { io::println("{area(s)}") }
 
 // `_` stands for the rest.
 let facing = Direction::West.turned_right()
@@ -385,7 +385,7 @@ let up = match facing {
 }
 
 let pet = Animal::Cat { name: "Tom", lives: 9 }
-println("{up} {is_upright(&Direction::South)} {pet.name}")
+io::println("{up} {is_upright(&Direction::South)} {pet.name}")
 ```
 
 A variant can have a value, of the type after the enum's name, which can be any type. `as` gives it, and nothing else does: `"{header}"` is still the variant's name, and a `Header` where a `string` is expected is an error. Integers can be left out, and count on from the one before, the first being 0; with any other type each variant has one. The enum has a `Cast` to that type, so it goes where a `T is Cast<string>` is asked for.
@@ -456,15 +456,15 @@ let at = find(&numbers, 15) else 99
 // Inside an `if` that checks it, it's the value itself.
 let maybe = find(&numbers, 23)
 if maybe {
-    println("found at {maybe}")
+    io::println("found at {maybe}")
 } else {
-    println("not there")
+    io::println("not there")
 }
 
 // `else` can also leave.
 let user = User { name: "Ada", nickname: none }
 let called = user.nickname else user.name
-println("{at} {called}")
+io::println("{at} {called}")
 
 /// In a function that gives an optional, `?` passes `none` on: `x?` is `x else return none`.
 fn sum_of_first_two(numbers: &List<i32>) -> i32? = *numbers.get(0)? + *numbers.get(1)?
@@ -508,21 +508,21 @@ fn check(age: u32) -> u32! {
 
 // The program can fail too: `?` here prints why, and exits with 1.
 let age = parse_age("42")?
-println("{age}")
+io::println("{age}")
 
 // `else` gives a fallback, `else e =>` names the failure.
 let bad = parse_age("old") else e => {
-    println("error: {e}")
+    io::println("error: {e}")
     0
 }
 
 match check(12) {
-    age => println("ok, {age}"),
-    fail TooYoung { age } => println("{age} is too young"),
-    fail e => println("{e}"),
+    age => io::println("ok, {age}"),
+    fail TooYoung { age } => io::println("{age} is too young"),
+    fail e => io::println("{e}"),
 }
 
-let total = ages(&["30", "x"]) else e => { println("{e}"); 0 }
+let total = ages(&["30", "x"]) else e => { io::println("{e}"); 0 }
 ```
 
 ## 11. Ownership and references
@@ -548,17 +548,17 @@ fn origin(p: &mut Point) { *p = Point { x: 0, y: 0 } }
 struct Say { text: string }
 
 impl Drop for Say {
-    fn drop(&mut self) { println("bye {.text}") }
+    fn drop(&mut self) { io::println("bye {.text}") }
 }
 
 let mut numbers: List<i32> = List::empty()
 add_one(&mut numbers)
 add_one(&mut numbers)
-println("{length(&numbers)}")      // 2
+io::println("{length(&numbers)}")      // 2
 let n = consume(numbers)           // `numbers` is moved: using it now is an error
 
 origin(out p)
-println("{n} {p.x}")
+io::println("{n} {p.x}")
 
 let a = Say { text: "a" }
 let b = Say { text: "b" }
@@ -584,7 +584,7 @@ fn total(node: Rc<Node>) -> i32 {
 let last: Rc<Node> = Rc::new(Node { value: 4, next: none })
 let first = Rc::new(Node { value: 3, next: last })
 let also = Rc::new(Node { value: 1, next: last })   // `last` is shared, not moved
-println("{total(first)} {total(also)}")            // 7 5
+io::println("{total(first)} {total(also)}")            // 7 5
 ```
 
 An `Arc<T>` is an `Rc<T>` that more than one thread may use.
@@ -686,7 +686,7 @@ stack.push("b")
 let top = stack.pop() else ""
 
 let small: Buffer<16> = Buffer::new()
-println("{top} {small.capacity()} {sum([1, 2, 3])} {largest(2.5, 1.0)}")   // b 16 6 2.5
+io::println("{top} {small.capacity()} {sum([1, 2, 3])} {largest(2.5, 1.0)}")   // b 16 6 2.5
 ```
 
 With arguments, an `impl` is of those alone: `impl Stack<i32>`. A name in them that isn't a type is a parameter once `where` names it, so a misspelled one is an error: `impl Hash for [T; N] where T is Hash, N: usize`, `impl Share for &T where T`. A bare name is every one even where the struct's parameters have defaults: a `Color` is a `Color<Opaque>`, but `impl Color` is of the translucent ones too, and `impl Color<Opaque>` isn't.
@@ -738,12 +738,12 @@ impl Display for Vec2 {
 }
 
 let squares = [Square { side: 1.0 }, Square { side: 2.0 }]
-println("{total(&squares)}")                         // 5
-println(Circle { r: 1.0 }.describe())
-println(Square { side: 3.0 }.describe())
+io::println("{total(&squares)}")                         // 5
+io::println(Circle { r: 1.0 }.describe())
+io::println(Square { side: 3.0 }.describe())
 
 let v = Vec2 { x: 1.0, y: 2.0 } + Vec2 { x: 3.0, y: 4.0 }
-println("{v}")                                       // (4, 6)
+io::println("{v}")                                       // (4, 6)
 ```
 
 A program implements a trait only where the trait or the type is its own: its own `Shape` for
@@ -770,26 +770,26 @@ fn apply<F is fn(i32) -> i32>(f: F, x: i32) -> i32 = f(x)
 
 struct Button { clicks: i32, on_click: fn(i32) -> i32 }
 
-println("{twice(double, 3)}")                       // 12
+io::println("{twice(double, 3)}")                       // 12
 
 let step = 5
 let add_step = (x: i32) => x + step
-println("{apply(add_step, 1)}")                     // 6
+io::println("{apply(add_step, 1)}")                     // 6
 
 // Iterators take closures too: `n => …` for short.
 let numbers = [1, 2, 3, 4, 5, 6]
 let evens = numbers.count(n => n % 2 == 0)
 let doubled: i32 = numbers.where(n => n > 3).map(n => n * 2).sum()
-println("{evens} {doubled}")                        // 3 30
+io::println("{evens} {doubled}")                        // 3 30
 
 // A field can hold a function, and be called like a method.
 let button = Button { clicks: 0, on_click: double }
-println("{button.on_click(21)}")                    // 42
+io::println("{button.on_click(21)}")                    // 42
 
 // A generic function is a value once its type arguments are written: `identity<i32>`, not called.
 fn identity<T>(x: T) -> T = x
 let same: fn(i32) -> i32 = identity<i32>
-println("{same(7)}")                                // 7
+io::println("{same(7)}")                                // 7
 ```
 
 ## 16. any
@@ -819,7 +819,7 @@ let mut voices: List<any Speak> = List::empty()
 voices.push(Dog {})
 voices.push(Robot { id: 1 })
 voices.push(pick(false))
-for v in &voices { println(v.speak()) }
+for v in &voices { io::println(v.speak()) }
 ```
 
 ## 17. Aliases and distinct types
@@ -842,7 +842,7 @@ let grid: Grid = [[0; 3]; 3]
 let d = 100.0 as Meters
 let t = 9.58 as Seconds
 let further = d + d               // its operators give a `Meters` back
-println("{speed(further, t)} {grid.len}")
+io::println("{speed(further, t)} {grid.len}")
 // `speed(t, d)` doesn't compile.
 ```
 
@@ -904,6 +904,8 @@ Who sees a name is said in front of it, four ways:
 
 `as` calls any module by another name where it's used, whatever it is: `use wgpu as gpu3d` makes it `gpu3d::Gpu`, `use som::io as out` makes it `out::println`, and `use extern "stb" as image2d` a C library's `image2d::stbi_load`. Renamed, it isn't called by its own name too. `pub use … as …` passes the name on.
 
+A function or constant of another module is always written with it: `io::println` after `use som::io`, `c::puts` after `use som::c`. So is one of another file of the same module, which needs no `use`: `shapes::area()` in a second file of `shapes`. Alone, a name is this file's. The files beside `main.som` are the exception, as their module has no name. Its structs, enums and traits can be named alone, `File` for `io::File`, if nothing nearer has that name. `use som::io::*` gives those alone too: `println`, and `io::println` as well. What's there without a `use`, like `assert` and `vec3`, is named alone too.
+
 ## 19. Contracts
 
 Contracts are proven while compiling, not checked as the program runs. `@require` is what a function needs from its callers. `@contract` is what a function gives back, or what always holds for a struct. The same prover checks every `[i]`.
@@ -946,7 +948,7 @@ let at = slot(13, table.len)
 let mut c = Counter::new(1)
 c.add()
 c.add()
-println("{sum(&numbers)} {last(&numbers)} {table[at]} {c.count}")   // 14 5 0 1
+io::println("{sum(&numbers)} {last(&numbers)} {table[at]} {c.count}")   // 14 5 0 1
 // `last` of an empty array doesn't compile: "`(&empty).len > 0` is false here".
 ```
 
@@ -990,7 +992,7 @@ impl Door<Closed> {
 }
 
 impl Door<Open> {
-    fn walk_through(&self) { println("through the {.name} door") }
+    fn walk_through(&self) { io::println("through the {.name} door") }
     fn close(self) -> Door<Closed> = Door { name: self.name }
 }
 
@@ -1050,11 +1052,11 @@ fn kind<N: usize>(values: &[i32; N]) -> string {
 
 struct Point { x: i32, y: i32 }
 
-println("{FIB_19} {SQUARES[9]} {@fib(20)}")          // `@fib(…)` runs it here, while compiling
+io::println("{FIB_19} {SQUARES[9]} {@fib(20)}")          // `@fib(…)` runs it here, while compiling
 let p = Point { x: 1, y: 2 }
-println(describe(&p))                               // x=1 y=2
-for name in &color_names() { println(name) }
-println(kind(&[1, 2, 3]))
+io::println(describe(&p))                               // x=1 y=2
+for name in &color_names() { io::println(name) }
+io::println(kind(&[1, 2, 3]))
 ```
 
 ## 22. Tests
@@ -1096,28 +1098,28 @@ A som function is given to C as a callback by its name, where the header says wh
 /// structs, enums and constants, checked like any other code, and linked with the library.
 use extern "raylib"
 
-init_window(800, 450, "bouncing")
-set_target_fps(60)
+raylib::init_window(800, 450, "bouncing")
+raylib::set_target_fps(60)
 
 let mut x: f32 = 400.0
 let mut y: f32 = 225.0
 let mut dx: f32 = 4.0
 let mut dy: f32 = 3.0
 
-while !window_should_close() {
+while !raylib::window_should_close() {
     x += dx
     y += dy
     if x < 20.0 || x > 780.0 { dx = -dx }
     if y < 20.0 || y > 430.0 { dy = -dy }
-    if is_key_pressed(KeyboardKey::Space as i32) { dx = dx * 1.5 }
+    if raylib::is_key_pressed(KeyboardKey::Space as i32) { dx = dx * 1.5 }
 
-    begin_drawing()
-    clear_background(Color::RAYWHITE)       // `#define`d colours are constants on `Color`
-    draw_circle(x as i32, y as i32, 20.0, Color::MAROON)
-    draw_text("space to speed up", 10, 10, 20, Color::DARKGRAY)
-    end_drawing()
+    raylib::begin_drawing()
+    raylib::clear_background(Color::RAYWHITE)       // `#define`d colours are constants on `Color`
+    raylib::draw_circle(x as i32, y as i32, 20.0, Color::MAROON)
+    raylib::draw_text("space to speed up", 10, 10, 20, Color::DARKGRAY)
+    raylib::end_drawing()
 }
-close_window()
+raylib::close_window()
 ```
 
 ## 24. Shaders
@@ -1188,23 +1190,23 @@ fn seed() -> u32 {
 let mut random = Random::new(seed())
 let secret = random.below(20) + 1
 let mut tries = 6
-println("Guess a number between 1 and 20.")
+io::println("Guess a number between 1 and 20.")
 loop {
-    let line = read_line() else return 1
+    let line = io::read_line() else return 1
     let guess = u32::parse(line.trim()) else {
-        println("That wasn't a valid number, try again.")
+        io::println("That wasn't a valid number, try again.")
         continue
     }
     if guess == secret {
-        println("You Win!")
+        io::println("You Win!")
         break
     }
-    println(if guess < secret "Too Small" else "Too Large")
+    io::println(if guess < secret "Too Small" else "Too Large")
     tries = tries - 1
     if tries == 0 {
-        println("Game Over - the number was {secret}")
+        io::println("Game Over - the number was {secret}")
         break
     }
 }
-println("Thank you for playing!")
+io::println("Thank you for playing!")
 ```
