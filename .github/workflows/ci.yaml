@@ -233,7 +233,7 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-          cache-key: tidy
+          cache-key: tidy-only # not `tidy`, whose cache is full of the tests it used to run
           cache-size-limit: 1024
 
       - uses: actions/download-artifact@v4
@@ -368,6 +368,36 @@ jobs:
           else
             gh api "$comments/$PR/comments" -F body=@"$body" > /dev/null
           fi
+
+  # Most caches are saved under a new name by each push, and only the newest is restored. The older ones
+  # would fill what GitHub keeps for a repository, and push out those only a release uses. So the
+  # newest two of each kind stay, of this branch's. The crates' (`v0-rust-…`) and the bindings'
+  # aren't of a push, and are left alone.
+  caches:
+    name: clean up caches
+    needs: [build, bindings, tidy, test]
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete all but the newest two of each kind
+        run: |
+          # A kind is the name without what's the run's: its number, or the commit (and for target/,
+          # what it was built with).
+          gh cache list --ref "$GITHUB_REF" --limit 1000 --json id,key,createdAt --jq '
+            map(select(.key | test("^(setup-zig-cache|target|corpus)-"))
+              | .kind = (.key | sub("-[0-9]+-[0-9]+$"; "") | sub("^(?<kind>(target|corpus)-[^-]+)-.*$"; .kind)))
+            | group_by(.kind)[] | sort_by(.createdAt) | reverse | .[2:][] | "\(.id)\t\(.key)"' > old.tsv
+          while IFS=$'\t' read -r id key; do
+            echo "$key"
+            # GitHub may have deleted it already.
+            gh cache delete "$id" || true
+          done < old.tsv
 
   # `main` releases stable versions, `dev` releases alphas of the next one. See ./action. Made
   # from what the tests passed with, tidied: so the tidying is in this release, not the next.
