@@ -1,0 +1,51 @@
+// expect: exit 42
+
+/// `x else y` and `x?` share what a variable or a field holds, also behind a reference, and
+/// leave it usable. What a function has just made is moved. Every copy is dropped once.
+struct Counted { count: *i32 }
+
+impl Share for Counted {
+    fn share(self: &Counted) -> Counted {
+        self.count.put(self.count.take() + 1)
+        Counted { count: self.count }
+    }
+}
+
+impl Drop for Counted {
+    fn drop(self: &mut Counted) { self.count.put(self.count.take() - 1) }
+}
+
+struct Holder { counted: Counted? }
+
+impl Holder {
+    fn held(&self) -> Counted = .counted else @fail "it holds one"
+
+    fn passed(&self) -> Counted? {
+        let counted = .counted?
+        counted
+    }
+}
+
+fn made(count: *i32) -> Counted? {
+    count.put(count.take() + 1)
+    Counted { count }
+}
+
+fn main() -> i32 {
+    let mut count = 1
+    let at = &mut count as *i32
+    let holder = Holder { counted: Counted { count: at } }
+    {
+        let a = holder.held()
+        if at.take() != 2 { return 1 }
+        let b = holder.passed()
+        if at.take() != 3 { return 2 }
+        let c = b else return 3
+        let d = b else return 4
+        if at.take() != 5 { return 5 }
+        let e = made(at) else return 6
+        if at.take() != 6 { return 7 }
+    }
+    if at.take() != 1 { return 8 }
+    42
+}

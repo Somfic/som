@@ -448,6 +448,27 @@ fn main() -> i32 = pick(none, 2)
     );
 }
 
+/// Text is shared out of a field behind a reference, written either way.
+#[test]
+fn if_else_of_a_field_behind_a_reference() {
+    let source = "\
+struct Url { path: string? }
+impl Url {
+    fn target(&self) -> string {
+        let target = if .path { .path } else { \"/\" }
+        target
+    }
+}
+fn main() -> i32 = Url { path: \"/a\" }.target().len as i32
+";
+    let main = [("main.som", source)];
+    let fixed = fixed(&main, "IfElse");
+    assert_eq!(
+        fixed[0],
+        source.replace("if .path { .path } else { \"/\" }", ".path else \"/\"")
+    );
+}
+
 #[test]
 fn needless_interpolation() {
     // Not of what isn't a `string`, nor with more text around it.

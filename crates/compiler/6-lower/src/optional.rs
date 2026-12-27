@@ -236,9 +236,39 @@ impl FnBuilder<'_, '_> {
                 });
                 Operand::Move(Place::local(reference))
             }
-            None => self.read(place.project(Projection::Field(1)), ty),
+            None => {
+                self.current = some_block;
+                self.read_held(expr, place.project(Projection::Field(1)), ty, span)
+            }
         };
         (value, some_block, none_block)
+    }
+
+    /// The value at `place`, which `optional` holds, taken out of it. One that's still there
+    /// after, in a variable or a field, is read as any other: a `Share` value is shared. One
+    /// that was only made here moves.
+    pub(super) fn read_held(
+        &mut self,
+        optional: Id<Expr>,
+        place: Place,
+        ty: TypeId,
+        span: Span,
+    ) -> Operand {
+        if self.stays(optional) {
+            self.read_at(place, ty, span)
+        } else {
+            self.read(place, ty)
+        }
+    }
+
+    /// Whether what `expr` gives is kept somewhere, rather than made by it.
+    fn stays(&mut self, expr: Id<Expr>) -> bool {
+        match &self.l.ast.exprs[expr] {
+            Expr::Var(_) | Expr::Deref(_) => true,
+            Expr::Field { .. } | Expr::Index { .. } => !self.is_prop(expr),
+            Expr::Propagate(optional) => self.is_optional(*optional) && self.stays(*optional),
+            _ => false,
+        }
     }
 
     /// The place of `optional?`, in a function that gives an optional: the value `optional`
