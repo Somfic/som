@@ -1789,3 +1789,33 @@ False errors (safe, but rejected):
       `gpu::uniform_bytes<F>()` that it writes, as it does `each_uniform`, would let `fill` and `draw` say `@require gpu::uniform_bytes<F>() <= UNIFORM_BYTES`. A `@contract` on `Packing` itself can't do it: `pack` gets it
       as a raw pointer from a closure, and how many values it's called with isn't known there. The limit could go up too: WebGPU promises 64 KB. Workaround: the storms are in a `gpu::Buffer`.
 - [ ] A method can't be called `or`, as that's a keyword: `stands.or(found)`. After a `.` it could be a name.
+
+### Found showing what an animal thinks in tria's planet (2026-12-26)
+
+- [ ] **A closure that captures a narrowed optional field of a local makes C that doesn't compile.** `som check` says nothing, `som run` ends in "the C compiler rejected the generated code":
+  ```som
+  use som::io
+  struct Seen { names: List<string>, kinds: List<u32> }
+
+  impl Seen {
+      fn name_of(&self, k: u32) -> string = *(.names.get(k as usize) else &"none")
+  }
+
+  struct Holder { seen: Seen? }
+
+  fn main() {
+      let holder = Holder { seen: Seen { names: ["one", "two"], kinds: [1, 0] } }
+      if holder.seen {
+          let kinds = &holder.seen.kinds
+          let called = (kind: u32) => holder.seen.name_of(*(kinds.get(kind as usize) else &0))
+          println(called(0))
+      }
+  }
+  ```
+  The capture is typed as what it's narrowed to and given the address of the optional: `struct closure called = {&holder.seen, kinds}` is "`struct Seen *` with an expression of type `struct som_opt_Seen *`". In
+  the closure it then reads the optional's `seen` once more: `struct Seen* _3 = &_1->seen->kinds`. Expected: "two". It works when `holder` is a `&Holder`. Workaround: a method in place of the closure.
+
+### Found building dragons in tria's `packages/creature` (2026-12-26)
+
+- [ ] **A package that doesn't check is reported as another one that's missing.** While `packages/creature` had an error of its own (a constant defined twice), `som check example/planet`, which uses it, said only "module `cui` not found" at `use cui` in `badges.som`.
+  `cui` comes in through `local("../..")`, and was found again as soon as `creature` checked, with nothing changed about the packages. Expected: the error in `creature`. Workaround: check each local package by itself.
