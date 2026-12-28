@@ -70,53 +70,35 @@ pub struct Shaders<V, F> {
 /// vertex shader passes on) and giving a colour. The uniforms are in one buffer, binding 0 of
 /// group 0, laid out in the order `each_uniform` gives them; the sampler is binding 1, the one
 /// `sample_smooth` uses binding 2, and each texture and buffer the next.
-pub fn fragment<F>(_entry: F) -> string {
-    // The compiler gives each use the shader's source instead.
-    panic("`fragment` takes a shader by its name, `fragment(wobble)`, or a closure written as one")
-}
+pub fn fragment<F>(entry: F) -> string = @builtin
 
 /// The source of vertex shader `entry` in WGSL: `vs_main`, run for each corner of what's
 /// drawn. `entry` is a function named where it's passed, taking a struct of the corner's
 /// numbers (and a `&` to a struct of uniforms, or an instance's), and giving a `Vertex<S>`:
 /// where the corner lands, and the `S` its fragment shader is given. Its uniforms are laid out
 /// as a fragment shader's.
-pub fn vertex<F>(_entry: F) -> string {
-    // The compiler gives each use the shader's source instead.
-    panic("`vertex` takes a shader by its name, `vertex(placed)`")
-}
+pub fn vertex<F>(entry: F) -> string = @builtin
 
 /// The source of compute kernel `entry` in WGSL, as `fragment` gives a fragment shader's:
 /// `cs_main`, run once for each item of the buffer it fills (binding after every other), giving
 /// it. `entry` is a closure, `(i) => …`, or a function named where it's passed, given the item's
 /// index. Its uniforms are as a shader's; a `Buffer` among them is read with `get`. Each group
 /// of threads is 64: dispatch the buffer's length divided by 64, rounded up.
-pub fn compute<F>(_entry: F) -> string {
-    // The compiler gives each use the kernel's source instead.
-    panic("`compute` takes a kernel by its name, `compute(step)`, or a closure written as one")
-}
+pub fn compute<F>(entry: F) -> string = @builtin
 
 /// The source of fragment shader `entry`, as `fragment` gives it, for a GPU that traces rays
 /// itself: its `@if GPU_SUPPORTS_RAY_QUERIES`s, and those of what it calls, take their first
 /// branch. The host loads this one where the GPU has ray queries, and `fragment`'s elsewhere.
 /// The same as `fragment`'s where nothing it reaches asks.
-pub fn fragment_with_ray_queries<F>(_entry: F) -> string {
-    // The compiler gives each use the shader's source instead.
-    panic("`fragment_with_ray_queries` takes a shader by its name, or a closure written as one")
-}
+pub fn fragment_with_ray_queries<F>(entry: F) -> string = @builtin
 
 /// The source of vertex shader `entry`, as `vertex` gives it, for a GPU that traces rays
 /// itself, as `fragment_with_ray_queries` is to `fragment`.
-pub fn vertex_with_ray_queries<F>(_entry: F) -> string {
-    // The compiler gives each use the shader's source instead.
-    panic("`vertex_with_ray_queries` takes a shader by its name")
-}
+pub fn vertex_with_ray_queries<F>(entry: F) -> string = @builtin
 
 /// The source of compute kernel `entry`, as `compute` gives it, for a GPU that traces rays
 /// itself, as `fragment_with_ray_queries` is to `fragment`.
-pub fn compute_with_ray_queries<F>(_entry: F) -> string {
-    // The compiler gives each use the kernel's source instead.
-    panic("`compute_with_ray_queries` takes a kernel by its name, or a closure written as one")
-}
+pub fn compute_with_ray_queries<F>(entry: F) -> string = @builtin
 
 extern {
     fn som_hot_current(source: cstr) -> *
@@ -157,40 +139,31 @@ impl Compiled {
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.
 @contract result < gpu::GROUP
-pub fn lane() -> usize {
-    // On the GPU the compiler gives the lane instead: this is never run there.
-    @if GPU {
-        return 0
-    } else {
-        panic("a kernel's lane is only on the GPU")
-    }
-}
+pub fn lane() -> usize = @builtin
 
 /// Which group this thread is in: its first thread's index over `GROUP`.
-pub fn group() -> usize = on_gpu()
+pub fn group() -> usize = @builtin
 
 /// `value`, a uniform that picks which version of the shader is run: what `@variant if u.shadows { … }` and `@variant match u.kind { … }` go by, and written by them. The shader is
 /// compiled once for each value it's drawn with, and only has the code of the way that goes. A `bool`, a `u32` or an `i32`.
-pub fn variant<T>(value: T) -> T = value
+pub fn variant<T>(value: T) -> T {
+    @if GPU {
+        @builtin
+    } else {
+        value
+    }
+}
 
 /// Waits for every thread of the group to get here, and for what each put in `Shared` memory
 /// before it to be there for all. Every thread of the group has to reach it, the same number
 /// of times: not in an `if` only some take, or a loop only some go round.
-pub fn barrier() {
-    @if !GPU {
-        panic("a barrier is only on the GPU")
-    }
-}
+pub fn barrier() -> () = @builtin
 
 /// Throws away the pixel a fragment shader is working on: nothing of it is drawn, and it's no
 /// nearer than what was there before, so what's behind it shows. For a leaf's edges, where its
 /// picture says there's nothing: `if mask.sample(uv).r < 0.5 { discard() }`. Only in a fragment
 /// shader.
-pub fn discard() {
-    @if !GPU {
-        panic("a pixel is only discarded on the GPU")
-    }
-}
+pub fn discard() -> () = @builtin
 
 /// How much `x` changes from this pixel to the next across the screen, and to the next down it: for how
 /// big a pixel is on a surface, in its picture or in the world. Only in a fragment shader, and only where
@@ -207,33 +180,9 @@ pub fn changes(x: f32) -> Vec2 {
 /// at the pixel's middle (`(0.5, 0.5)` for the first): to read what a kernel made for the same
 /// pixel, `surfaces.get(vec2i(gpu::pixel().x as i32, gpu::pixel().y as i32))`. Only in a
 /// fragment shader.
-pub fn pixel() -> Vec2 {
-    // On the GPU the compiler gives the pixel instead: this is never run there.
-    @if GPU {
-        return vec2(0.0, 0.0)
-    } else {
-        panic("a pixel is only on the GPU")
-    }
-}
+pub fn pixel() -> Vec2 = @builtin
 
 /// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
 /// for what differs between them, a place or a colour, read from a `Buffer` it captures,
 /// `models.get(gpu::instance() as usize)`. Only in a vertex shader.
-pub fn instance() -> u32 {
-    // On the GPU the compiler gives the instance instead: this is never run there.
-    @if GPU {
-        return 0
-    } else {
-        panic("an instance is only on the GPU")
-    }
-}
-
-/// What an `Atomic`'s change gives on the CPU, which never has one to change.
-mod fn on_gpu<T>() -> T {
-    // On the GPU the compiler changes the item instead: this is never run there.
-    @if GPU {
-        return som::mem::zeroed()
-    } else {
-        panic("an Atomic is only read and changed on the GPU")
-    }
-}
+pub fn instance() -> u32 = @builtin

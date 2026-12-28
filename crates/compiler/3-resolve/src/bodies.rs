@@ -585,7 +585,9 @@ impl<'a> Resolver<'a> {
             }
         }
         if let Some(body) = func.body {
+            self.cx.in_builtin = self.names.builtin(self.names.func(id)).is_some();
             self.resolve_expr(body);
+            self.cx.in_builtin = false;
         }
         self.pop_scope();
     }
@@ -741,6 +743,12 @@ impl<'a> Resolver<'a> {
             }
             Expr::InPlace(c) => {
                 self.define_local_const(*c);
+            }
+            Expr::Builtin => {
+                if !self.cx.in_builtin {
+                    let span = self.ast.exprs.span(id).clone();
+                    self.errors.push(ResolveError::NotBuiltin { span });
+                }
             }
             Expr::Hole
             | Expr::Impossible

@@ -24,15 +24,6 @@ impl Lowerer<'_> {
             .expect("checked: the trait has the method")
     }
 
-    /// `som::mem::forget`, which gives up a value without dropping it.
-    pub(super) fn forget_func(&self) -> Option<Id<Func>> {
-        (self.ast.funcs.iter()).map(|(id, _)| id).find(|&id| {
-            let def = self.names.func(id);
-            &*self.ast.funcs[id].name.name == som_lang::FORGET
-                && &*self.ast.modules[self.names.def(def).module].name == som_lang::MEM_MODULE
-        })
-    }
-
     pub(super) fn lang_method(&self, lang: LangTrait) -> Id<Func> {
         let trait_ = self
             .names
@@ -263,6 +254,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         Some(id)
@@ -307,6 +299,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         // `T`'s `eq` takes the `&T`s these refer to.
@@ -401,6 +394,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         let inner_eq = self.instance(func, vec![inner]);

@@ -100,6 +100,8 @@ pub enum ResolveError {
     ConstNotKnown { span: Span },
     /// `@test` on a method: a test is a function of its own.
     TestIsMethod { span: Span },
+    /// `@builtin` in a function the compiler doesn't make.
+    NotBuiltin { span: Span },
     /// `parses_hex()` where `parses_hex` is a `@test`: only the test runner calls one.
     TestCalled {
         name: String,
@@ -343,6 +345,14 @@ impl ResolveError {
                 return Diagnostic::error("a constant's value has to be known while compiling")
                     .with_label(Label::primary(span.clone(), "only known when the program runs"))
                     .with_hint("it's worked out while compiling, before the function runs: its parameters and variables don't have values yet");
+            }
+            ResolveError::NotBuiltin { span } => {
+                return Diagnostic::error(msg![
+                    code(som_lang::Builtin::Builtin.name()),
+                    " is only for the standard library's functions that the compiler makes"
+                ])
+                .with_label(Label::primary(span.clone(), "the compiler has nothing to put here"))
+                .with_hint("write what the function does");
             }
             ResolveError::TestIsMethod { span } => {
                 return Diagnostic::error(msg![code("@test"), " is for a function of its own"])

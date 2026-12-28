@@ -319,12 +319,13 @@ impl Parser<'_> {
         );
     }
 
-    /// `@impossible`, the built-in that's a value.
+    /// `@impossible` and `@builtin`, the built-ins that are values.
     fn parse_builtin_value(&mut self, start: &Span) -> Option<Expr> {
         let text = self.peek_token().text.clone();
         self.advance();
         match Builtin::from_name(&text) {
             Some(Builtin::Impossible) => Some(Expr::Impossible),
+            Some(Builtin::Builtin) => Some(Expr::Builtin),
             // Written out by the `@for f in T` around it; anywhere else, there's no `f`.
             Some(Builtin::Name) => {
                 self.error_at(

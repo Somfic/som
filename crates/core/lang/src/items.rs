@@ -239,8 +239,6 @@ impl LangStruct {
 named_enum! {
     pub enum LangFunc {
         Halt = "halt",
-        /// `panic("why")`: says what failed and where the call is, then stops.
-        Panic = "panic",
         /// Says what failed and where, when the program fails: before it halts.
         PrintFailure = "print_failure",
         ShareOptional = "share_optional",
@@ -253,39 +251,6 @@ named_enum! {
         CollectInto = "collect_into",
         /// What `numbers.where(…)` of values that copy wraps `numbers.iter()` in: copies.
         Copies = "copies",
-        /// `gpu::vertex(f)`: a vertex shader's source in WGSL, made while compiling.
-        Vertex = "vertex",
-        /// `gpu::fragment(f)`: a fragment shader's source in WGSL, made while compiling.
-        Fragment = "fragment",
-        /// `gpu::each_uniform(&u, set)`: written by the compiler for each type of uniforms,
-        /// a struct or a shader closure.
-        EachUniform = "each_uniform",
-        /// `mem::size_of<T>()`: how many bytes a `T` takes, as C lays it out.
-        SizeOf = "size_of",
-        /// `mem::align_of<T>()`: the multiple of bytes a `T` is placed at, as C lays it out.
-        AlignOf = "align_of",
-        /// `mem::type_id<T>()`: a number for `T`, the same for the same type.
-        TypeId = "type_id",
-        /// `mem::type_name<T>()`: `T` as it is written.
-        TypeName = "type_name",
-        /// `mem::reallocate(start, count)`: room for `count` `T`s, those at `start` moved there.
-        Reallocate = "reallocate",
-        /// `mem::slice_at(start, count)`: the `count` `T`s at `start`, lent.
-        SliceAt = "slice_at",
-        /// `mem::slice_at_mut(start, count)`: the same, to change them.
-        SliceAtMut = "slice_at_mut",
-        /// `gpu::compute(f)`: a compute kernel's source in WGSL, made while compiling.
-        Compute = "compute",
-        /// `gpu::fragment_with_ray_queries(f)`: `fragment(f)` for a GPU with ray queries, its
-        /// `@if GPU_SUPPORTS_RAY_QUERIES`s taking their first branch.
-        FragmentWithRayQueries = "fragment_with_ray_queries",
-        /// `gpu::vertex_with_ray_queries(f)`: `vertex(f)` for a GPU with ray queries.
-        VertexWithRayQueries = "vertex_with_ray_queries",
-        /// `gpu::compute_with_ray_queries(f)`: `compute(f)` for a GPU with ray queries.
-        ComputeWithRayQueries = "compute_with_ray_queries",
-        /// `gpu::barrier()`: a kernel that reaches it runs for every thread of each group,
-        /// those past the items it's given too, so what's said of its index doesn't hold.
-        Barrier = "barrier",
         /// `fail value`: `value` made an `Error`.
         ErrorOf = "error_of",
         /// `fail "text"` in the `else` of a failure: the failure, saying what was being done.

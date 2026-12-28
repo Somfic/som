@@ -1,7 +1,7 @@
 use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr, UnitId};
 use som_ast::ModuleId;
 use som_base::{Arena, PerId};
-use som_lang::{LangFunc, LangStruct, LangTrait};
+use som_lang::{BuiltinFunc, LangFunc, LangStruct, LangTrait};
 use std::collections::{HashMap, HashSet};
 
 /// A definition: anything a name can refer to.
@@ -15,6 +15,8 @@ pub enum DefKind {
     Func(Id<Func>),
     /// A built-in type with methods of its own: `i32` in `impl i32 { … }`.
     Primitive(som_ast::Primitive),
+    /// `*T`, whose methods are in the standard library: `impl *T where T { … }`.
+    Ptr,
     /// `*[T]`, whose methods are in the standard library: `impl *[T] where T { … }`.
     PtrSlice,
     /// A struct, or an enum.
@@ -179,12 +181,15 @@ struct LangItems {
     traits: HashMap<LangTrait, DefId>,
     structs: HashMap<LangStruct, DefId>,
     funcs: HashMap<LangFunc, DefId>,
+    builtins: HashMap<DefId, BuiltinFunc>,
 }
 
 /// A built-in type that can have methods of its own.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
 enum BuiltIn {
     Primitive(som_ast::Primitive),
+    /// `*T`, whatever the `T`.
+    Ptr,
     /// `*[T]`, whatever the `T`.
     PtrSlice,
 }
@@ -601,6 +606,10 @@ impl Names {
 
     pub(crate) fn set_lang_func(&mut self, lang: LangFunc, def: DefId) {
         self.lang.funcs.insert(lang, def);
+    }
+
+    pub(crate) fn set_builtin(&mut self, def: DefId, builtin: BuiltinFunc) {
+        self.lang.builtins.insert(def, builtin);
     }
 
     pub(crate) fn set_tests(&mut self, tests: Vec<Id<Func>>) {
@@ -1101,6 +1110,17 @@ impl Names {
         self.lang.funcs.get(&lang).copied()
     }
 
+    /// The standard library's function the compiler makes as `builtin`, if it's loaded: one of them,
+    /// where several share the name.
+    pub fn builtin_func(&self, builtin: BuiltinFunc) -> Option<DefId> {
+        (self.lang.builtins.iter()).find(|&(_, &b)| b == builtin).map(|(&def, _)| def)
+    }
+
+    /// Which of the functions the compiler makes `def` is, if it's one.
+    pub fn builtin(&self, def: DefId) -> Option<BuiltinFunc> {
+        self.lang.builtins.get(&def).copied()
+    }
+
     /// Every `@test` function, the standard library's too, in the order they're written.
     pub fn tests(&self) -> &[Id<Func>] {
         &self.tests
@@ -1187,18 +1207,27 @@ impl Names {
         self.primitive(som_ast::Primitive::from_name(name)?)
     }
 
+    /// The definition `*T`'s own methods are attached to, if an `impl` gives it any.
+    pub fn ptr(&self) -> Option<DefId> {
+        self.built_in.get(&BuiltIn::Ptr).copied()
+    }
+
     /// The definition `*[T]`'s own methods are attached to, if an `impl` gives it any.
     pub fn ptr_slice(&self) -> Option<DefId> {
         self.built_in.get(&BuiltIn::PtrSlice).copied()
     }
 
-    /// The definition for `*[T]`'s methods, made the first time.
-    pub(crate) fn ptr_slice_or_define(&mut self, span: som_base::Span, module: ModuleId) -> DefId {
-        if let Some(def) = self.ptr_slice() {
+    /// The definition for `*T`'s methods, or with `slots` `*[T]`'s, made the first time.
+    pub(crate) fn ptr_or_define(&mut self, slots: bool, span: som_base::Span, module: ModuleId) -> DefId {
+        let (built_in, name, kind) = match slots {
+            true => (BuiltIn::PtrSlice, "*[T]", DefKind::PtrSlice),
+            false => (BuiltIn::Ptr, "*T", DefKind::Ptr),
+        };
+        if let Some(&def) = self.built_in.get(&built_in) {
             return def;
         }
-        let def = self.define("*[T]", DefKind::PtrSlice, span, module);
-        self.built_in.insert(BuiltIn::PtrSlice, def);
+        let def = self.define(name, kind, span, module);
+        self.built_in.insert(built_in, def);
         def
     }
 

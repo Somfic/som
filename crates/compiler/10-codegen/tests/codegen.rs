@@ -327,8 +327,16 @@ fn only_the_unit_of_a_changed_function_changes() {
 #[test]
 fn owners_are_counted_atomically_only_with_threads() {
     let source = "extern { fn at() -> *usize; } fn main() { at().retain(); let _last = at().release(); }";
-    let (ast, _) = som_parser::parse(Arc::new(Source::from_raw(source)));
-    let (names, _) = som_resolve::resolve(&ast);
+    let (mut ast, _) = som_parser::parse_as_written(Arc::new(Source::from_raw(source)));
+    // As `std/mem/pointer.som` declares them.
+    let mem = ast.add_module("som::mem", "".into());
+    ast.modules[mem].unit = som_ast::STD_UNIT.into();
+    let pointer = "impl *usize { pub fn retain(self) -> () = @builtin; pub fn release(self) -> bool = @builtin; }";
+    let mut errors = som_parser::parse_file(Arc::new(Source::from_raw(pointer)), &mut ast, mem);
+    errors.extend(som_parser::settle_impls(&mut ast));
+    assert!(errors.is_empty(), "parse errors: {errors:?}");
+    let (names, errors) = som_resolve::resolve(&ast);
+    assert!(errors.is_empty(), "resolve errors: {errors:?}");
     let (typed, errors) = som_typeck::check(&ast, &names);
     assert!(errors.is_empty(), "type errors: {errors:?}");
     let mut mir = som_lower::lower(&ast, &names, &typed);

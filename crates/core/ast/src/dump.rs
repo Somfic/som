@@ -326,6 +326,7 @@ impl Dumper<'_> {
             Expr::Neg(e) => self.node("neg", |d| d.expr(*e)),
             Expr::BitNot(e) => self.node("bitnot", |d| d.expr(*e)),
             Expr::Impossible => self.line("impossible"),
+            Expr::Builtin => self.line("builtin"),
             Expr::Borrow { mutable, expr } => self
                 .node(if *mutable { "borrow mut" } else { "borrow" }, |d| {
                     d.expr(*expr)

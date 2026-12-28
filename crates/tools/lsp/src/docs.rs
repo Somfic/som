@@ -4,7 +4,7 @@
 use som_ast::{Func, Id, Ident, Struct, Trait};
 use som_driver::{Analysis, targets};
 use som_resolve::{DefId, DefKind};
-use som_typeck::{ArrayMethod, PointerMethod, Ty, TypeId};
+use som_typeck::{ArrayMethod, Ty, TypeId};
 use tower_lsp::lsp_types::{Documentation, MarkupContent, MarkupKind};
 
 use crate::origin;
@@ -19,7 +19,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
     match &d.kind {
         DefKind::Func(f) => signature(a, *f),
         DefKind::Struct(s) => struct_text(a, *s),
-        DefKind::Primitive(_) | DefKind::PtrSlice => d.name.to_string(),
+        DefKind::Primitive(_) | DefKind::Ptr | DefKind::PtrSlice => d.name.to_string(),
         DefKind::Param { func, index } if a.ast.funcs[*func].params[*index].out => {
             let param = &a.ast.funcs[*func].params[*index];
             match a.typed.try_local(def) {
@@ -411,66 +411,11 @@ fn array_method(method: ArrayMethod) -> BuiltinMethod {
     }
 }
 
-fn pointer_method(method: PointerMethod) -> BuiltinMethod {
-    let (params, returns, doc): (&'static [_], _, _) = match method {
-        PointerMethod::Free => (&[], "", "Gives the memory back."),
-        PointerMethod::Take => (
-            &[],
-            "T",
-            "The value it points to, copied or moved out. Nothing checks it's there.",
-        ),
-        PointerMethod::Put => (
-            &[("value", "T")],
-            "",
-            "Stores `value` where it points, without reading or freeing what was there.",
-        ),
-        PointerMethod::At => (&[], "&T", "A reference to the value it points to."),
-        PointerMethod::AtMut => (
-            &[],
-            "&mut T",
-            "A reference to the value it points to, to change it.",
-        ),
-        PointerMethod::IsNull => (&[], "bool", "Whether it points to nothing."),
-        PointerMethod::Many => (
-            &[("capacity", "usize")],
-            "*[T]",
-            "A pointer to the `capacity` slots starting here, which it holds the number of.",
-        ),
-        PointerMethod::Capacity => (
-            &[],
-            "usize",
-            "How many slots it has. Nothing says which of them hold a value.",
-        ),
-        PointerMethod::Owners => (
-            &[],
-            "usize",
-            "How many own something together, by the count this points to: right on every thread.",
-        ),
-        PointerMethod::Retain => (
-            &[],
-            "",
-            "Counts one more owner, right whichever threads count at once.",
-        ),
-        PointerMethod::Release => (
-            &[],
-            "bool",
-            "Counts one owner fewer, and gives whether that was the last: then it's \
-             this thread's alone, to free.",
-        ),
-    };
-    BuiltinMethod {
-        params,
-        returns,
-        doc,
-    }
-}
-
 /// A built-in method as the editor shows it, for one element type.
 pub(crate) struct MethodDoc {
     pub name: &'static str,
     pub signature: String,
     pub params: Vec<String>,
-    pub param_names: Vec<&'static str>,
     pub doc: String,
 }
 
@@ -488,7 +433,6 @@ impl BuiltinMethod {
             name,
             signature: format!("fn {name}({}){returns}", params.join(", ")),
             params,
-            param_names: self.params.iter().map(|(p, _)| *p).collect(),
             doc: self.doc.to_string(),
         }
     }
@@ -508,10 +452,6 @@ pub(crate) fn array_method_doc(a: &Analysis, method: ArrayMethod, sequence: Sequ
         }
     }
     doc
-}
-
-pub(crate) fn pointer_method_doc(method: PointerMethod, element: &str) -> MethodDoc {
-    pointer_method(method).for_element(method.name(), element)
 }
 
 /// `""` of `about: string = ""`: a field's default, as written, on one line.

@@ -3,6 +3,7 @@
 use som_base::message::code;
 use som_base::{Message, Span, msg};
 use som_lang::LangStruct;
+use som_mir::builtins::Gpu;
 use som_mir::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -83,7 +84,7 @@ impl Body<'_> {
         &self.names[local.index()]
     }
 
-    fn no_gpu(&self, no: NoGpu, what: Option<Message>) -> Problem {
+    pub(crate) fn no_gpu(&self, no: NoGpu, what: Option<Message>) -> Problem {
         no.at(&self.span, what.unwrap_or_else(|| "used here".into()))
     }
 
@@ -466,7 +467,7 @@ impl Body<'_> {
                 else {
                     continue;
                 };
-                if !t.mir.funcs[*func].name.starts_with("som::gpu::shared<")
+                if t.mir.funcs[*func].gpu() != Some(Gpu::Shared)
                     || !place.projection.is_empty()
                 {
                     continue;
@@ -565,7 +566,7 @@ impl Body<'_> {
                         // `display[i]` of a `Synced`: the item read from its buffer, which is
                         // what reading through the reference reads.
                         Rvalue::Call { func, args }
-                            if t.mir.funcs[*func].name.starts_with("som::gpu::Synced::at<") =>
+                            if t.mir.funcs[*func].gpu() == Some(Gpu::ItemLent) =>
                         {
                             let made = |op: &Operand| match op {
                                 Operand::Copy(p) | Operand::Move(p) => {
@@ -677,7 +678,7 @@ impl Body<'_> {
         Ok(())
     }
 
-    fn kept_reference(&self) -> Problem {
+    pub(crate) fn kept_reference(&self) -> Problem {
         Problem {
             message: "a shader can't keep a reference".into(),
             span: self.span.clone(),
@@ -995,7 +996,7 @@ impl Body<'_> {
         }
     }
 
-    fn operand(&mut self, t: &mut Translator, operand: &Operand) -> Result<String, Problem> {
+    pub(crate) fn operand(&mut self, t: &mut Translator, operand: &Operand) -> Result<String, Problem> {
         match operand {
             Operand::Const(c) => t.constant(c).map_err(|no| self.no_gpu(no, None)),
             Operand::Copy(place) | Operand::Move(place) => {
@@ -1206,8 +1207,8 @@ impl Body<'_> {
                 hint: Some("the GPU can't stop the program, or say why".into()),
             });
         }
-        if let (true, [value]) = (callee.name.starts_with(crate::variant::VARIANT), args) {
-            return self.variant(t, value);
+        if let Some(gpu) = callee.gpu() {
+            return self.gpu_builtin(t, gpu, callee, args);
         }
         // One of WGSL's own, from an `extern "wgsl"` block; any other extern function is C's.
         let builtin = match (callee.body.is_none(), t.mir.gpu.contains(&func)) {
@@ -1229,298 +1230,6 @@ impl Body<'_> {
             }
         };
         // What it takes and gives has to be on the GPU: said at the call, not inside it.
-        // A buffer's item: read word by word, by a function made for the buffer.
-        // An image's pixel a `uv` is in, and a pixel's middle as a `uv`: its height is how many
-        // rows its buffer holds.
-        let pixel = callee.name.starts_with("som::gpu::Image::pixel<");
-        if pixel || callee.name.starts_with("som::gpu::Image::uv<") {
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [image, at] = &texts[..] else {
-                unreachable!("takes the image and a `uv` or a pixel")
-            };
-            let width = t
-                .image_widths
-                .get(image)
-                .cloned()
-                .expect("an image is read where it's bound");
-            // Its items' size, of the `T` of the `&Image<T>` it's called on.
-            let image_ty = match *t.mir.types.get(callee.params[0]) {
-                Ty::Ref { to, .. } => to,
-                _ => unreachable!("an image's method takes it by reference"),
-            };
-            let Ty::Struct(_, image_args) = t.mir.types.get(image_ty).clone() else {
-                unreachable!("an image is a struct")
-            };
-            let words = t.words(image_args[0]).map_err(|no| self.no_gpu(no, None))?;
-            let height = format!("(arrayLength(&{image}) / {words}u / {width})");
-            return Ok(match pixel {
-                true => format!(
-                    "vec2<i32>(clamp(i32({at}.x * f32({width})), 0, i32({width}) - 1), \
-                     clamp(i32({at}.y * f32({height})), 0, i32({height}) - 1))"
-                ),
-                false => format!(
-                    "vec2<f32>((f32({at}.x) + 0.5) / f32({width}), (f32({at}.y) + 0.5) / f32({height}))"
-                ),
-            });
-        }
-        // An image's item nearest a `uv`: its height is how many rows its buffer holds.
-        if callee.name.starts_with("som::gpu::Image::sample<") {
-            let ret = callee.ret;
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [image, uv] = &texts[..] else {
-                unreachable!("`sample` takes the image and a `uv`")
-            };
-            let width = t
-                .image_widths
-                .get(image)
-                .cloned()
-                .expect("an image is read where it's bound");
-            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
-            let height = format!("(arrayLength(&{image}) / {words}u / {width})");
-            // A float below 0 becomes 0 as a `u32`; past the far edge, the last.
-            let x = format!("min(u32({uv}.x * f32({width})), {width} - 1u)");
-            let y = format!("min(u32({uv}.y * f32({height})), {height} - 1u)");
-            let index = format!("({y} * {width} + {x})");
-            return (t.buffer_get(ret, image, &index)).map_err(|no| {
-                let what = msg![code("sample(…)"), " gives a ", t.ty_part(ret)];
-                self.no_gpu(no, Some(what))
-            });
-        }
-        // An image's item at a position: the one that many rows and columns in.
-        if callee.name.starts_with("som::gpu::Image::get<") {
-            let ret = callee.ret;
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let (image, x, y) = match &texts[..] {
-                [image, p] => (image, format!("{p}.x"), format!("{p}.y")),
-                [image, x, y] => (image, x.clone(), y.clone()),
-                _ => unreachable!("`get` takes the image and a position, or a column and a row"),
-            };
-            let width = t
-                .image_widths
-                .get(image)
-                .cloned()
-                .expect("an image is read where it's bound");
-            // Past an edge, the item at it: the column within the row, the row within those
-            // the buffer holds. The GPU's own bounds checks are off.
-            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
-            let x = format!("min(u32(max({x}, 0)), {width} - 1u)");
-            let y = format!("u32(max({y}, 0))");
-            let index = format!("min({y} * {width} + {x}, arrayLength(&{image}) / {words}u - 1u)");
-            return (t.buffer_get(ret, image, &index)).map_err(|no| {
-                let what = msg![code("get(…)"), " gives a ", t.ty_part(ret)];
-                self.no_gpu(no, Some(what))
-            });
-        }
-        // Throwing the pixel away: nothing of it is drawn, or kept as the nearest.
-        if callee.name == "som::gpu::discard" {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Fragment) {
-                return Err(Problem {
-                    message: msg![code("gpu::discard()"), " outside a fragment shader"],
-                    span: self.span.clone(),
-                    label: "called here".into(),
-                    hint: Some(msg!["only a fragment shader draws pixels to throw away"]),
-                });
-            }
-            return Ok("discard".to_string());
-        }
-        // Which pixel this fragment is of.
-        if callee.name == "som::gpu::pixel" {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Fragment) {
-                return Err(Problem {
-                    message: msg![code("gpu::pixel()"), " outside a fragment shader"],
-                    span: self.span.clone(),
-                    label: "called here".into(),
-                    hint: Some(msg!["only a fragment shader is run for each pixel of a draw"]),
-                });
-            }
-            return Ok(crate::entry::PIXEL.to_string());
-        }
-        // Which instance of an instanced draw this vertex is of.
-        if callee.name == "som::gpu::instance" {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Vertex) {
-                return Err(Problem {
-                    message: msg![code("gpu::instance()"), " outside a vertex shader"],
-                    span: self.span.clone(),
-                    label: "called here".into(),
-                    hint: Some(msg!["only a vertex shader is run for each instance of a draw"]),
-                });
-            }
-            return Ok(crate::vertex::INSTANCE.to_string());
-        }
-        // A thread's place in its group, its group's, and waiting for the rest of it.
-        if matches!(
-            callee.name.as_str(),
-            "som::gpu::lane" | "som::gpu::group" | "som::gpu::barrier"
-        ) {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Compute) {
-                return Err(Problem {
-                    message: msg![code(format!("gpu::{name}()")), " outside a kernel"],
-                    span: self.span.clone(),
-                    label: "called here".into(),
-                    hint: Some(msg!["only a kernel's threads run in groups"]),
-                });
-            }
-            return Ok(match callee.name.as_str() {
-                "som::gpu::lane" => crate::compute::LANE.to_string(),
-                "som::gpu::group" => crate::compute::GROUP.to_string(),
-                _ => {
-                    t.waits = true;
-                    "workgroupBarrier()".to_string()
-                }
-            });
-        }
-        // `Shared` memory's item read, or set.
-        if let Some(method) = callee.name.strip_prefix("som::gpu::Shared::")
-            && let Some(method) = method.split('<').next()
-        {
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(match (method, &texts[..]) {
-                ("get", [memory, index]) => format!("{memory}[{index}]"),
-                ("set", [memory, index, value]) => format!("{memory}[{index}] = {value}"),
-                _ => unreachable!("`Shared` has `get` and `set`"),
-            });
-        }
-        // A ray traced through an `Accelerated` scene, by the GPU itself: a ray query.
-        if let Some(method) = callee.name.strip_prefix("som::gpu::Accelerated::") {
-            if !t.mir.ray_queries.contains(&t.entry) {
-                return Err(Problem {
-                    message: msg![code(format!("Accelerated::{method}")), " outside a GPU with ray queries"],
-                    span: self.span.clone(),
-                    label: "traced here".into(),
-                    hint: Some(msg![
-                        "only a shader's copy for a GPU that has ray queries traces one: ask with ",
-                        code("@if GPU_SUPPORTS_RAY_QUERIES { … }"),
-                        ", which ",
-                        code("gpu::fragment_with_ray_queries"),
-                        " compiles"
-                    ]),
-                });
-            }
-            let ret = callee.ret;
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [scene, origin, dir, near, far] = &texts[..] else {
-                unreachable!("a ray query takes the scene, an origin, a direction, and how near and far")
-            };
-            let helper = match method {
-                "nearest" => t.ray_nearest(scene, ret),
-                "any" => Ok(t.ray_any(scene)),
-                other => unreachable!("`Accelerated` has no method `{other}` the GPU runs"),
-            };
-            let helper = helper.map_err(|no| self.no_gpu(no, None))?;
-            return Ok(format!("{helper}({origin}, {dir}, {near}, {far})"));
-        }
-        // An `Atomic`'s item read or changed, whole: WGSL's atomic functions on its element.
-        if let Some(method) = callee.name.strip_prefix("som::gpu::Atomic::")
-            && let Some(method) = method.split('<').next()
-            && method != "plain"
-        {
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let builtin = match method {
-                "get" => "atomicLoad",
-                "set" => "atomicStore",
-                "add" => "atomicAdd",
-                "sub" => "atomicSub",
-                "min" => "atomicMin",
-                "max" => "atomicMax",
-                "and_bits" => "atomicAnd",
-                "or_bits" => "atomicOr",
-                "xor_bits" => "atomicXor",
-                "exchange" => "atomicExchange",
-                other => unreachable!("`Atomic` has no method `{other}` the GPU runs"),
-            };
-            let (atomic, index, rest) = match &texts[..] {
-                [atomic, index, rest @ ..] => (atomic, index, rest),
-                _ => unreachable!("an `Atomic`'s method takes it and an index"),
-            };
-            // Floats, held as their bits.
-            if t.atomics.get(atomic).is_some_and(|e| e == "f32") {
-                let value = rest.first().map(|v| format!("bitcast<u32>({v})"));
-                return Ok(match (method, value) {
-                    ("get", _) => format!("bitcast<f32>(atomicLoad(&{atomic}[{index}]))"),
-                    ("set", Some(v)) => format!("atomicStore(&{atomic}[{index}], {v})"),
-                    ("exchange", Some(v)) => {
-                        format!("bitcast<f32>(atomicExchange(&{atomic}[{index}], {v}))")
-                    }
-                    ("add" | "sub" | "min" | "max", Some(_)) => {
-                        let helper = t.float_atomic(atomic, method);
-                        format!("{helper}({index}, {})", rest[0])
-                    }
-                    _ => {
-                        return Err(Problem {
-                            message: msg![code(method), " of a float ", code("Atomic")],
-                            span: self.span.clone(),
-                            label: "its bits aren't a number's".into(),
-                            hint: Some("a float's atomics add, take away, keep the smaller or larger, and swap".into()),
-                        });
-                    }
-                });
-            }
-            let mut call = format!("{builtin}(&{atomic}[{index}]");
-            for value in rest {
-                call.push_str(&format!(", {value}"));
-            }
-            call.push(')');
-            return Ok(call);
-        }
-        // A `Scattered` buffer's item made a value: by the function storing its type there.
-        if callee.name.starts_with("som::gpu::Scattered::set<") {
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [buffer, index, value] = &texts[..] else {
-                unreachable!("`set` takes the buffer, an index and the value")
-            };
-            let item = callee.params[2];
-            return (t.buffer_set(item, buffer, index, value)).map_err(|no| self.no_gpu(no, None));
-        }
-        if callee.name.starts_with("som::gpu::Buffer::get<")
-            || callee.name.starts_with("som::gpu::Synced::get<")
-            || callee.name.starts_with("som::gpu::Scattered::get<")
-        {
-            let ret = callee.ret;
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [buffer, index] = &texts[..] else {
-                unreachable!("`get` takes the buffer and an index")
-            };
-            return (t.buffer_get(ret, buffer, index)).map_err(|no| {
-                let what = msg![code("get(…)"), " gives a ", t.ty_part(ret)];
-                self.no_gpu(no, Some(what))
-            });
-        }
-        // The item at an index, or past the end the last: kept within the buffer by a `min`,
-        // not a branch, so the read isn't held back behind a comparison. A buffer holds one
-        // item at least, as the graphics library makes it.
-        if callee.name.starts_with("som::gpu::Buffer::clamped<")
-            || callee.name.starts_with("som::gpu::Scattered::clamped<")
-        {
-            let ret = callee.ret;
-            let texts = (args.iter())
-                .map(|op| self.operand(t, op))
-                .collect::<Result<Vec<_>, _>>()?;
-            let [buffer, index] = &texts[..] else {
-                unreachable!("`clamped` takes the buffer and an index")
-            };
-            let units = t.units(ret, buffer).map_err(|no| self.no_gpu(no, None))?;
-            let index = format!("min({index}, arrayLength(&{buffer}) / {units}u - 1u)");
-            return (t.buffer_get(ret, buffer, &index)).map_err(|no| {
-                let what = msg![code("clamped(…)"), " gives a ", t.ty_part(ret)];
-                self.no_gpu(no, Some(what))
-            });
-        }
         let on_gpu =|t: &mut Translator, ty: TypeId| -> Result<(), NoGpu> {
             let ty = match t.mir.types.get(ty) {
                 Ty::Ref { to, .. } => *to,

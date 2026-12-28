@@ -1,0 +1,38 @@
+/// `*T` points to one `T`, or to the first of a number of them. Nothing checks there is one, nor
+/// frees it.
+impl *T where T {
+    /// Whether it points to nothing.
+    pub fn is_null(self) -> bool = @builtin
+
+    /// The value there, copied or moved out.
+    pub fn take(self) -> T = @builtin
+
+    /// Moves `value` there, without reading or dropping what was.
+    pub fn put(self, value: T) -> () = @builtin
+
+    /// Borrows the value there.
+    pub fn at(self) -> &T = @builtin
+
+    /// Borrows the value there, to change it.
+    pub fn at_mut(self) -> &mut T = @builtin
+
+    /// Gives the memory back. What's there isn't dropped.
+    pub fn free(self) -> () = @builtin
+
+    /// The `capacity` slots from here on, which it holds the number of.
+    @contract result.capacity == capacity
+    pub fn many(self, capacity: usize) -> *[T] = @builtin
+}
+
+/// A count of what owns something together, right on every thread.
+impl *usize {
+    /// How many own it.
+    pub fn owners(self) -> usize = @builtin
+
+    /// Counts one more owner.
+    pub fn retain(self) -> () = @builtin
+
+    /// Counts one owner fewer, and gives whether that was the last: then what they owned is this
+    /// thread's alone, to free.
+    pub fn release(self) -> bool = @builtin
+}

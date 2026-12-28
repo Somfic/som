@@ -15,6 +15,7 @@
 use som_ast::{Ast, BinOp, Child, Expr, Func, Id, Item, Path, Stmt, Visibility};
 use som_base::message::{self as m, Message};
 use som_base::{Diagnostic, Label, Source, Span, msg};
+use som_mir::builtins::Implementation;
 use som_resolve::{DefKind, Names};
 use std::collections::{HashMap, HashSet};
 use std::path::Path as FilePath;
@@ -1045,24 +1046,15 @@ impl Walk<'_, '_> {
 /// GPU. One passed on to be asked for, like `Material::new(vertex, fragment)` does, isn't seen
 /// here, as the request is in generic code; the shader compiler says what it can't compile.
 fn asked_for_as_shaders(ast: &Ast, names: &Names) -> HashSet<Id<Func>> {
-    use som_lang::LangFunc;
-    let requests: Vec<_> = [
-        LangFunc::Vertex,
-        LangFunc::Fragment,
-        LangFunc::Compute,
-        LangFunc::VertexWithRayQueries,
-        LangFunc::FragmentWithRayQueries,
-        LangFunc::ComputeWithRayQueries,
-    ]
-    .into_iter()
-    .filter_map(|lang| names.lang_func(lang))
-    .collect();
     let mut shaders = HashSet::new();
     for (id, expr) in ast.exprs.iter() {
         let Expr::Call { args, .. } = expr else {
             continue;
         };
-        let asks = names.expr(id).is_some_and(|def| requests.contains(&def));
+        let asks = names.expr(id).is_some_and(|def| {
+            let made = names.builtin(def).map(som_mir::builtins::implementation);
+            matches!(made, Some(Implementation::Shader { .. }))
+        });
         let Some(&given) = args.first().filter(|_| asks) else {
             continue;
         };

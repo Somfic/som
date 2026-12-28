@@ -2,7 +2,7 @@
 //! code is resolved, so items can be used before they're written.
 
 use som_ast::{Alias, Func, Id, Ident, Impl, Item, ModuleId, Struct, Trait, TypeExpr};
-use som_lang::{LangFunc, LangStruct, LangTrait};
+use som_lang::{BuiltinFunc, LangFunc, LangStruct, LangTrait};
 use std::collections::HashSet;
 
 use crate::names::{DefId, DefKind, ImplDef};
@@ -225,7 +225,23 @@ impl<'a> Resolver<'a> {
         let def = self.define_at(&func.name, DefKind::Func(id), module);
         self.names.set_func(id, def);
         if visible {
+            self.note_builtin(module, None, &func.name, def);
             self.add_item(module, &func.name, def);
+        }
+    }
+
+    /// If `def`, called `name` in `module` or on its type `owner`, is one the compiler makes, which.
+    fn note_builtin(&mut self, module: ModuleId, owner: Option<DefId>, name: &Ident, def: DefId) {
+        let module = &self.ast.modules[module].name;
+        if !som_lang::is_std_module(module) {
+            return;
+        }
+        let path = match owner {
+            Some(owner) => format!("{module}::{}::{}", self.names.def(owner).name, name.name),
+            None => format!("{module}::{}", name.name),
+        };
+        if let Some(builtin) = BuiltinFunc::from_name(&path) {
+            self.names.set_builtin(def, builtin);
         }
     }
 
@@ -410,9 +426,12 @@ impl<'a> Resolver<'a> {
                 self.cx.module,
             )),
             TypeExpr::PointerTo(to) if matches!(self.ast.types[to], TypeExpr::Elements(_)) => {
-                Some(self.names.ptr_slice_or_define(block.target.span(), self.cx.module))
+                Some(self.names.ptr_or_define(true, block.target.span(), self.cx.module))
             }
             _ if block.trait_.is_some() => None,
+            TypeExpr::PointerTo(_) => {
+                Some(self.names.ptr_or_define(false, block.target.span(), self.cx.module))
+            }
             _ => {
                 self.errors.push(ResolveError::MethodsOnType {
                     ty: block.target.to_string(),
@@ -448,6 +467,7 @@ impl<'a> Resolver<'a> {
             if som_lang::is_default_name(&name.name) {
                 continue;
             }
+            self.note_builtin(self.names.def(owner).module, Some(owner), name, def);
             if ast.funcs[method].prop {
                 self.collect_prop(owner, block, method, def);
                 continue;

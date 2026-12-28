@@ -23,7 +23,6 @@ const CALLED: &str = "@call";
 
 /// Going through what a closure may call, for a barrier: what's been gone through already.
 struct Waits {
-    barrier: DefId,
     funcs: HashSet<Id<Func>>,
     closures: HashSet<Id<Expr>>,
 }
@@ -156,11 +155,7 @@ impl Prover<'_> {
     /// kernel, it's then run past the items it's given, and what its `@contract kernel(i) =>
     /// …` says of its index doesn't hold.
     fn may_wait(&self, closure: Id<Expr>) -> bool {
-        let Some(barrier) = self.names.lang_func(som_lang::LangFunc::Barrier) else {
-            return false;
-        };
         let mut walk = Waits {
-            barrier,
             funcs: HashSet::new(),
             closures: HashSet::new(),
         };
@@ -188,7 +183,7 @@ impl Prover<'_> {
             _ => None,
         };
         if let Some(def) = called {
-            if def == walk.barrier {
+            if self.names.builtin(def) == Some(som_lang::BuiltinFunc::Barrier) {
                 return true;
             }
             if let DefKind::Func(func) = self.names.def(def).kind

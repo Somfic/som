@@ -46,7 +46,7 @@ impl<S: Settled + ?Sized> Flow<'_, S> {
             return self.expr_leaves(copy);
         }
         match &self.ast.exprs[expr] {
-            Expr::Impossible | Expr::Raise(_) => true,
+            Expr::Impossible | Expr::Builtin | Expr::Raise(_) => true,
             Expr::Call { .. } | Expr::MethodCall { .. } => self.settled.never_returns(expr),
             // `@panic("why")`: compiling stops there.
             Expr::InPlace(c) => self.expr_leaves(self.ast.consts[*c].value),

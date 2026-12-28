@@ -1,11 +1,8 @@
 /// A null pointer
-pub fn null() -> *{
-    leave(out p)
-    p
-}
+pub fn null() -> * = @builtin
 
 /// A null pointer to `T`
-pub fn null<T>() -> *T = null() as *T
+pub fn null<T>() -> *T = @builtin
 
 /// Room for one `T`, which it doesn't hold yet: `put` moves one in, and `free` gives it back.
 pub fn alloc<T>() -> *T = reallocate(null<T>(), 1)
@@ -15,62 +12,35 @@ pkg fn offset<T>(start: *T, index: usize) -> *T = (start as * + index *% size_of
 
 /// Room for `count` `T`s, those at `start` moved there, as many as fit; `start` isn't valid any more.
 /// From null, new room.
-mod fn reallocate<T>(_start: *T, _count: usize) -> *T {
-    // The compiler writes it.
-    null<T>()
-}
+mod fn reallocate<T>(start: *T, count: usize) -> *T = @builtin
 
 /// The `count` `T`s at `start`, lent.
 @contract result.len == count
-mod fn slice_at<T>(_start: *T, count: usize) -> &[T] {
-    // The compiler writes it.
-    panic("slice_at has no body")
-}
+mod fn slice_at<T>(start: *T, count: usize) -> &[T] = @builtin
 
 @contract result.len == count
-mod fn slice_at_mut<T>(_start: *T, count: usize) -> &mut [T] {
-    // The compiler writes it.
-    panic("slice_at_mut has no body")
-}
-
-pub fn leave(_p: &mut *) {}
+mod fn slice_at_mut<T>(start: *T, count: usize) -> &mut [T] = @builtin
 
 /// A `T` with every byte zero: for a C library's struct, whose fields are then set one by
 /// one, `let mut d: WGPUTextureDescriptor = zeroed(); d.width = 64;`.
-pub fn zeroed<T>() -> T {
-    untouched(out value)
-    value
-}
-
-fn untouched<T>(_value: &mut T) {}
+pub fn zeroed<T>() -> T = @builtin
 
 /// How many bytes a `T` takes, as C lays it out: what a C library copying `T`s is told.
-pub fn size_of<T>() -> usize {
-    // The compiler gives each use the size instead.
-    0
-}
+pub fn size_of<T>() -> usize = @builtin
 
 /// The multiple of bytes a `T` is placed at, as C lays it out.
-pub fn align_of<T>() -> usize {
-    // The compiler gives each use the alignment instead.
-    0
-}
+pub fn align_of<T>() -> usize = @builtin
 
 /// A number for `T`: the same for the same type, a different one for each other type. It
 /// is the same while compiling as in the program, so it can be a `@const`, but it can change
 /// whenever the program does: don't save it.
-pub fn type_id<T>() -> u64 {
-    // The compiler gives each use the number instead.
-    0
-}
+pub fn type_id<T>() -> u64 = @builtin
 
 /// `T` as it's written, with its module in front: `game::Position`, `som::data::List<i32>`.
-pub fn type_name<T>() -> string {
-    // The compiler gives each use the name instead.
-    ""
-}
+pub fn type_name<T>() -> string = @builtin
 
-pub fn forget<T>(_value: T) {}
+/// Gives `value` up without dropping it: for what something else frees.
+pub fn forget<T>(value: T) -> () = @builtin
 
 /// Swaps what `a` and `b` hold: each takes the other's value, neither dropped.
 pub fn swap<T>(a: &mut T, b: &mut T) {

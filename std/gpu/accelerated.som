@@ -31,26 +31,12 @@ pub struct Intersection {
 impl Accelerated {
     /// The nearest triangle the ray from `origin` along `dir` meets between `near` and `far`
     /// lengths of `dir` along it. Only on a GPU with ray queries.
-    pub fn nearest(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> Intersection {
-        // On the GPU the compiler asks the GPU instead: this is never run there.
-        @if GPU {
-            return som::mem::zeroed()
-        } else {
-            panic("an accelerated scene is only traced on the GPU")
-        }
-    }
+    pub fn nearest(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> Intersection = @builtin
 
     /// Whether the ray from `origin` along `dir` meets any triangle between `near` and `far`
     /// lengths of `dir` along it: the first found, not the nearest. Only on a GPU with ray
     /// queries.
-    pub fn any(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> bool {
-        // On the GPU the compiler asks the GPU instead: this is never run there.
-        @if GPU {
-            return false
-        } else {
-            panic("an accelerated scene is only traced on the GPU")
-        }
-    }
+    pub fn any(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> bool = @builtin
 }
 
 impl From<&Accelerated> for Uniform {

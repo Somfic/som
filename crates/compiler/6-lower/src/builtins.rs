@@ -1,9 +1,9 @@
-//! The methods the language has built in: those of arrays, slices and text, and those of
-//! raw pointers, which are intrinsics.
+//! The methods the language has built in, those of arrays, slices and text, and the capacity of a
+//! raw pointer's slots.
 
 use som_ast::{BinOp, Expr, Id, Span};
 use som_mir::*;
-use som_typeck::{ArrayMethod, PointerMethod};
+use som_typeck::ArrayMethod;
 
 use super::FnBuilder;
 
@@ -22,49 +22,14 @@ pub(super) enum Length {
 }
 
 impl FnBuilder<'_, '_> {
-    /// `p.many(n)` puts a count beside `p`, which `.capacity` reads; the others are intrinsics of their
-    /// own.
-    pub(super) fn pointer_method(
-        &mut self,
-        expr: Id<Expr>,
-        method: PointerMethod,
-        receiver: Id<Expr>,
-        args: &[Id<Expr>],
-    ) -> Rvalue {
-        if method == PointerMethod::Many {
-            let start = self.operand(receiver);
-            let len = self.operand(args[0]);
-            return Rvalue::MakeSlice { ty: self.expr_ty(expr), start, len };
+    /// `slots.capacity`, of the `*[T]` `slots` or a reference to one.
+    pub(super) fn capacity(&mut self, slots: Id<Expr>) -> Rvalue {
+        let ty = self.expr_ty(slots);
+        let mut slots = self.place(slots);
+        if matches!(self.l.mir.types.get(ty), Ty::Ref { .. }) {
+            slots = slots.project(Projection::Deref);
         }
-        if method == PointerMethod::Capacity {
-            let mut slots = self.place(receiver);
-            let receiver_ty = self.expr_ty(receiver);
-            if matches!(self.l.mir.types.get(receiver_ty), Ty::Ref { .. }) {
-                slots = slots.project(Projection::Deref);
-            }
-            return Rvalue::Use(Operand::Copy(slots.project(Projection::Field(1))));
-        }
-        let intrinsic = match method {
-            PointerMethod::Free => Intrinsic::Free,
-            PointerMethod::Take => Intrinsic::Take,
-            PointerMethod::Put => Intrinsic::Put,
-            PointerMethod::At | PointerMethod::AtMut => Intrinsic::At,
-            PointerMethod::IsNull => Intrinsic::IsNull,
-            PointerMethod::Owners => Intrinsic::Owners,
-            PointerMethod::Retain => Intrinsic::Retain,
-            PointerMethod::Release => Intrinsic::Release,
-            PointerMethod::Many | PointerMethod::Capacity => unreachable!("made above"),
-        };
-        let args = std::iter::once(receiver)
-            .chain(args.iter().copied())
-            .map(|a| self.operand(a))
-            .collect();
-        let ty = self.expr_ty(expr);
-        Rvalue::Intrinsic {
-            intrinsic,
-            args,
-            ty,
-        }
+        Rvalue::Use(Operand::Copy(slots.project(Projection::Field(1))))
     }
 
     /// Each that takes an index checks it's in bounds first, comparing in the index's own

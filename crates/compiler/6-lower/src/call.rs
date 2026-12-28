@@ -1,4 +1,5 @@
 use som_ast::{Expr, Func, Id, Span};
+use som_mir::builtins::{Implementation, implementation};
 use som_mir::*;
 use som_resolve::DefKind;
 use som_typeck::Receiver;
@@ -24,7 +25,10 @@ impl FnBuilder<'_, '_> {
         let callee = unproven.map(|conditions| (func, type_args.clone(), conditions));
         let given = args.len() + usize::from(receiver.is_some());
         let defaults = self.param_defaults(func, given, &type_args);
-        let func = self.l.instance(func, type_args);
+        // One that's a single operation is that, rather than a call of a function doing it.
+        let made = self.l.names.builtin(self.l.names.func(func)).map(implementation);
+        let operation = matches!(made, Some(Implementation::Intrinsic(_) | Implementation::Slots));
+        let func = (!operation).then(|| self.l.instance(func, type_args));
         let receiver = receiver.map(|r| self.receiver(r));
         let mut args: Vec<(Operand, TypeId, Span)> = receiver
             .into_iter()
@@ -46,7 +50,14 @@ impl FnBuilder<'_, '_> {
             .map(|(arg, ty, span)| self.reborrow(arg, ty, span))
             .chain(defaults)
             .collect();
-        Rvalue::Call { func, args }
+        match (func, made) {
+            (Some(func), _) => Rvalue::Call { func, args },
+            (None, Some(made)) => {
+                let ty = self.expr_ty(expr);
+                operation_of(made, args, ty)
+            }
+            (None, None) => unreachable!("only an operation has no function"),
+        }
     }
 
     /// `width: i32 = 800`: the functions giving the parameters of `func` past the `given` a call
@@ -303,5 +314,19 @@ impl FnBuilder<'_, '_> {
         };
         self.assign(Place::local(lent), call, span);
         lent
+    }
+}
+
+/// What a function made as `made` gives, `args` its arguments and `ty` what it gives, for one that's
+/// a single operation on raw memory.
+pub(super) fn operation_of(made: Implementation, args: Vec<Operand>, ty: TypeId) -> Rvalue {
+    match made {
+        Implementation::Intrinsic(intrinsic) => Rvalue::Intrinsic { intrinsic, args, ty },
+        Implementation::Slots => {
+            let [start, len] = <[Operand; 2]>::try_from(args)
+                .unwrap_or_else(|_| unreachable!("takes a pointer and a count"));
+            Rvalue::MakeSlice { ty, start, len }
+        }
+        _ => unreachable!("only those above are one operation"),
     }
 }

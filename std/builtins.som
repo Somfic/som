@@ -33,10 +33,7 @@ fn halt() {
 
 /// Stops the program, saying `why` and where this was called: for what can't go on. As
 /// `@panic("why")`, stops compiling. For what the caller could do something about, `fail`.
-pub fn panic(why: string) -> @impossible {
-    // The compiler makes a call of it say where it is, and stop: this one too.
-    panic(why)
-}
+pub fn panic(why: string) -> @impossible = @builtin
 
 pub fn assert_eq<T is Eq>(actual: T, expected: T) = assert_eq(actual, expected, "unmet assertion")
 

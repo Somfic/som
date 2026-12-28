@@ -216,7 +216,7 @@ The relevant parts as they are now:
 | Pass | What it does with constants |
 |---|---|
 | `1-lexer` | `@name` lexes as `TokenKind::Builtin`. `BUILTINS` lists them, for the parser and the editor |
-| `2-parser` | `expr.rs` turns the `Builtin` token into `@impossible`. `item.rs` reads `@require` |
+| `2-parser` | `expr.rs` turns the `Builtin` token into `@impossible`, or `@builtin`, the body of a std function the compiler makes (`som_mir::builtins` says what each is). `item.rs` reads `@require` |
 | `3-resolve` | `check_const_expr` allows only literals, operators, casts, constants, arrays and structs; anything else is `ConstNotKnown`. `check_consts` finds `ConstCycle` |
 | `4-typeck` | `const_number` works a constant out from its AST, for array lengths |
 | `5-prove` | `const_int` does the same again, for facts |

@@ -22,6 +22,7 @@ impl Expr {
             | Expr::None
             | Expr::Var(_)
             | Expr::Impossible
+            | Expr::Builtin
             | Expr::Out(_) => {}
             Expr::Raise(e)
             | Expr::Propagate(e)

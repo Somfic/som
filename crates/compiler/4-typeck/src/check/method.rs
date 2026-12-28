@@ -8,7 +8,7 @@ use super::call::{ATTEMPTS, first_fitting};
 use crate::error::{ArgCount, TypeError};
 use crate::ty::{Ty, TypeId};
 use crate::unify::{Unifier, VarKind};
-use crate::{ArrayMethod, PointerMethod};
+use crate::ArrayMethod;
 
 /// How much a method call's receiver changes to be the method's `self`: of the methods
 /// sharing a name, the one changing it least is chosen.
@@ -105,9 +105,6 @@ impl Checker<'_> {
             });
         if primitive.is_none() {
             if let Some(ty) = self.array_method(id, receiver, receiver_ty, method, args, false) {
-                return ty;
-            }
-            if let Some(ty) = self.pointer_method(id, receiver_ty, method, args) {
                 return ty;
             }
         }
@@ -886,71 +883,6 @@ impl Checker<'_> {
         }
     }
 
-    /// A call of one of the methods every typed pointer has, if the receiver is one.
-    fn pointer_method(
-        &mut self,
-        call: Id<Expr>,
-        receiver_ty: TypeId,
-        method: &som_ast::Ident,
-        args: &[Id<Expr>],
-    ) -> Option<TypeId> {
-        let Ty::Ptr(element) = *self.u.shallow_ty(receiver_ty) else {
-            return None;
-        };
-        let (error, unit, bool) = (self.u.table.error, self.u.table.unit, self.u.table.bool);
-        let counts = self.u.shallow(element) == self.u.table.usize;
-        let kind = PointerMethod::from_name(&method.name).filter(|m| !m.is_prop() && (counts || !m.counts()));
-        let Some(kind) = kind else {
-            let methods = (PointerMethod::ALL.iter())
-                .filter(|m| !m.is_prop() && (counts || !m.counts()))
-                .map(|m| m.name().to_string())
-                .collect();
-            self.errors.push(TypeError::UnknownMethod {
-                ty: self.describe(receiver_ty),
-                method: method.name.to_string(),
-                span: method.span.clone(),
-                methods,
-                props: Vec::new(),
-                fields: Vec::new(),
-                bare_call: self.bare_call(call, method, args),
-            });
-            self.infer_all(args);
-            return Some(error);
-        };
-        if args.len() != kind.arity() {
-            self.errors.push(TypeError::WrongArgCount {
-                name: method.name.to_string(),
-                takes: ArgCount::exactly(kind.arity()),
-                found: args.len(),
-                span: self.span(call),
-            });
-            self.infer_all(args);
-            return Some(error);
-        }
-        self.records.pointer_methods.insert(call, kind);
-        Some(match kind {
-            PointerMethod::Free => unit,
-            PointerMethod::Take => element,
-            PointerMethod::Put => {
-                self.expect(args[0], element, None);
-                unit
-            }
-            PointerMethod::At | PointerMethod::AtMut => self.u.intern(Ty::Ref {
-                mutable: kind == PointerMethod::AtMut,
-                to: element,
-            }),
-            PointerMethod::IsNull | PointerMethod::Release => bool,
-            PointerMethod::Owners => element,
-            PointerMethod::Capacity => unreachable!("a `*[T]`'s, read as a field"),
-            PointerMethod::Many => {
-                let usize = self.u.table.usize;
-                self.expect(args[0], usize, None);
-                self.u.intern(Ty::PtrSlice(element))
-            }
-            PointerMethod::Retain => unit,
-        })
-    }
-
     /// `most.max(d)` of a `let mut most = 0.0`: a number written with a point that nothing has
     /// said the type of yet is of the one its method is given, as `most + d` makes it.
     fn number_by_args(&mut self, receiver_ty: TypeId, args: &[Id<Expr>]) {
@@ -976,8 +908,10 @@ impl Checker<'_> {
         if let Ty::Ref { to, .. } = self.u.get(ty) {
             ty = self.u.shallow(*to);
         }
-        if matches!(self.u.get(ty), Ty::PtrSlice(_)) {
-            return self.names.ptr_slice();
+        match self.u.get(ty) {
+            Ty::Ptr(_) => return self.names.ptr(),
+            Ty::PtrSlice(_) => return self.names.ptr_slice(),
+            _ => {}
         }
         let primitive = match self.u.var_kind(ty) {
             Some(VarKind::Int | VarKind::Integer) => som_ast::Primitive::I32,

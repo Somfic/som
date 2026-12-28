@@ -1,28 +1,13 @@
-//! The standard library's functions on raw memory that the compiler writes: each is an intrinsic,
-//! given what the function is.
+//! The bodies of the standard library's functions that the compiler writes as one value.
 
-use som_ast::Span;
-use som_lang::LangFunc;
 use som_mir::*;
-use som_resolve::DefId;
 
 use super::Lowerer;
 
 impl Lowerer<'_> {
-    /// The intrinsic `def` is, if it's one of those functions.
-    pub(super) fn memory_intrinsic(&self, def: DefId) -> Option<Intrinsic> {
-        let is = |lang| self.names.lang_func(lang) == Some(def);
-        if is(LangFunc::Reallocate) {
-            Some(Intrinsic::Resize)
-        } else if is(LangFunc::SliceAt) || is(LangFunc::SliceAtMut) {
-            Some(Intrinsic::View)
-        } else {
-            None
-        }
-    }
-
-    /// The body of `func`: `intrinsic` of its parameters.
-    pub(super) fn intrinsic_body(&self, func: FuncId, intrinsic: Intrinsic, span: Span) -> Body {
+    /// Makes `func`'s body give what `value` makes of its parameters and the type it gives.
+    pub(super) fn gives(&mut self, func: FuncId, value: impl FnOnce(Vec<Operand>, TypeId) -> Rvalue) {
+        let span = self.mir.funcs[func].span.clone();
         let (params, ret) = (&self.mir.funcs[func].params, self.mir.funcs[func].ret);
         let mut locals = Arena::new();
         for &ty in std::iter::once(&ret).chain(params) {
@@ -40,10 +25,7 @@ impl Lowerer<'_> {
         let mut blocks = Arena::new();
         blocks.alloc(Block {
             stmts: vec![Statement {
-                kind: StatementKind::Assign(
-                    Place::local(RETURN),
-                    Rvalue::Intrinsic { intrinsic, args, ty: ret },
-                ),
+                kind: StatementKind::Assign(Place::local(RETURN), value(args, ret)),
                 span: span.clone(),
                 reads: Vec::new(),
             }],
@@ -52,13 +34,14 @@ impl Lowerer<'_> {
                 span,
             },
         });
-        Body {
+        let body = Body {
             locals,
             arg_count: params.len(),
             outs: Vec::new(),
             two_phase: Vec::new(),
             moved_into: Vec::new(),
             blocks,
-        }
+        };
+        self.mir.funcs[func].body = Some(body);
     }
 }

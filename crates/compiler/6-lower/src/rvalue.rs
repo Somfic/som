@@ -1,6 +1,7 @@
 use som_ast::{BinOp, Expr, Id, Ident, Span, Struct};
+use som_mir::builtins::{Implementation, implementation};
 use som_mir::*;
-use som_lang::{LangFunc, LangStruct};
+use som_lang::{BuiltinFunc, LangStruct};
 use som_resolve::DefKind;
 use som_typeck::Value;
 
@@ -18,7 +19,8 @@ impl FnBuilder<'_, '_> {
     fn never_returning(&mut self, expr: Id<Expr>) -> Rvalue {
         if let Expr::Call { args, .. } = &self.l.ast.exprs[expr]
             && let [message] = args[..]
-            && self.typed.callee(expr, self.l.names) == self.l.names.lang_func(LangFunc::Panic)
+            && (self.typed.callee(expr, self.l.names)).and_then(|def| self.l.names.builtin(def))
+                == Some(BuiltinFunc::Panic)
         {
             return self.failing(expr, Some(message));
         }
@@ -90,6 +92,7 @@ impl FnBuilder<'_, '_> {
             // `~x`: `Not` of an integer flips its bits.
             Expr::BitNot(inner) => Rvalue::Not(self.number(*inner)),
             Expr::Impossible => self.failing(expr, None),
+            Expr::Builtin => self.builtin(expr),
             // Only in a `@contract`, which the prover reads and nothing calls.
             Expr::Each(_) => self.failing(expr, None),
             Expr::Raise(value) => self.raise(expr, *value),
@@ -159,11 +162,6 @@ impl FnBuilder<'_, '_> {
                 self.call_value(place, expr, args)
             }
             Expr::MethodCall { receiver, args, .. }
-                if let Some(method) = self.typed.pointer_method(expr) =>
-            {
-                self.pointer_method(expr, method, *receiver, args)
-            }
-            Expr::MethodCall { receiver, args, .. }
                 if let Some(method) = self.typed.array_method(expr) =>
             {
                 Rvalue::Use(self.array_method(expr, method, *receiver, args))
@@ -175,8 +173,10 @@ impl FnBuilder<'_, '_> {
                 };
                 self.call(expr, func, Some(*receiver), args)
             }
-            Expr::Field { object, .. } if let Some(method) = self.typed.pointer_method(expr) => {
-                self.pointer_method(expr, method, *object, &[])
+            Expr::Field { object, .. }
+                if self.typed.builtin_method(expr, self.l.names) == Some(BuiltinFunc::SlotsCapacity) =>
+            {
+                self.capacity(*object)
             }
             Expr::Field { object, .. } if let Some(method) = self.typed.array_method(expr) => {
                 Rvalue::Use(self.array_method(expr, method, *object, &[]))
@@ -297,6 +297,46 @@ impl FnBuilder<'_, '_> {
         let span = self.span(expr);
         let message = message.map(|message| self.operand(message));
         self.fail(message, span);
+        let ty = self.expr_ty(expr);
+        Rvalue::Use(self.constant(ConstKind::Zeroed, ty))
+    }
+
+    /// `@builtin`, in the body of a function the compiler makes.
+    fn builtin(&mut self, expr: Id<Expr>) -> Rvalue {
+        let func = self.func.expect("checked: in a function");
+        let made = (self.l.names.builtin(self.l.names.func(func))).expect("checked: one of them");
+        let span = self.span(expr);
+        match implementation(made) {
+            // `panic` taken as a value: a call of it by name fails where it's written.
+            Implementation::Panic => {
+                let why = self.bindings[&self.l.names.params(func)[0]];
+                self.fail(Some(Operand::Move(Place::local(why))), span);
+            }
+            // Run in the program, where there's no shader to be made any more.
+            Implementation::Shader { .. } => {
+                let why = self.text_operand(som_lang::SHADER_BY_NAME.into());
+                self.fail(why, span);
+            }
+            Implementation::Gpu(_) if !self.l.gpu() => {
+                let name = made.name().strip_prefix("som::").unwrap_or(made.name());
+                let why = self.text_operand(format!("`{name}` is only on the GPU"));
+                self.fail(why, span);
+            }
+            // Never run: compile-time code gives the function its body, or the shader compiler
+            // has something in place of each call.
+            Implementation::Measure(_) | Implementation::Gpu(_) => {
+                self.terminate(TerminatorKind::Unreachable, span);
+                self.current = self.new_block();
+            }
+            Implementation::Zeroed
+            | Implementation::Forget
+            | Implementation::Slots
+            | Implementation::Capacity
+            | Implementation::Intrinsic(_)
+            | Implementation::EachUniform => {
+                unreachable!("made with its body")
+            }
+        }
         let ty = self.expr_ty(expr);
         Rvalue::Use(self.constant(ConstKind::Zeroed, ty))
     }
@@ -558,7 +598,9 @@ impl FnBuilder<'_, '_> {
             let made = self.temp_read(ty, Rvalue::Struct { ty, variant: None, fields }, self.span(expr));
             // What it was is given up whole, its fields now the new one's: never dropped, even
             // where it has a `Drop`, as a file has.
-            if let Some(forget) = self.l.forget_func() {
+            if let Some(forget) = self.l.names.builtin_func(BuiltinFunc::Forget)
+                && let DefKind::Func(forget) = self.l.names.def(forget).kind
+            {
                 let func = self.l.instance(forget, vec![from]);
                 let unit = self.l.mir.funcs[func].ret;
                 self.temp_read(unit, Rvalue::Call { func, args: vec![Operand::Move(place)] }, self.span(expr));
@@ -640,13 +682,12 @@ impl FnBuilder<'_, '_> {
     }
 
     /// Whether `expr` reads a property, `list.len`, which is a call, rather than a field; or
-    /// an array's length, `items.len`, or a `*[T]`'s `capacity`.
+    /// an array's length, `items.len`.
     pub(super) fn is_prop(&self, expr: Id<Expr>) -> bool {
         match self.l.ast.exprs[expr] {
             Expr::Field { .. } => {
                 (self.typed.method(expr).is_some() && self.typed.alias(expr).is_none())
                     || self.typed.array_method(expr).is_some()
-                    || self.typed.pointer_method(expr).is_some()
             }
             _ => false,
         }

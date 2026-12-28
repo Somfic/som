@@ -260,7 +260,7 @@ impl Machine<'_, '_> {
     ) -> Result<(), Stop> {
         let Some(shader) = shader else {
             return Err(Stop::Report(
-                Fault::Failed("a shader is asked for by its name, `gpu::fragment(wobble)`, or written as a closure".into()),
+                Fault::Failed(som_lang::SHADER_BY_NAME.into()),
                 span.clone(),
             ));
         };

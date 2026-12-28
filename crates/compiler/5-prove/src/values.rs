@@ -2,7 +2,8 @@
 
 use som_ast::{BinOp, Expr, Id, Ident, Stmt};
 use som_resolve::{DefId, DefKind};
-use som_typeck::{PointerMethod, Ty};
+use som_lang::BuiltinFunc;
+use som_typeck::Ty;
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, Prover, Subst, as_is};
@@ -372,7 +373,7 @@ impl Prover<'_> {
         let (Some(body), Some(&this)) = (self.ast.funcs[prop].body, self.names.params(prop).first()) else {
             return;
         };
-        if self.typed.pointer_method(body) != Some(PointerMethod::Many) {
+        if self.typed.builtin_method(body, self.names) != Some(BuiltinFunc::PointerMany) {
             return;
         }
         let Expr::MethodCall { ref args, .. } = self.ast.exprs[body] else {
@@ -432,6 +433,10 @@ impl Prover<'_> {
             prop = own;
         }
         let body = self.ast.funcs[prop].body?;
+        // `prop slots: *[T] = p.many(n)`: a place, whose capacity [`Self::learn_slots`] says.
+        if self.typed.builtin_method(body, self.names) == Some(BuiltinFunc::PointerMany) {
+            return None;
+        }
         let this = *self.names.params(prop).first()?;
         // `prop len = N` of a `Synced<i32, 2048>`: the number it's made with.
         if let Some(value) = self.type_arg_number(body, this, object) {

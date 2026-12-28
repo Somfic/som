@@ -24,6 +24,9 @@ named_enum! {
         Parallel = "@parallel",
         Task = "@task",
         Variant = "@variant",
+        /// The body of a function the compiler makes, one of [`BuiltinFunc`]: only in the
+        /// standard library.
+        Builtin = "@builtin",
     }
 }
 
@@ -151,8 +154,79 @@ impl Builtin {
                  share it with an `Arc`. Above a function, each call of it is one: \
                  `@task fn load(id: i32) -> Level` gives a `Job<Level>`."
             }
-            Builtin::Requires => return None,
+            Builtin::Requires | Builtin::Builtin => return None,
         })
+    }
+}
+
+named_enum! {
+    /// The standard library's functions whose body is `@builtin`, each by its path, a method's
+    /// with its type. What the
+    /// compiler does for each is in `som_mir::builtins`.
+    pub enum BuiltinFunc {
+        Panic = "som::panic",
+        /// Both the `*` and the `*T`.
+        Null = "som::mem::null",
+        Zeroed = "som::mem::zeroed",
+        Forget = "som::mem::forget",
+        Reallocate = "som::mem::reallocate",
+        SliceAt = "som::mem::slice_at",
+        SliceAtMut = "som::mem::slice_at_mut",
+        PointerIsNull = "som::mem::*T::is_null",
+        PointerTake = "som::mem::*T::take",
+        PointerPut = "som::mem::*T::put",
+        PointerAt = "som::mem::*T::at",
+        PointerAtMut = "som::mem::*T::at_mut",
+        PointerFree = "som::mem::*T::free",
+        PointerMany = "som::mem::*T::many",
+        CountOwners = "som::mem::*T::owners",
+        CountRetain = "som::mem::*T::retain",
+        CountRelease = "som::mem::*T::release",
+        SlotsCapacity = "som::mem::*[T]::capacity",
+        SizeOf = "som::mem::size_of",
+        AlignOf = "som::mem::align_of",
+        TypeId = "som::mem::type_id",
+        TypeName = "som::mem::type_name",
+        Vertex = "som::gpu::vertex",
+        Fragment = "som::gpu::fragment",
+        Compute = "som::gpu::compute",
+        VertexWithRayQueries = "som::gpu::vertex_with_ray_queries",
+        FragmentWithRayQueries = "som::gpu::fragment_with_ray_queries",
+        ComputeWithRayQueries = "som::gpu::compute_with_ray_queries",
+        EachUniform = "som::gpu::each_uniform",
+        Lane = "som::gpu::lane",
+        Group = "som::gpu::group",
+        Pixel = "som::gpu::pixel",
+        Instance = "som::gpu::instance",
+        Variant = "som::gpu::variant",
+        Barrier = "som::gpu::barrier",
+        Discard = "som::gpu::discard",
+        BufferGet = "som::gpu::Buffer::get",
+        BufferClamped = "som::gpu::Buffer::clamped",
+        SyncedGet = "som::gpu::Synced::get",
+        SyncedAt = "som::gpu::Synced::at",
+        ScatteredGet = "som::gpu::Scattered::get",
+        ScatteredClamped = "som::gpu::Scattered::clamped",
+        ScatteredSet = "som::gpu::Scattered::set",
+        ImageGet = "som::gpu::Image::get",
+        ImageSample = "som::gpu::Image::sample",
+        ImagePixel = "som::gpu::Image::pixel",
+        ImageUv = "som::gpu::Image::uv",
+        AtomicGet = "som::gpu::Atomic::get",
+        AtomicSet = "som::gpu::Atomic::set",
+        AtomicAdd = "som::gpu::Atomic::add",
+        AtomicSub = "som::gpu::Atomic::sub",
+        AtomicMin = "som::gpu::Atomic::min",
+        AtomicMax = "som::gpu::Atomic::max",
+        AtomicAnd = "som::gpu::Atomic::and_bits",
+        AtomicOr = "som::gpu::Atomic::or_bits",
+        AtomicXor = "som::gpu::Atomic::xor_bits",
+        AtomicExchange = "som::gpu::Atomic::exchange",
+        Shared = "som::gpu::shared",
+        SharedGet = "som::gpu::Shared::get",
+        SharedSet = "som::gpu::Shared::set",
+        AcceleratedNearest = "som::gpu::Accelerated::nearest",
+        AcceleratedAny = "som::gpu::Accelerated::any",
     }
 }
 

@@ -19,9 +19,6 @@ const VARIANTS: &str = "// variants:";
 /// The `override` that has the shader read the uniforms themselves: 1 unless the host says 0.
 const GENERAL: &str = "som_general";
 
-/// `som::gpu::variant`, as a function's name starts.
-pub(crate) const VARIANT: &str = "som::gpu::variant<";
-
 /// A uniform that picks the version: its member of the uniforms, how it's read there, and what
 /// it is.
 pub(crate) struct Variant {

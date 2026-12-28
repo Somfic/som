@@ -1,4 +1,4 @@
-// expect: error UnknownMethod
+// expect: error NotOnImplTarget
 
 /// Only a `*usize` counts owners.
 use som::mem

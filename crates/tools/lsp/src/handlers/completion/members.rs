@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use som_ast::{Expr, Id, Struct};
 use som_resolve::visibility;
 use som_resolve::{DefId, DefKind};
-use som_typeck::{ArrayMethod, PointerMethod, Ty, TypeId};
+use som_typeck::{ArrayMethod, Ty, TypeId};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use super::Request;
@@ -11,12 +11,12 @@ use super::items::{
     auto_iter_methods_of, method_item, prop_items, snippet_item, takes_self, trait_methods_of,
 };
 use crate::docs::{
-    Sequence, array_method_doc, array_of, describe, doc_of, markdown, pointer_method_doc,
-    readable_fields, signature, signature_with, ty,
+    Sequence, array_method_doc, array_of, describe, doc_of, markdown,
+    readable_fields, signature_with,
 };
 use crate::lookup::receiver_before;
 use crate::text_scan::dot_before_word;
-use crate::types::{method_subst, struct_of, struct_subst, unref};
+use crate::types::{impl_target_matches, method_subst, struct_of, struct_subst, unref};
 
 /// After a dot, as in `alloc(10).` or `alloc(10).si`: what the value before it has.
 pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
@@ -30,8 +30,6 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
         let mut items = array_methods(request, sequence);
         add_trait_methods(request, t, &mut items);
         items
-    } else if let Ty::Ptr(element) = *a.typed.ty(t) {
-        pointer_methods(request, element)
     } else if let Some(owner) = struct_of(a, t)
         && let DefKind::Struct(s) = a.names.def(owner).kind
     {
@@ -98,30 +96,6 @@ fn array_methods(request: &Request, sequence: Sequence) -> Vec<CompletionItem> {
         });
     }
     items
-}
-
-fn pointer_methods(request: &Request, element: TypeId) -> Vec<CompletionItem> {
-    let counts = matches!(request.a.typed.ty(element), Ty::Int(som_lang::IntTy::USize));
-    let element = ty(request.a, element);
-    (PointerMethod::ALL.iter())
-        .filter(|m| !m.is_prop() && (counts || !m.counts()))
-        .map(|&method| {
-            let doc = pointer_method_doc(method, &element);
-            let snippet = (!request.insert.call_follows).then(|| {
-                let args: Vec<String> = (doc.param_names.iter().enumerate())
-                    .map(|(i, p)| format!("${{{}:{p}}}", i + 1))
-                    .collect();
-                format!("{}({})$0", doc.name, args.join(", "))
-            });
-            snippet_item(
-                doc.name.to_string(),
-                CompletionItemKind::METHOD,
-                snippet,
-                doc.signature,
-                markdown(Some(doc.doc)),
-            )
-        })
-        .collect()
 }
 
 /// A struct's fields, props and methods, with a generic one's types as they are here: `i32`,
@@ -233,6 +207,7 @@ fn other_members(request: &Request, t: TypeId) -> Vec<CompletionItem> {
     let a = request.a;
     let mut items = Vec::new();
     let owner = match a.typed.ty(unref(a, t)) {
+        Ty::Ptr(_) => a.names.ptr(),
         Ty::PtrSlice(_) => a.names.ptr_slice(),
         ty => som_typeck::traits::primitive_of(ty).and_then(|p| a.names.primitive(p)),
     };
@@ -246,7 +221,11 @@ fn other_members(request: &Request, t: TypeId) -> Vec<CompletionItem> {
         // Not those called on the type, `i32::parse`, nor a trait's, which come with the
         // trait methods below.
         let from_trait = (a.names.impl_of(f)).is_some_and(|i| a.names.impls[i].trait_.is_some());
-        if !request.visible(method) || !takes_self(a, f) || from_trait {
+        // `retain` is of a `*usize`, not of any pointer.
+        let elsewhere = (a.names.impl_of(f))
+            .and_then(|i| a.typed.impls[i].target)
+            .is_some_and(|target| !impl_target_matches(a, target, t));
+        if !request.visible(method) || !takes_self(a, f) || from_trait || elsewhere {
             continue;
         }
         items.push(method_item(
@@ -255,7 +234,7 @@ fn other_members(request: &Request, t: TypeId) -> Vec<CompletionItem> {
             name,
             1,
             request.insert,
-            signature(a, f),
+            signature_with(a, f, &method_subst(a, f, t)),
             doc_of(a, method),
         ));
     }

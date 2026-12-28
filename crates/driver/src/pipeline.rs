@@ -446,7 +446,8 @@ impl ShadersMade {
             .filter(|(f, _)| mir.gpu.contains(f))
             .map(|(&f, &stage)| (f, stage))
             .collect();
-        entries.sort_by_key(|(f, _)| mir.funcs[*f].span.start_offset);
+        // As they're written; the copies of one, written in the same place, as they were made.
+        entries.sort_by_key(|&(f, _)| (mir.funcs[f].span.start_offset, f));
         let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
         ShadersMade { entries, made }
     }

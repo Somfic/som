@@ -5,10 +5,7 @@
 /// those that are structs of the program's own, `camera.pos`), or a shader written as a
 /// closure (each of its captures). Written out for each type while compiling: no list, no
 /// loop. A field the GPU can't take is left out here; compiling the shader says why.
-pub fn each_uniform<U, F is fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
-    // The compiler gives each instance its own body.
-    panic("`each_uniform` is written by the compiler")
-}
+pub fn each_uniform<U, F is fn(usize, cstr, Uniform)>(uniforms: &U, set: F) -> () = @builtin
 
 /// A uniform's value, as the GPU takes it.
 @Copy

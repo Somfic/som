@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use som_ast::{BinOp, Expr, Flow, Id, Stmt, TypeExpr};
-use som_lang::LangStruct;
+use som_lang::{BuiltinFunc, LangStruct};
 use som_resolve::DefKind;
 
 use super::Checker;
@@ -9,7 +9,7 @@ use super::narrow::Key;
 use crate::error::{TypeError, Unused};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
-use crate::{ArrayMethod, Loop, PointerMethod, Take};
+use crate::{ArrayMethod, Loop, Take};
 
 impl Checker<'_> {
     fn check_stmts(&mut self, stmts: &[Id<Stmt>]) {
@@ -379,14 +379,18 @@ impl Checker<'_> {
                 Unused::Comparison(text)
             }
             Expr::MethodCall { .. } => {
-                let pure_pointer = self
-                    .records
-                    .pointer_methods
-                    .get(&expr)
-                    .is_some_and(|m| {
-                        !matches!(
-                            m,
-                            PointerMethod::Free | PointerMethod::Put | PointerMethod::Retain
+                let pure_pointer = (self.records.methods.get(&expr))
+                    .and_then(|&def| self.names.builtin(def))
+                    .is_some_and(|b| {
+                        matches!(
+                            b,
+                            BuiltinFunc::PointerIsNull
+                                | BuiltinFunc::PointerTake
+                                | BuiltinFunc::PointerAt
+                                | BuiltinFunc::PointerAtMut
+                                | BuiltinFunc::PointerMany
+                                | BuiltinFunc::CountOwners
+                                | BuiltinFunc::CountRelease
                         )
                     });
                 let pure_array = self

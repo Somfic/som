@@ -56,6 +56,8 @@ pub enum Expr {
     BitNot(Id<Expr>),
     /// `@impossible`: a value of whatever type is expected there, as it's never used.
     Impossible,
+    /// `@builtin`: the body of a function of the standard library that the compiler makes.
+    Builtin,
     Borrow {
         mutable: bool,
         expr: Id<Expr>,

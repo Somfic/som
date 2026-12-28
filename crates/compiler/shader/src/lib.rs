@@ -19,6 +19,7 @@
 //! calling itself) is an error, said where the shader reaches it and through which calls.
 
 mod body;
+mod builtins;
 mod compute;
 mod entry;
 mod error;
