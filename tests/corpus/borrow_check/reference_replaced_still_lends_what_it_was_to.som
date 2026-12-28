@@ -1,0 +1,15 @@
+// expect: error ConflictingBorrow
+
+/// Replaced by what comes of it, a `&mut` still lends what it was a reference to.
+struct Counter { count: i32 }
+
+fn same(counter: &mut Counter) -> &mut Counter = counter
+
+fn main() {
+    let mut counter = Counter { count: 1 }
+    let mut lent = &mut counter
+    lent = same(lent)
+    let other = &mut counter
+    other.count += 1
+    lent.count += 1
+}

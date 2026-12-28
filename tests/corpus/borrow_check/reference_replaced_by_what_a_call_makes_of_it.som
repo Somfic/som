@@ -1,0 +1,23 @@
+// expect: exit 42
+
+/// A `&mut` given to a call, or reborrowed, and replaced by what comes of it, doesn't lend itself.
+struct Counter { count: i32 }
+
+fn same(counter: &mut Counter) -> &mut Counter = counter
+
+fn count(mut counter: &mut Counter) {
+    counter = same(counter)
+    counter.count += 1
+    counter = &mut *counter
+    counter.count += 1
+    for _ in 0..3 {
+        counter = same(counter)
+        counter.count += 1
+    }
+}
+
+fn main() -> i32 {
+    let mut counter = Counter { count: 37 }
+    count(&mut counter)
+    counter.count
+}

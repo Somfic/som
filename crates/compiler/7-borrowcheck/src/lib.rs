@@ -194,6 +194,15 @@ fn overlaps(a: &Place, b: &Place) -> bool {
             .all(|(x, y)| same(x, y))
 }
 
+/// Whether `lent` is reached through the reference that `holder` is: `*x`, or `(*x).y`, of `x`.
+fn lent_through(lent: &Place, holder: &Place) -> bool {
+    let n = holder.projection.len();
+    lent.local == holder.local
+        && lent.projection.len() > n
+        && lent.projection.starts_with(&holder.projection)
+        && lent.projection[n] == Projection::Deref
+}
+
 struct FnChecker<'a> {
     mir: &'a Mir,
     body: &'a Body,
@@ -307,8 +316,11 @@ impl<'a> FnChecker<'a> {
             match &stmt.kind {
                 StatementKind::Assign(place, rvalue) => {
                     let through = self.written_through(state, place, rvalue);
-                    let flows = self.rvalue(state, (b, s), rvalue, &stmt.reads, &stmt.span);
+                    let mut flows = self.rvalue(state, (b, s), rvalue, &stmt.reads, &stmt.span);
                     self.write(state, place, &stmt.span);
+                    // `gpu = again(gpu)`: what was lent of the old `*gpu` isn't of what `gpu` is now, so `gpu`
+                    // doesn't lend itself. What it was a reference to stays lent, by the loans that came with it.
+                    flows.retain(|&id| !lent_through(&self.loans[id].place, place));
                     for (target, written) in through {
                         let given = (flows.iter().copied()).filter(|&id| {
                             self.loans[id].place.local != target
@@ -581,17 +593,10 @@ impl<'a> FnChecker<'a> {
         // `x = &mut q` changes what `x` points to, not what it pointed to: what's lent of `*x`
         // stays lent to whoever holds it, through the loans they hold of that, and no longer
         // has anything to do with `x`.
-        let behind = |loan: &Loan| {
-            let n = place.projection.len();
-            loan.place.local == place.local
-                && loan.place.projection.len() > n
-                && loan.place.projection.starts_with(&place.projection)
-                && loan.place.projection[n] == Projection::Deref
-        };
         // Not a two-phase borrow of `*x` waiting for its call, `x.push({ x = &mut b; 0 })`: the
         // call is still to use the old `*x`, so `x` can't change under it (rust-lang/rust#164163).
         for id in state.active() {
-            if behind(&self.loans[id]) && !state.reserved.contains(&id) {
+            if lent_through(&self.loans[id].place, place) && !state.reserved.contains(&id) {
                 state.forget(id);
             }
         }
