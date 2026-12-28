@@ -1852,7 +1852,3 @@ False errors (safe, but rejected):
 - [ ] **`@prelude.som`: what a package gives every file of a program that uses it, with no `use`.** Beside `@package.som`, written as `std/prelude.som` is: `pub use grid::Grid`, `pub use grid::cell`. With `package("grid", "0.1")` in a program's `@package.som`, `Grid` and `cell(…)` are then named alone in each of its files, as the standard library's prelude is.
   To decide: two packages giving the same name (an error where it's used, naming both, rather than the order they're listed in deciding); a program's own name or `use` goes before a package's, and the standard library's prelude can't be replaced; only for the packages a program names itself, not those its packages use; whether a program can leave one out, `package("grid", "0.1", prelude: false)` or so; whether a program's own `@prelude.som` is for its own files too.
   Also: `som api` counts it, as adding a name to it can clash in a program; hover and go to definition say which package a name is from; and the unused-`use` hint says `use grid::Grid` isn't needed.
-
-### Found moving the GPU's functions to `@builtin` (2026-12-28)
-
-- [ ] **`--emit wgsl` lists a shader and its ray-query copy in a random order.** `som build --emit wgsl=-` of `tests/corpus/shaders/ray_trace_in_a_kernel.som` gives `closure_19` first in about half its runs and `closure_19_ray_queries` in the rest. `ShadersMade::of` (`driver/src/pipeline.rs`) sorts a `HashMap`'s entries by where they're written, which is the same place for both copies. It should sort by the function's id after that.
