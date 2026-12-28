@@ -1,5 +1,6 @@
 use som::c
 use som::mem
+use som::stack
 
 pub struct Failure {
     pub message: string
@@ -22,6 +23,7 @@ pub fn print_failure(failure: &Failure) {
     let at = "{failure.at.file}:{failure.at.line}:{failure.at.column} in {failure.at.function}"
     let text = if failure.impossible "reached @impossible at {at}" else "failed at {at}: {failure.message}"
     c::printf("%s\n", text.c_str)
+    stack::print_from(&failure.at)
 }
 
 fn halt() {

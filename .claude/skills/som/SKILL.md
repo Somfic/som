@@ -115,6 +115,8 @@ Each point has its section in `docs/tour.md`.
   and `som build` do what they say, and `som format` lays files out the one way.
   `som test --filter <name>` runs only the tests with that in their name (`--exact`: only the one called that), `--target web` builds for the
   browser, and `som run <path> --profile` times each function and each of the GPU's passes.
+- `--stack` (`som run`, `som test`, `som build`) makes a failure print the calls that led to it, and `stack::here()` (`use som::stack`) give
+  them; without it, that's an empty list.
 - All of these first compile the C code of the program's packages and run their `build` commands, and stop with exit code 1
   and what that would be if it isn't trusted yet. Read it, and add `--trust` if it's what you expect of those packages.
 - Use `target/debug/som` from this repo after `cargo build`, not an installed `som`.

@@ -1,0 +1,67 @@
+//! Which calls are going on: how the program got to where it is. They're only known in a program built
+//! with `--stack` (`som run --stack`, `som test --stack`), whose functions keep track of them, which
+//! takes time. A failure then prints them too.
+use som::c
+use som::mem
+
+extern {
+    fn som_stack_up(frame: *) -> *
+    fn som_stack_file(frame: *) -> cstr
+    fn som_stack_function(frame: *) -> cstr
+    fn som_stack_line(frame: *) -> u32
+    fn som_stack_column(frame: *) -> u32
+}
+
+/// Where each call going on is, from the one of this function out to `main`'s. None without
+/// `--stack`.
+pub fn here() -> List<Location> {
+    let mut found: List<Location> = List::empty()
+    // This function's own is the first.
+    let mut frame = som_stack_up(mem::null())
+    if frame == mem::null() return found
+    frame = som_stack_up(frame)
+    while frame != mem::null() {
+        found.push(location(frame))
+        frame = som_stack_up(frame)
+    }
+    found
+}
+
+/// How many calls `print_from` prints of a stack that's deeper: a recursion that doesn't end.
+@const PRINTED: u32 = 50
+
+/// Prints the calls that led to what's at `at`, each with where it is, if they're known.
+pkg fn print_from(at: &Location) {
+    let mut frame = som_stack_up(mem::null())
+    // Those made since, to say so.
+    while frame != mem::null() && !is_at(frame, at) { frame = som_stack_up(frame) }
+    if frame == mem::null() return
+    frame = som_stack_up(frame)
+    let mut count: u32 = 0
+    while frame != mem::null() {
+        if count < PRINTED {
+            let from = location(frame)
+            let text = "  from {from.file}:{from.line}:{from.column} in {from.function}"
+            c::printf("%s\n", text.c_str)
+        }
+        count = count +| 1
+        frame = som_stack_up(frame)
+    }
+    if count > PRINTED {
+        let text = "  and {count - PRINTED} more"
+        c::printf("%s\n", text.c_str)
+    }
+}
+
+fn location(frame: *) = Location {
+    file: som_stack_file(frame)
+    line: som_stack_line(frame)
+    column: som_stack_column(frame)
+    function: som_stack_function(frame)
+}
+
+fn is_at(frame: *, at: &Location) -> bool {
+    som_stack_line(frame) == at.line
+        && som_stack_column(frame) == at.column
+        && c::strcmp(som_stack_file(frame), at.file) == 0
+}

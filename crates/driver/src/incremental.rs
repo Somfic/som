@@ -94,7 +94,7 @@ impl Incremental {
         let toolchain = &options.toolchain;
         let worked_on = matches!(build.opt_level, toolchain::OptLevel::O0 | toolchain::OptLevel::O1);
         let kept = !options.no_cache && options.overlay.is_empty() && !options.no_optimize;
-        let whole = options.test || options.every_system || toolchain.profiling || units::chosen();
+        let whole = options.test || options.every_system || toolchain.profiling || toolchain.stack || units::chosen();
         worked_on
             && kept
             && !whole

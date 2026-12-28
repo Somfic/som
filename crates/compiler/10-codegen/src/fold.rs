@@ -297,6 +297,8 @@ pub(crate) struct FnState<'a> {
     pub line: Cell<usize>,
     /// The function returns `void`: a `return` gives nothing.
     pub void: bool,
+    /// Whether it has a frame, with `--stack`.
+    pub framed: bool,
 }
 
 impl FnState<'_> {

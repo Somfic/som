@@ -40,6 +40,7 @@ mod profile;
 mod threads;
 mod runtime;
 mod split;
+mod stack;
 mod types;
 
 pub use hot::HOT_VAR;
@@ -64,7 +65,7 @@ impl std::fmt::Display for CodegenError {
 }
 
 pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
-    emit_c_with(mir, false)
+    emit_c_with(mir, false, false)
 }
 
 /// The symbols of the C functions a declaration says are `@weak`: the program links without
@@ -77,13 +78,16 @@ pub fn weak_symbols(mir: &Mir) -> HashSet<String> {
 }
 
 /// [`emit_c`], with each function timed if `profiling` (see `profile.rs`): only those
-/// [`Mir::profiled`] says, with `--profile=<pattern>`.
-pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
+/// [`Mir::profiled`] says, with `--profile=<pattern>`. With `stack`, each keeps track of the calls
+/// it makes (see `stack.rs`).
+pub fn emit_c_with(mir: &Mir, profiling: bool, stack: bool) -> Result<String, CodegenError> {
     let (mut c, entry) = Emitter::new(mir, profiling, false)?;
+    c.stack = stack;
     c.prelude();
     c.line(threads::runtime(mir));
     c.line(hot::runtime(mir));
     c.line(clock::runtime(mir, profiling));
+    c.line(stack::runtime(mir, stack));
     if profiling {
         c.profile_runtime();
     }
@@ -148,6 +152,8 @@ struct Emitter<'a> {
     c_types: Arc<HashMap<String, String>>,
     /// Whether each function is timed: `--profile`.
     profiling: bool,
+    /// Whether each function keeps track of the calls it makes: `--stack`.
+    stack: bool,
     /// Each function timed, by its number there: its name, and where it is.
     profile_sites: Vec<(String, String)>,
 }
@@ -193,6 +199,7 @@ impl<'a> Emitter<'a> {
             helpers: RefCell::new(BTreeMap::new()),
             c_types: Arc::new(c_types),
             profiling,
+            stack: false,
             profile_sites: Vec::new(),
         }
     }
@@ -213,6 +220,7 @@ impl<'a> Emitter<'a> {
             weak: weak.clone(),
             c_types: c_types.clone(),
             profiling,
+            stack: false,
             profile_sites: Vec::new(),
         }
     }

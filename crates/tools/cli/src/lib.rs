@@ -355,6 +355,11 @@ struct CheckArgs {
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "PATTERN")]
     profile: Option<String>,
 
+    /// Keep track of the calls going on, so a failure prints how the program got there, and
+    /// `stack::here()` gives them. It takes time: code that's mostly calls is up to about twice as slow
+    #[arg(long)]
+    stack: bool,
+
     /// Check what the prover relied on as the program runs: each index it showed is inside, each
     /// `@require` at a call, each `@contract` at a return, each `+`, `-` and `*` it showed can't go
     /// past its type, each divisor it showed isn't 0. The program stops where one doesn't hold,
@@ -1273,6 +1278,7 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         library_dirs: args.library_dirs.clone(),
         profiling: args.profile.is_some(),
         profile_only: args.profile.clone().filter(|p| !p.is_empty()),
+        stack: args.stack,
         check_proofs: args.check_proofs,
         every_module: test,
     };
@@ -2075,6 +2081,7 @@ fn generate_libc(cc: String) -> ExitCode {
             library_dirs: Vec::new(),
             profiling: false,
             profile_only: None,
+            stack: false,
             check_proofs: false,
             every_module: false,
         })

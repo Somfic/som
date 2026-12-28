@@ -4,6 +4,7 @@ use crate::fold::{
 };
 use crate::names::local_names;
 use crate::runtime::UNREACHABLE;
+use som_base::Span;
 use som_mir::*;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -30,6 +31,7 @@ impl<'a> Emitter<'a> {
             first: RefCell::default(),
             line: Cell::new(0),
             void: self.ret_ty(func) == "void",
+            framed: self.has_frame(body),
         };
 
         // Only blocks something jumps to need a label. Every block ends in a jump or a
@@ -60,6 +62,9 @@ impl<'a> Emitter<'a> {
         };
         self.line(format!("// {}", func.name));
         self.line(format!("{body_signature} {{"));
+        if f.framed {
+            self.frame_start(func);
+        }
         self.declare_locals(&f, &mut code);
         for line in code {
             self.line(line);
@@ -121,13 +126,13 @@ impl<'a> Emitter<'a> {
         for stmt in &block.stmts {
             match &stmt.kind {
                 StatementKind::Drop { place, glue, flag } => {
-                    self.drop(f, place, *glue, *flag, code);
+                    self.drop(f, place, *glue, *flag, &stmt.span, code);
                     returned = None;
                 }
                 // It has its value from the start.
                 StatementKind::Assign(dest, _) if f.body.local(dest.local).fixed => {}
                 StatementKind::Assign(dest, rvalue) => {
-                    self.assign(f, dest, rvalue, code, &mut returned)
+                    self.assign(f, dest, rvalue, &stmt.span, code, &mut returned)
                 }
                 _ => {}
             }
@@ -149,9 +154,13 @@ impl<'a> Emitter<'a> {
         place: &Place,
         glue: FuncId,
         flag: Option<Local>,
+        span: &Span,
         code: &mut Vec<String>,
     ) {
         self.flush_except(f, &[], code);
+        if f.framed {
+            code.push(crate::stack::at(span));
+        }
         f.line.set(code.len());
         let call = format!("{}(&{})", self.func_name(glue), self.place(f, place));
         code.push(match flag {
@@ -168,10 +177,16 @@ impl<'a> Emitter<'a> {
         f: &mut FnState,
         dest: &Place,
         rvalue: &Rvalue,
+        span: &Span,
         code: &mut Vec<String>,
         returned: &mut Returned,
     ) {
         self.flush_before(f, dest, rvalue, code);
+        // Each call is a statement of its own then, made right after its place is noted.
+        let noted = f.framed && crate::stack::calls(rvalue);
+        if noted {
+            code.push(crate::stack::at(span));
+        }
         *f.folded.borrow_mut() = Default::default();
         f.line.set(code.len());
 
@@ -213,6 +228,7 @@ impl<'a> Emitter<'a> {
             if assigns == 1
                 && reads == 1
                 && !void
+                && !noted
                 && f.usage.read_as[local.index()].allows(rvalue, narrow)
             {
                 let pending = self.pending(f, rvalue, value);
@@ -278,6 +294,17 @@ impl<'a> Emitter<'a> {
                 code.push(format!(
                     "    if ({condition}) goto {then}; else goto {otherwise};"
                 ));
+            }
+            TerminatorKind::Return if f.framed => {
+                code.push(crate::stack::end());
+                f.line.set(code.len());
+                code.push(match f.void {
+                    true => "    return;".into(),
+                    false => {
+                        f.mention(RETURN);
+                        format!("    return {};", f.locals[0])
+                    }
+                });
             }
             TerminatorKind::Return if f.void => code.push("    return;".into()),
             TerminatorKind::Return => match returned {

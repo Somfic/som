@@ -91,7 +91,7 @@ pub struct BuildOptions {
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
     let profiling = checked.toolchain.profiling;
     let mut c =
-        som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| codegen_error(checked, e))?;
+        som_codegen::emit_c_with(&checked.mir, profiling, checked.toolchain.stack).map_err(|e| codegen_error(checked, e))?;
     // For the web, what its structs are like, for its JavaScript modules to read them: as
     // JSON, from the function it exports as `som_layout` (see `som.js`).
     if checked.toolchain.target.os() == toolchain::Os::Web {

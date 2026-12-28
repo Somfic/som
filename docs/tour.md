@@ -540,6 +540,17 @@ let first = *(numbers.get(0) else give_up("numbers"))
 io::println("{first}")
 ```
 
+How the program got there, it says when built with `--stack`, `som run --stack` or `som test --stack`: the calls that led to it, each with its line.
+
+```
+failed at main.som:10:5 in check: too much
+  from main.som:16:24 in a closure in main
+  from main.som:13:20 in each
+  from main.som:16:5 in main
+```
+
+`stack::here()`, of `som::stack`, gives the same calls as a `List<Location>`, to log them, say. Keeping track of them makes code that's mostly calls up to about twice as slow, so without `--stack` nothing does, and the list is empty.
+
 ## 11. Ownership and references
 
 Each value has one owner. Passing it by value moves it; `&` and `&mut` lend it. The compiler checks that nothing is used after it's moved and that nothing borrowed outlives what it borrows. Cleanup goes in `Drop`, so there's no `defer` to forget.

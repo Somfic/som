@@ -38,8 +38,8 @@ pub(crate) fn chosen() -> bool {
 
 /// How many units to cut `checked` into, if it's to be.
 pub(crate) fn wanted(checked: &Checked) -> Option<usize> {
-    // The profiler's counters are one file's statics; the web page reads the one `.wasm`.
-    if checked.toolchain.profiling || checked.toolchain.target.os() == toolchain::Os::Web {
+    // The profiler's counters and the stack's frames are one file's statics; the web page reads the one `.wasm`.
+    if checked.toolchain.profiling || checked.toolchain.stack || checked.toolchain.target.os() == toolchain::Os::Web {
         return None;
     }
     if let Some(n) = std::env::var(UNITS_VAR)
