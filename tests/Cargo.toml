@@ -14,4 +14,5 @@ libc = "0.2"
 
 [dev-dependencies]
 # Reads and checks WGSL as wgpu does, for `tests/wgsl.rs`.
-naga = { version = "30", features = ["wgsl-in"] }
+# As `som_shader` has it.
+naga = { version = "=29.0.3", features = ["wgsl-in"] }
