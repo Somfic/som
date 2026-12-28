@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// `S is Keeps<T>` of a struct is met in each of its methods by what the struct is made with, not only in the last:
+/// `Four` keeps `f32`s alone.
+trait Made { fn of(x: f32) -> Self }
+impl Made for f32 { fn of(x: f32) -> f32 = x }
+
+trait Keeps<T> { fn kind() -> i32 }
+
+struct Four {}
+impl Keeps<f32> for Four { fn kind() -> i32 = 4 }
+
+struct Kept<T is Made, S is Keeps<T>> { pub id: i32 }
+
+impl Kept {
+    fn first(&self) -> T = T::of(2.0)
+    fn second(&self) -> i32 = S::kind()
+    fn last(&self) -> i32 = .id
+}
+
+fn main() -> i32 {
+    let kept: Kept<f32, Four> = Kept { id: 7 }
+    if kept.first() == 2.0 && kept.second() == 4 && kept.last() == 7 0 else 1
+}

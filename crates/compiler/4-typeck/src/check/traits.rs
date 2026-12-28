@@ -1068,6 +1068,7 @@ impl Checker<'_> {
             let given = written.iter().map(|&ty| self.lower(ty)).collect();
             let this = self.u.intern(Ty::Param(param));
             let args = self.trait_args(trait_, t, this, given, span);
+            let args = args.into_iter().map(|ty| self.in_own_method(param, ty)).collect();
             self.bound_args.insert((param, trait_), args);
         }
         for (param, trait_) in names.assoc_bounds_given() {
