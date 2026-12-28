@@ -19,7 +19,11 @@ pub(crate) fn validate(module: &naga::Module, wgsl: &str) -> Result<(), Invalid>
     let flags = naga::valid::ValidationFlags::all();
     // Ray queries are only used where a shader traces an `Accelerated` scene, which the host
     // only loads on a GPU that has them.
-    let capabilities = naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY;
+    // So is the list of textures, which any pixel can pick its own from.
+    let capabilities = naga::valid::Capabilities::default()
+        | naga::valid::Capabilities::RAY_QUERY
+        | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+        | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING;
     let mut validator = naga::valid::Validator::new(flags, capabilities);
     validator.validate(module).map_err(|e| {
         // The error and each cause under it: "Function [3] 'f' is invalid", "Expression [7] …".

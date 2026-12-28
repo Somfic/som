@@ -36,7 +36,7 @@ pub use compute::WORKGROUP;
 pub use error::ShaderError;
 
 /// With `--profile`, how many counters each shader has at most, read back by the host from
-/// `@group(1) @binding(0)`: of calls and loops, and of the ways of `if`s (see [`uniform_ifs`]).
+/// `@group(2) @binding(0)`: of calls and loops, and of the ways of `if`s (see [`uniform_ifs`]).
 pub const TALLIES_COUNTED: usize = CALLS_COUNTED + 2 * uniform_ifs::MOST;
 const CALLS_COUNTED: usize = 64;
 
@@ -48,6 +48,10 @@ pub(crate) const TALLIES: &str = "som_tallies";
 /// counter added to by every thread at once would hold them all up; and how many there are.
 pub(crate) const TALLIED: &str = "som_tallied";
 pub(crate) const TALLIED_LEN: &str = "som_tallied_len";
+
+/// The line that tells the host a shader reads its list of textures, by a `gpu::Texture` that isn't one of its
+/// uniforms: it binds the list at `@group(1) @binding(0)`.
+pub(crate) const LISTED: &str = "// textures\n";
 
 use error::Problem;
 use som_base::Span;
@@ -301,6 +305,7 @@ fn translate<'a>(
             "som_u",
             body::SAMPLER,
             body::SAMPLER_SMOOTH,
+            body::TEXTURES,
             "vs_main",
             "fs_main",
             "cs_main",
@@ -520,6 +525,11 @@ impl Translator<'_> {
             out.push_str(&format!("// stage: {stage}\n"));
         }
         out.push_str(&said);
+        // It reads the host's list of textures, which the host then binds.
+        let listed = self.functions.iter().any(|(_, f)| f.contains(body::TEXTURES));
+        if listed {
+            out.push_str(LISTED);
+        }
         // A directive, before everything declared.
         if self.ray_queries {
             out.push_str("enable wgpu_ray_query;\n");
@@ -545,6 +555,9 @@ impl Translator<'_> {
             out.push('\n');
         }
         out.push_str(&main.globals);
+        if listed {
+            out.push_str(&entry::texture_list(&main.globals));
+        }
         out.push_str(&self.wgsl_variants());
         out.push_str(&tallies);
         for shared in &self.workgroup {
@@ -587,7 +600,7 @@ impl Translator<'_> {
     fn tallies(&self) -> (String, String) {
         let said: String = self.tallies.iter().map(|l| format!("// count: {l}\n")).collect();
         let mut globals =
-            format!("@group(1) @binding(0) var<storage, read_write> {TALLIES}: array<atomic<u32>>;\n");
+            format!("@group(2) @binding(0) var<storage, read_write> {TALLIES}: array<atomic<u32>>;\n");
         let counted = match self.mir.stages.get(&self.entry) {
             Some(Stage::Compute) => {
                 globals.push_str(&format!(

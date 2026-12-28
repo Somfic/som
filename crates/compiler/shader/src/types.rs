@@ -233,7 +233,7 @@ impl Translator<'_> {
         if let Some((scalar, n)) = self.native_vector(ty) {
             return Ok(scalar.vector(n));
         }
-        if self.is_lang(ty, LangStruct::Texture) {
+        if self.is_lang(ty, LangStruct::Texture) && !self.is_listed(ty) {
             return Ok(format!("texture_2d<{}>", self.texture_scalar(ty)));
         }
         if self.is_lang(ty, LangStruct::Written) {
@@ -388,7 +388,7 @@ impl Translator<'_> {
         }
         let mut lines = Vec::new();
         for (name, member_ty, _) in self.members(ty)? {
-            if self.is_handle(member_ty) {
+            if self.is_handle(member_ty) && !self.is_listed(member_ty) {
                 return Err(NoGpu::new(
                     msg!["a ", code(self.display(member_ty)), " inside a struct"],
                     Some(msg![

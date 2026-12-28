@@ -311,6 +311,11 @@ impl Drawable for Unsigned {}
 /// says, unless `T`'s own way: a picture loaded from a file (`Texture`, colours as bytes), or one
 /// drawn to (`Material::draw`) for another pass to read, `Texture<Color<Linear>>` for light. A
 /// uniform, set like any other. Which one it is, `id`, is the graphics library's.
+///
+/// One among a shader's uniforms is bound on its own, and there's room for a few dozen. One anywhere else, in a struct a
+/// `Buffer` holds or a vertex shader passes on, is found by its `id` in the one list of those loaded: a buffer of materials
+/// holds as many as it likes, and each pixel picks its own. That's for pictures (`Gpu::load`), not textures drawn to, and not in a
+/// browser, which has no such list. One of nought, as zeroed memory is, is a white pixel.
 @Copy
 pub struct Texture<T is Texel = Color<Translucent>, S is Holds<T> = T::Storage> {
     pub id: u32

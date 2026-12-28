@@ -287,12 +287,23 @@ impl Translator<'_> {
             }
             Ty::Struct(def, args) => {
                 let s = self.mir.struct_def(def, &args);
-                if s.handle || self.is_handle(ty) || self.is_lang(ty, LangStruct::String) {
+                let elsewhere = self.is_handle(ty) && !self.is_listed(ty);
+                if s.handle || elsewhere || self.is_lang(ty, LangStruct::String) {
                     return Err(not());
+                }
+                if self.has_textures_bound(ty) {
+                    return Err(NoGpu::new(
+                        msg!["buffers of ", code(&shown), "s, which is also one of the uniforms"],
+                        Some(msg![
+                            "a texture among the uniforms is bound on its own, and one in a buffer isn't: read both from \
+                             the buffer, or have a struct for each"
+                        ]),
+                    ));
                 }
                 let fields: Vec<TypeId> = s.fields.iter().map(|&(_, t)| t).collect();
                 for field in fields {
-                    self.fits_buffer(field, depth + 1).map_err(|_| not())?;
+                    let bound = self.has_textures_bound(field);
+                    self.fits_buffer(field, depth + 1).map_err(|no| if bound { no } else { not() })?;
                 }
                 Ok(())
             }

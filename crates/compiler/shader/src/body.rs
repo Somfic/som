@@ -105,7 +105,7 @@ impl Body<'_> {
                 continue;
             }
             self.span = decl.span.clone();
-            if t.is_handle(decl.ty) {
+            if t.is_handle(decl.ty) && !t.is_listed(decl.ty) {
                 let what = match t.is_lang(decl.ty, LangStruct::Texture)
                     || t.is_lang(decl.ty, LangStruct::Written)
                     || t.is_lang(decl.ty, LangStruct::Volume)
@@ -799,8 +799,10 @@ impl Body<'_> {
                     text = format!("(arrayLength(&{text}) / {words}u)");
                 }
                 // A texture's or depth map's `width` and `height`: its size, as the GPU has it.
+                // One held as a value has them itself.
                 Projection::Field(index)
-                    if (t.is_lang(ty, LangStruct::Texture) || t.is_lang(ty, LangStruct::Written) || t.is_lang(ty, LangStruct::DepthMap))
+                    if ((t.is_lang(ty, LangStruct::Texture) && (!t.is_listed(ty) || t.is_bound(&text)))
+                        || t.is_lang(ty, LangStruct::DepthMap))
                         && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
                         && t.mir
                             .struct_def(def, &args)
@@ -1000,6 +1002,25 @@ impl Body<'_> {
         match operand {
             Operand::Const(c) => t.constant(c).map_err(|no| self.no_gpu(no, None)),
             Operand::Copy(place) | Operand::Move(place) => {
+                // One of the uniforms' own textures is where it's bound, with no number to hold.
+                let ty = t.mir.place_ty(&self.body.locals, place);
+                if !matches!(t.mir.types.get(ty), Ty::Ref { .. })
+                    && t.is_listed(ty)
+                    && self.bound_path(t, place).is_some()
+                {
+                    return Err(Problem {
+                        message: "a shader can't keep a texture of its uniforms in a variable".into(),
+                        span: self.span.clone(),
+                        label: "copied here".into(),
+                        hint: Some(msg![
+                            "use it where it's named, ",
+                            code("u.image.sample(uv)"),
+                            ", or pass a ",
+                            code("&Texture"),
+                            "; one read from a buffer can be kept"
+                        ]),
+                    });
+                }
                 if place.projection.is_empty()
                     && let Some(alias) = self.aliases.get(&place.local)
                 {
@@ -1240,7 +1261,7 @@ impl Body<'_> {
         // A buffer, image or `Atomic` given by a `&` to the one captured isn't passed: the
         // function's copy for it reads it where it's bound, as for a texture.
         for (op, &param) in args.iter().zip(&callee.params) {
-            if builtin.is_some() || !t.is_handle(param) {
+            if builtin.is_some() || !t.is_handle(param) || t.is_listed(param) {
                 continue;
             }
             let bound = matches!(op, Operand::Copy(place) | Operand::Move(place)
@@ -1261,7 +1282,7 @@ impl Body<'_> {
             }
         }
         let typed: Vec<TypeId> = (callee.params.iter().copied())
-            .filter(|&p| builtin.is_some() || !t.is_handle(p))
+            .filter(|&p| !t.is_listed(p) && (builtin.is_some() || !t.is_handle(p)))
             .collect();
         for param in typed {
             on_gpu(t, param).map_err(|no| {
@@ -1297,11 +1318,27 @@ impl Body<'_> {
             .collect();
         for (op, param) in given.iter().zip(params) {
             // A captured buffer: bound below, not passed.
-            if builtin.is_none() && t.is_handle(param) {
+            let lent = matches!(t.mir.types.get(param), Ty::Ref { .. });
+            let bound = matches!(op, Operand::Copy(place) | Operand::Move(place)
+                if lent && self.bound_path(t, place).is_some());
+            if builtin.is_none() && t.is_handle(param) && (bound || !t.is_listed(param)) {
                 texts.push(String::new());
                 continue;
             }
-            let text = self.operand(t, op)?;
+            let mut text = self.operand(t, op)?;
+            // A texture held as a value: the one of the host's list its number says.
+            if builtin.is_some() && lent && t.is_listed(param) && !t.is_bound(&text) {
+                // Only a browser's pointers are 4 bytes.
+                if t.mir.pointer_bytes == 4 {
+                    return Err(Problem {
+                        message: "a browser has no list of textures to find this one in".into(),
+                        span: self.span.clone(),
+                        label: "it isn't one of the shader's uniforms".into(),
+                        hint: Some("have it among the uniforms, where it's bound on its own".into()),
+                    });
+                }
+                text = format!("{TEXTURES}[{text}.id]");
+            }
             // `&mut` parameters are pointers: given the place's address.
             let pointer = matches!(t.mir.types.get(param), Ty::Ref { mutable: true, .. });
             texts.push(match pointer {
@@ -1608,6 +1645,9 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         (name, _) => format!("{name}({all})"),
     }
 }
+
+/// The host's list of textures, one binding for all of them, where a `gpu::Texture` held as a value is by its `id`.
+pub(crate) const TEXTURES: &str = "som_textures";
 
 /// The sampler a texture is sampled with, by `sample`: the nearest pixel, the edge's past it.
 pub(crate) const SAMPLER: &str = "som_sampler";

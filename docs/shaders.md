@@ -681,10 +681,18 @@ by 4 pixels: `gpu::Bc1` (a `Color` or `Vec4`), `Bc3` (with alpha), `Bc4` (an `f3
 has no blocks; one whose kind is found out when it's loaded, a model's, is a
 `Texture<T, gpu::Chosen>` from `gpu.load_as(path, gpu::Stored::Bc5)`. It's bound on its own, used where it's named, since WGSL
 can't put a texture in a struct; helpers take a `&gpu::Texture`. A struct of the program's own
-among the uniforms can hold one, and reading it there reads the binding. A texture can't be
-kept in a variable or put in another struct, and only the GPU samples one: on the CPU,
-`sample` fails. A struct the uniforms hold twice can't have its texture read, which is said
+among the uniforms can hold one, and reading it there reads the binding. One of the uniforms can't be
+kept in a variable, and only the GPU samples one: on the CPU, `sample` fails. A struct the uniforms hold twice can't have its texture read, which is said
 where it's read.
+
+**In a buffer.** A texture among the uniforms is bound on its own, and there's room for 48 of those and buffers together. One
+anywhere else, in the items of a `gpu::Buffer`, passed on by a vertex shader, kept in a variable from either, is its `id`, width
+and height, and is found by its `id` in one list of every picture loaded: `materials.clamped(i).colour.sample_smooth(uv)`. So a
+buffer of materials holds as many as it likes, each pixel can pick its own, and nothing is bound for each. `sample_smooth` wants one
+texture for a whole triangle. A texture of nought is a white pixel. In WGSL the list is `som_textures`, a
+`binding_array<texture_2d<f32>>` at group 1, binding 0, and a shader that reads it says so in a line of its own, `// textures`, for
+the host to bind it. It's of pictures loaded: not of textures drawn to, nor of whole numbers, and a browser has no such list. A struct
+that holds a texture is among the uniforms or in a buffer, not both in one shader.
 
 **Written by a kernel.** `texture.written()` is the texture for a kernel (or a fragment
 shader) to store to, a `gpu::Written<T, S>`: `out.set(p, value)` makes pixel `p` `value`, and

@@ -42,6 +42,22 @@ pub(crate) const TARGETS: &str = "SomTargets";
 /// textures a pass draws to.
 const MOST_TARGETS: usize = 8;
 
+/// The declaration of the host's list of textures, `@group(1) @binding(0)`, and of the samplers they're
+/// read with where `globals`, with nothing bound beside the uniforms, haven't declared them. A group of
+/// its own, as WebGPU has no array of textures in the one a uniform buffer is in.
+pub(crate) fn texture_list(globals: &str) -> String {
+    use crate::body::{SAMPLER, SAMPLER_SMOOTH, TEXTURES};
+    let mut out = String::new();
+    for (binding, sampler) in [(1, SAMPLER), (2, SAMPLER_SMOOTH)] {
+        let declared = format!("@group(0) @binding({binding}) var {sampler}: sampler;\n");
+        if !globals.contains(&declared) {
+            out.push_str(&declared);
+        }
+    }
+    out.push_str(&format!("@group(1) @binding(0) var {TEXTURES}: binding_array<texture_2d<f32>>;\n"));
+    out
+}
+
 /// The uniforms, as they're declared.
 #[derive(Default)]
 struct Wgsl {
@@ -514,6 +530,39 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Shared)
             || self.is_lang(ty, LangStruct::Accelerated)
             || self.holds_only_handles(ty, 0)
+    }
+
+    /// Whether `text` names a texture or buffer bound on its own.
+    pub(crate) fn is_bound(&self, text: &str) -> bool {
+        self.textures.values().any(|global| global == text)
+    }
+
+    /// Whether `ty`, or what it refers to, is a texture a shader can hold as a value, or a struct of only those: its number and
+    /// size, which finds it in the host's list. Not one of whole numbers, which the list, of floats, can't have in it.
+    pub(crate) fn is_listed(&self, ty: TypeId) -> bool {
+        let ty = match *self.mir.types.get(ty) {
+            Ty::Ref { to, .. } => to,
+            _ => ty,
+        };
+        if self.is_lang(ty, LangStruct::Texture) {
+            return self.texture_scalar(ty) == "f32";
+        }
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            return false;
+        };
+        self.holds_only_handles(ty, 0)
+            && (self.mir.struct_def(*def, args).fields.iter())
+                .all(|&(_, field)| self.is_unit(field) || self.is_listed(field))
+    }
+
+    /// Whether `ty`, a struct, is one of the uniforms' own that holds a texture: WGSL's struct for it leaves that out, as it's
+    /// bound on its own, so it can't be one a buffer holds too.
+    pub(crate) fn has_textures_bound(&self, ty: TypeId) -> bool {
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            return false;
+        };
+        self.uniform_paths.contains_key(&ty)
+            && (self.mir.struct_def(*def, args).fields.iter()).any(|&(_, field)| self.is_handle(field))
     }
 
     /// Whether `ty` is a struct of the program's own holding only buffers, images, `Atomic`s

@@ -48,10 +48,13 @@ fn shaders_are_valid_wgsl() {
 
 fn check(wgsl: &str) -> Result<(), String> {
     let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
-    // A shader's copy for a GPU with ray queries uses them; the host loads it only on one.
+    // A shader's copy for a GPU with ray queries uses them; the host loads it only on one. So with the list of textures.
     naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY,
+        naga::valid::Capabilities::default()
+            | naga::valid::Capabilities::RAY_QUERY
+            | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+            | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING,
     )
     .validate(&module)
     .map_err(|e| e.emit_to_string(wgsl))?;
