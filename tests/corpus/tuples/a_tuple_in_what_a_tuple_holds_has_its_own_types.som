@@ -1,0 +1,12 @@
+// expect: exit 7
+// A tuple in what a tuple holds has its own types, not those of the one it's in.
+
+@Copy
+struct Dive { prey: (u64, u32)?, left: i32 }
+
+fn main() -> i32 {
+    let (start, mut dive) = (3, Dive { prey: (1, 2), left: 4 })
+    let copy = dive
+    dive.left = 0
+    start + copy.left + dive.left
+}

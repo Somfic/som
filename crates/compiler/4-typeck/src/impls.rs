@@ -479,15 +479,13 @@ fn fields_have(
     let Some(fields) = impls.fields.get(def) else {
         return false;
     };
-    // A field's `T` is what `ty` gives it, itself read as the caller reads it.
-    let given = |t: TypeId| {
-        let t = resolve(t);
-        match table.get(t) {
-            Ty::Param(p) if let Some(i) = fields.params.iter().position(|q| q == p) => {
-                args.get(i).map_or(t, |&a| resolve(a))
-            }
-            _ => t,
+    // A field's `T` is what `ty` gives it, itself read as the caller reads it. It's never the caller's own `T`, though
+    // that has the same name where `ty` is in another of its kind: `(u64, u32)` in what an `(f32, Dive)` holds.
+    let given = |t: TypeId| match table.get(t) {
+        Ty::Param(p) if let Some(i) = fields.params.iter().position(|q| q == p) => {
+            args.get(i).map_or(t, |&a| resolve(a))
         }
+        _ => resolve(t),
     };
     (fields.types.iter().zip(&fields.seen))
         .filter(|(_, seen)| seer.is_none_or(|s| seen.by(s)))
