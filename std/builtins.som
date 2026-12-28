@@ -51,7 +51,7 @@ pub fn assert(predicate: bool, error_message: string) {
 /// Fails unless `now` is within `within` of what it was when this test first ran: that's kept in a file by the test's
 /// name in `recorded/` beside it, to be committed, and made if it isn't there. Delete the file to record it anew.
 /// With `CI` set a missing file is a failure. A test with several gives each a `name`.
-pub fn assert_recorded(now: &recorded::Recording, within: f64, name: string = "") {
+pub fn assert_recorded(now: &Recording, within: f64, name: string = "") {
     let wrong = recorded::check(now, within, name)
     if wrong panic(wrong)
 }

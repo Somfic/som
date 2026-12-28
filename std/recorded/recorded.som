@@ -34,21 +34,20 @@ pub fn check(now: &Recording, within: f64, name: string) -> string? {
     let place = place else return "only a test has recordings"
     let path = if name.len == 0 { "{place}.txt" } else { "{place} {name}.txt" }
     for row in &now.rows {
-        if row.name.contains(&":") || row.name.contains(&"\n") {
-            return "`{row.name}` has a `:` or a line break in its name"
-        }
-        for x in &row.values { if !(x.abs() < 1.0e300) { return "`{row.name}` has {x}, which can't be recorded" } }
+        return "`{row.name}` has a `:` or a line break in its name" if row.name.contains(&":")
+            || row.name.contains(&"\n")
+        for x in &row.values if !(x.abs() < 1.0e300) { return "`{row.name}` has {x}, which can't be recorded" }
     }
-    if !io::File::exists(path) {
+    if !File::exists(path) {
         // Or one that was never committed would pass for ever.
         let ci: string? = io::get_env("CI")
-        if ci != none { return "{path} isn't there: run the test elsewhere once, and commit it" }
+        return "{path} isn't there: run the test elsewhere once, and commit it" if ci != none
         write(path, now, within) else e => return "{e}"
         c::printf("recorded %s\n", path.c_str)
         return none
     }
     let kept = read(path) else e => return "{path}: {e}"
-    let said = differs(&now.rows, &kept, within) else return none
+    let said = differs(&now.rows, &kept, within)?
     "{path}: {said}. If that's meant, delete the file and run the test again"
 }
 
@@ -68,7 +67,7 @@ fn write(path: string, now: &Recording, within: f64) -> ! {
     let folder = path.slice(0, end) else ""
     @if WINDOWS { c::mkdir(folder.c_str) } else { mkdirat(0, folder.c_str, 511) }
     let digits = digits(within)
-    let mut file = io::File::create(path)?
+    let mut file = File::create(path)?
     for row in &now.rows {
         let mut line = "{row.name}:"
         for x in &row.values { line = "{line} {short(x, digits)}" }
@@ -89,7 +88,7 @@ fn short(x: f64, digits: i32) -> string {
 }
 
 fn read(path: string) -> List<Row>! {
-    let text = io::File::read(path)?
+    let text = File::read(path)?
     let mut rows: List<Row> = []
     for line in text.lines() {
         let (name, rest) = line.split_once(&":") else fail "no name in `{line}`"
@@ -110,7 +109,7 @@ fn differs(now: &List<Row>, kept: &List<Row>, within: f64) -> string? {
     let mut seen: Map<string, usize> = Map::with_capacity(now.len)
     let (mut many, mut first) = (0, "")
     for row, i in now {
-        if seen.get(&row.name) != none { return "two rows are called `{row.name}`" }
+        return "two rows are called `{row.name}`" if seen.get(&row.name) != none
         seen.insert(Share::share(&row.name), i)
         let mut said = "`{row.name}` isn't in it"
         let place = places.get(&row.name)
@@ -126,19 +125,18 @@ fn differs(now: &List<Row>, kept: &List<Row>, within: f64) -> string? {
         if many == 0 { first = "`{row.name}` is only in it" }
         many += 1
     }
-    if many == 0 { return none }
+    return none if many == 0
     "{many} of {now.len} rows differ, first {first}"
 }
 
 /// What the first is that's farther apart in two rows.
 fn apart(now: &Row, was: &Row, within: f64) -> string? {
-    if now.values.len != was.values.len {
-        return "`{now.name}` has {now.values.len} numbers, recorded with {was.values.len}"
-    }
+    return "`{now.name}` has {now.values.len} numbers, recorded with {was.values.len}" if now.values.len
+        != was.values.len
     for x, i in &now.values {
-        let kept = *(was.values.get(i) else continue)
+        let kept = was.values[i]
         // The file has a tenth of `within`, rounded.
-        if (x - kept).abs() > within * 1.05 { return "`{now.name}`, number {i}, is {x}, recorded as {kept}" }
+        return "`{now.name}`, number {i}, is {x}, recorded as {kept}" if (x - kept).abs() > within * 1.05
     }
     none
 }
