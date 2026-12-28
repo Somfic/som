@@ -1873,3 +1873,10 @@ False errors (safe, but rejected):
 - [ ] **`@prelude.som`: what a package gives every file of a program that uses it, with no `use`.** Beside `@package.som`, written as `std/prelude.som` is: `pub use grid::Grid`, `pub use grid::cell`. With `package("grid", "0.1")` in a program's `@package.som`, `Grid` and `cell(…)` are then named alone in each of its files, as the standard library's prelude is.
   To decide: two packages giving the same name (an error where it's used, naming both, rather than the order they're listed in deciding); a program's own name or `use` goes before a package's, and the standard library's prelude can't be replaced; only for the packages a program names itself, not those its packages use; whether a program can leave one out, `package("grid", "0.1", prelude: false)` or so; whether a program's own `@prelude.som` is for its own files too.
   Also: `som api` counts it, as adding a name to it can clash in a program; hover and go to definition say which package a name is from; and the unused-`use` hint says `use grid::Grid` isn't needed.
+
+### Found splitting a game into modules (2026-12-28)
+
+- [ ] **Two types of one name in an error look the same**: "expected `&Place`, found `&Place`", where one is `world::Place` and the other a package's. It should say
+  the module when the names are equal. The same `Place`, bare, was the package's as soon as the game's own moved to a module, with no word that two `use`s give one: that could be the error.
+- [ ] **Nothing moves a file into a module**: each function and constant used from outside gets `module::` in front, and `mod` becomes `pkg`. Done with a script; `som check --fix`
+  did the visibility well. A `som move <file> <module>` could do all of it.
