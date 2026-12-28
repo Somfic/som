@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! failed = 0
-//! if test_start(&mut failed, "parses_hex", Location { … }) { parses_hex(); test_passed(); }
+//! if test_start(&mut failed, "parses_hex", Location { … }, "/home/…") { parses_hex(); test_passed(); }
 //! …
 //! return test_summary(failed, count)
 //! ```
@@ -33,7 +33,7 @@ impl Lowerer<'_> {
         };
         let ([failed_ref, name_ty, location_ty], yes_no) = {
             let f = &self.mir.funcs[start];
-            let [a, b, c] = f.params[..] else {
+            let [a, b, c, _] = f.params[..] else {
                 return;
             };
             ([a, b, c], f.ret)
@@ -124,6 +124,7 @@ impl Lowerer<'_> {
                 Operand::Move(Place::local(reference)),
                 constant(ConstKind::Str(name.clone()), name_ty),
                 Operand::Move(Place::local(place)),
+                constant(ConstKind::Str(folder_of(at)), name_ty),
             ];
             stmts.push(statement(
                 StatementKind::Assign(Place::local(child), call(start, args)),
@@ -255,4 +256,11 @@ fn location_value(ty: TypeId, fields: &[(String, TypeId)], name: &str, at: &Span
 
 fn constant(kind: ConstKind, ty: TypeId) -> Operand {
     Operand::Const(Const { kind, ty })
+}
+
+/// The folder of the file `at` is in, from the root of the disk: the test may be run from anywhere.
+fn folder_of(at: &Span) -> String {
+    let file = std::path::Path::new(at.source.identifier());
+    let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    (file.parent().map(|folder| folder.to_string_lossy().into_owned())).unwrap_or_default()
 }

@@ -6,11 +6,12 @@ use som::mem
 
 /// Starts the test `name`, at `at`, in a child process of its own, so a failure ends only
 /// that test. True in the child, which runs it. Here it's false, once the child is done,
-/// and `failed` counts the test if the child didn't pass it.
+/// and `failed` counts the test if the child didn't pass it. `folder` is where its file is.
 ///
 /// Windows and the web have no `fork`: there each test runs in this process, and one that
 /// fails stops the rest.
-fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
+fn test_start(failed: &mut i32, name: string, at: Location, folder: string) -> bool {
+    records_in(&name, &folder)
     @if !(WINDOWS || WEB) {
         let only = c::getenv(ONLY)
         if only != mem::null() {
@@ -139,4 +140,14 @@ fn test_summary(counted: i32, total: i32) -> i32 {
     c::printf("\n%s\n", line.c_str)
     return 1 if failed > 0
     0
+}
+
+/// Tells `assert_recorded` where the recordings of the test `name` go: beside its file, by its own name.
+fn records_in(name: &string, folder: &string) {
+    let mut own = Share::share(name)
+    for part in name.split(&"::") { own = part }
+    let place = "{folder}/recorded/{own}"
+    @if WINDOWS { c::_putenv_s("SOM_TEST_RECORDED", place.c_str) } else {
+        c::setenv("SOM_TEST_RECORDED", place.c_str, 1)
+    }
 }

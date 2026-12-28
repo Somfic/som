@@ -122,6 +122,8 @@ Each point has its section in `docs/tour.md`.
   and `som build` do what they say, and `som format` lays files out the one way.
   `som test --filter <name>` runs only the tests with that in their name (`--exact`: only the one called that), `--target web` builds for the
   browser, and `som run <path> --profile` times each function and each of the GPU's passes.
+- `assert_recorded(&now, 0.001)` in a test compares a `Recording` (`use som::recorded`), rows of numbers by name, with the file it made in `recorded/` beside the test
+  when that first ran: for a pose or a mesh that has to stay as it is. Delete the file to record it anew, only when the change is meant, and commit it.
 - `@meta::warn("…")`, `@meta::hint("…")` and `@meta::error("…")` (`use som::meta`) have the compiler say something, in the editor
   too: `@if N > 64 { @meta::warn("…") }`. From a package, it points at the program's code using it. `@panic("…")` stops there instead.
 - `--stack` (`som run`, `som test`, `som build`) makes a failure print the calls that led to it, and `meta::stack()` (`use som::meta`) give

@@ -9,42 +9,17 @@ be settled first. One that's taken up gets a doc of its own or a place in `TODO.
 
 | | Idea | Size | Status |
 |---|---|---|---|
-| 1 | [Recorded tests](#1-recorded-tests) | small | idea |
-| 2 | [Arrays by enum](#2-arrays-by-enum) | medium | in `TODO.md` |
-| 3 | [An enum of all that implement a trait](#3-an-enum-of-all-that-implement-a-trait) | large | idea |
-| 4 | [Checked transitions](#4-checked-transitions) | medium | idea, waits for a need |
-| 5 | [Indexes that belong to a list](#5-indexes-that-belong-to-a-list) | large | idea |
-| 6 | [Units in types](#6-units-in-types) | large | idea |
-| 7 | [Live constants](#7-live-constants) | medium | idea |
+| 1 | [Arrays by enum](#1-arrays-by-enum) | medium | in `TODO.md` |
+| 2 | [An enum of all that implement a trait](#2-an-enum-of-all-that-implement-a-trait) | large | idea |
+| 3 | [Checked transitions](#3-checked-transitions) | medium | idea, waits for a need |
+| 4 | [Indexes that belong to a list](#4-indexes-that-belong-to-a-list) | large | idea |
+| 5 | [Units in types](#5-units-in-types) | large | idea |
+| 6 | [Live constants](#6-live-constants) | medium | idea |
 
 The sizes are guesses, made without looking at what each takes in the compiler. The order is the one
 they'd help `tria` in.
 
-## 1. Recorded tests
-
-**Today.** To clean up code that works out a pose or a mesh, a test has to say that nothing
-changed. What it should be is thousands of numbers, which nobody writes out by hand.
-
-```som
-@test
-fn a_dragon_walks_as_it_did() {
-    let pose = dragon().pose(Way::Walk, 0.5, 0.0)
-    assert_recorded(pose, 0.001)
-}
-```
-
-The first run writes the value to a file beside the test, which is committed. Later runs compare
-with that, numbers within `0.001`, and a failure names the first field that differs:
-`turns[14].x is 0.31, recorded as 0.28`. `som test --record` writes them anew.
-
-Most of it is a library: `@for f in T` already goes over a struct's fields.
-
-**To settle**
-- Whether a missing recording fails in CI. It should, or a forgotten file passes for ever.
-- How large values are kept: a hash is small, but can't say what differs or allow a margin.
-- How a recording is named, for a test with several and for one that's renamed.
-
-## 2. Arrays by enum
+## 1. Arrays by enum
 
 **Today.** A number that differs by kind is an `if` or a `match` where it's used. In `tria` that's
 `if .on_toes() { 2.1 } else { 3.6 }`, in many places. This is in `TODO.md` ("Arrays by enum") for
@@ -65,7 +40,7 @@ A variant left out is an error, so one that's added shows every table it's missi
 - Whether `_: 0.0` may stand for the rest. It's handy, and gives up that error.
 - Only enums without values in their variants, and how those with numbers of their own (`W = 87`) are placed.
 
-## 3. An enum of all that implement a trait
+## 2. An enum of all that implement a trait
 
 **Today.** Parts that are added one by one are either an `enum`, which every new part has to be
 written into, or a `List<any Trait>`, which calls through a pointer, can't be copied and can't be matched on.
@@ -94,7 +69,7 @@ as its largest variant. A new part is a new file, and nothing else changes.
 - What numbers the variants get, if they're saved: by name is safe, by order isn't.
 - A generic type that implements the trait has no end of variants. Leave those out, or an error?
 
-## 4. Checked transitions
+## 3. Checked transitions
 
 **Today.** What something is doing is an enum, and any variant can be set from any other. In `tria` a
 flying animal's is `Air`: it comes down, lands, sits, gets up, dives or spins. That one that sits can't
@@ -121,7 +96,7 @@ variants with values, `Stoops { prey, left }`, which som has.
 - How it's written for variants with values, and beside those with numbers (`W = 87`).
 - Making a value anew, or replacing the whole struct it's in, goes round it. Is that allowed?
 
-## 5. Indexes that belong to a list
+## 4. Indexes that belong to a list
 
 **Today.** `[i]` needs a proof, and an index kept in a field has none. So it's
 `xs.get(i) else continue`, which is safe and also quiet: if the index is wrong, the thing just
@@ -149,7 +124,7 @@ An index is checked once, where it's made: `rig.bones.index(i)` gives an optiona
 - Arrays beside each other, a pose's turns for a rig's bones, are as long as each other. An index
   of the one should do for the other.
 
-## 6. Units in types
+## 5. Units in types
 
 **Today.** `distinct` keeps metres and seconds apart, but dividing them takes casts and gives a plain
 number. `tria` writes units in comments instead ("how fast it goes, m/s"), where nothing checks them.
@@ -166,7 +141,7 @@ fn stops_in(speed: f32<m/s>, brakes: f32<m/s2>) -> f32<m> = speed * speed / (2.0
 - Vectors, `Vec3<m>`, and what a shader and C see: a plain number.
 - Whether a number written out fits any unit. If it doesn't, all code gets longer.
 
-## 7. Live constants
+## 6. Live constants
 
 **Today.** How an animal moves is tuned by eye, in constants, and each try is a build and a start.
 

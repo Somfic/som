@@ -1,6 +1,7 @@
 use som::c
 use som::mem
 use som::meta
+use som::recorded
 
 pub struct Failure {
     pub message: string
@@ -45,4 +46,12 @@ pub fn assert(predicate: bool) = assert(predicate, "unmet assertion")
 
 pub fn assert(predicate: bool, error_message: string) {
     if !predicate panic(error_message)
+}
+
+/// Fails unless `now` is within `within` of what it was when this test first ran: that's kept in a file by the test's
+/// name in `recorded/` beside it, to be committed, and made if it isn't there. Delete the file to record it anew.
+/// With `CI` set a missing file is a failure. A test with several gives each a `name`.
+pub fn assert_recorded(now: &recorded::Recording, within: f64, name: string = "") {
+    let wrong = recorded::check(now, within, name)
+    if wrong panic(wrong)
 }

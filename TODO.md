@@ -1862,6 +1862,12 @@ False errors (safe, but rejected):
 - [ ] **Import one item: `use som::io::println`**, and `use grid::Grid` of a type, so that `println("a")` is named alone in the file without all of `som::io::*`. "module `som::io::println` not found, looked in `som/io/println`" is said of it, a program's own modules' items too. A `use` names only a module, or all it has with `::*`.
   To decide: whether several go in one, `use som::io::{println, eprintln}` ("expected identifier, found `{`"); a module and an item of the same name; `pub use` of one, which `@prelude.som` below needs. Until then, the error could say that `println` is a function of `som::io`, and to write `use som::io` and `io::println`.
 
+### Found adding `assert_recorded` (2026-12-28)
+
+- [ ] **An `@if` in an `extern` block crashes the parser.** `extern { @if !WINDOWS { fn mkdir(path: cstr, mode: u32) -> i32 } }`: "the parser is stuck: it keeps looking at `struct`", at the item after the block. It should work, or be an error. Workaround: an `extern` block with no `@if` in it.
+- [ ] **std can't make a folder**: no `io::create_dir`. `c::mkdir` is only in `std/c/windows.som`, as the others don't import `sys/stat.h`, and declaring it by hand on Linux is refused by that one: "`mkdir` doesn't match `libc`, takes 1 parameter there". Workaround in `std/recorded/recorded.som`: `mkdirat`, declared there. With `sys/stat.h` among the headers (`toolchain.rs`) that can go.
+- [ ] **`x.exact` of a round number is in powers of ten**: `4170.0.exact` is "4.17e+03". It reads back as the same, but "4170" is as exact and what's expected.
+
 ### Packages (2026-12-28)
 
 - [ ] **`@prelude.som`: what a package gives every file of a program that uses it, with no `use`.** Beside `@package.som`, written as `std/prelude.som` is: `pub use grid::Grid`, `pub use grid::cell`. With `package("grid", "0.1")` in a program's `@package.som`, `Grid` and `cell(…)` are then named alone in each of its files, as the standard library's prelude is.

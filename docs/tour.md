@@ -1134,6 +1134,8 @@ io::println(kind(&[1, 2, 3]))
 
 `som test folder` runs each `@test` in it and in the modules inside it, used or not, and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs, and with `--exact` only the one called that. In VS Code, `run` above a test runs it alone. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead. A test can use `?` and `fail` without a `-> !`: it fails if they do, saying why.
 
+`assert_recorded(&now, 0.001)` is for what's too many numbers to write out, a pose or a mesh: `now` is a `Recording` (`use som::recorded`) with rows of numbers by name, `now.row("neck 1", &[x, y, z])`. The first run keeps them in `recorded/`, beside the test and by its name, to be committed. Later runs fail if one is farther off than that, naming it. Delete the file to record it anew. A test with several gives each a name, `assert_recorded(&now, 0.001, "mesh")`, and with `CI` set a missing file is a failure.
+
 ```som
 /// `som test` runs each `@test` function, each in a process of its own; `som run` leaves
 /// them out.

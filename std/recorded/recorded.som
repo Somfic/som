@@ -1,0 +1,171 @@
+//! What a test works out, kept in a file beside it, to say when it changes: `assert_recorded`. For what's too many
+//! numbers to write out by hand, a pose or a mesh, while the code that makes them is taken apart.
+use som::c
+use som::io
+
+extern {
+    /// `at` says nothing where `path` is from the root, as here.
+    fn mkdirat(at: i32, path: cstr, mode: u32) -> i32
+}
+
+struct Row { name: string, values: List<f64> }
+
+/// Numbers by name, for `assert_recorded`.
+pub struct Recording { rows: List<Row> }
+
+impl Recording {
+    pub fn new() -> Self = Self { rows: [] }
+
+    /// Adds `values` as `name`, which no other row has. What differs is told by that name, and rows may come in another
+    /// order later: so it's best what they're of, and not where in a list they are.
+    pub fn row(&mut self, name: string, values: &[f32]) {
+        let mut all: List<f64> = List::with_capacity(values.len)
+        for x in values { all.push(x as f64) }
+        .rows.push(Row { name, values: all })
+    }
+}
+
+/// Where the recordings of the test that runs go, but for how that ends: `test_start` says so.
+@const PLACE: string = "SOM_TEST_RECORDED"
+
+/// What `assert_recorded` finds wrong, if anything.
+pub fn check(now: &Recording, within: f64, name: string) -> string? {
+    let place: string? = io::get_env(PLACE)
+    let place = place else return "only a test has recordings"
+    let path = if name.len == 0 { "{place}.txt" } else { "{place} {name}.txt" }
+    for row in &now.rows {
+        if row.name.contains(&":") || row.name.contains(&"\n") {
+            return "`{row.name}` has a `:` or a line break in its name"
+        }
+        for x in &row.values { if !(x.abs() < 1.0e300) { return "`{row.name}` has {x}, which can't be recorded" } }
+    }
+    if !io::File::exists(path) {
+        // Or one that was never committed would pass for ever.
+        let ci: string? = io::get_env("CI")
+        if ci != none { return "{path} isn't there: run the test elsewhere once, and commit it" }
+        write(path, now, within) else e => return "{e}"
+        c::printf("recorded %s\n", path.c_str)
+        return none
+    }
+    let kept = read(path) else e => return "{path}: {e}"
+    let said = differs(&now.rows, &kept, within) else return none
+    "{path}: {said}. If that's meant, delete the file and run the test again"
+}
+
+/// How many digits after the point show a tenth of `within`.
+fn digits(within: f64) -> i32 {
+    let (mut digits, mut step) = (1, 1.0)
+    while digits < 15 && step > within {
+        step /= 10.0
+        digits += 1
+    }
+    digits
+}
+
+fn write(path: string, now: &Recording, within: f64) -> ! {
+    let mut end = 0
+    for byte, i in path.bytes { if byte == 47 || byte == 92 { end = i } }
+    let folder = path.slice(0, end) else ""
+    @if WINDOWS { c::mkdir(folder.c_str) } else { mkdirat(0, folder.c_str, 511) }
+    let digits = digits(within)
+    let mut file = io::File::create(path)?
+    for row in &now.rows {
+        let mut line = "{row.name}:"
+        for x in &row.values { line = "{line} {short(x, digits)}" }
+        file.write("{line}\n")?
+    }
+}
+
+/// `x` with at most that many digits after the point.
+fn short(x: f64, digits: i32) -> string {
+    let mut room: [i8; 340] = [0; 340]
+    c::snprintf(&mut room[0], 340, "%.*f", digits, x)
+    let text = string::from_c(&room as * as cstr)
+    let mut end = text.len
+    while end > 1 && text.get(end - 1) == 48 { end -= 1 }
+    if text.get(end - 1) == 46 { end -= 1 }
+    let text = text.slice(0, end) else text
+    if text == "-0" { "0" } else { text }
+}
+
+fn read(path: string) -> List<Row>! {
+    let text = io::File::read(path)?
+    let mut rows: List<Row> = []
+    for line in text.lines() {
+        let (name, rest) = line.split_once(&":") else fail "no name in `{line}`"
+        let mut values: List<f64> = []
+        for word in rest.split(&" ") {
+            continue if word.len == 0
+            values.push(f64::parse(word) else fail "`{word}` isn't a number")
+        }
+        rows.push(Row { name, values })
+    }
+    rows
+}
+
+/// How many rows differ and what the first of them has, if any does.
+fn differs(now: &List<Row>, kept: &List<Row>, within: f64) -> string? {
+    let mut places: Map<string, usize> = Map::with_capacity(kept.len)
+    for row, i in kept { places.insert(Share::share(&row.name), i) }
+    let mut seen: Map<string, usize> = Map::with_capacity(now.len)
+    let (mut many, mut first) = (0, "")
+    for row, i in now {
+        if seen.get(&row.name) != none { return "two rows are called `{row.name}`" }
+        seen.insert(Share::share(&row.name), i)
+        let mut said = "`{row.name}` isn't in it"
+        let place = places.get(&row.name)
+        if place {
+            let was = kept.get(*place) else continue
+            said = apart(row, was, within) else continue
+        }
+        if many == 0 { first = said }
+        many += 1
+    }
+    for row in kept {
+        continue if seen.get(&row.name) != none
+        if many == 0 { first = "`{row.name}` is only in it" }
+        many += 1
+    }
+    if many == 0 { return none }
+    "{many} of {now.len} rows differ, first {first}"
+}
+
+/// What the first is that's farther apart in two rows.
+fn apart(now: &Row, was: &Row, within: f64) -> string? {
+    if now.values.len != was.values.len {
+        return "`{now.name}` has {now.values.len} numbers, recorded with {was.values.len}"
+    }
+    for x, i in &now.values {
+        let kept = *(was.values.get(i) else continue)
+        // The file has a tenth of `within`, rounded.
+        if (x - kept).abs() > within * 1.05 { return "`{now.name}`, number {i}, is {x}, recorded as {kept}" }
+    }
+    none
+}
+
+fn two(name: string, x: f64) -> List<Row> = [Row { name: "tail", values: [0.0, 1.0] }, Row { name, values: [x] }]
+
+@test
+fn what_is_near_enough_does_not_differ_in_any_order() {
+    assert(differs(&two("neck", 0.5), &two("neck", 0.5005), 0.001) == none)
+    let turned: List<Row> = [Row { name: "neck", values: [0.5] }, Row { name: "tail", values: [0.0, 1.0] }]
+    assert(differs(&two("neck", 0.5), &turned, 0.001) == none)
+}
+
+@test
+fn what_differs_is_named() {
+    let far = differs(&two("neck", 0.5), &two("neck", 0.6), 0.001) else ""
+    assert(far.contains(&"1 of 2") && far.contains(&"`neck`, number 0"), far)
+    let more = differs(&two("neck", 0.5), &two("head", 0.5), 0.001) else ""
+    assert(more.contains(&"2 of 2") && more.contains(&"`neck` isn't in it"), more)
+    let fewer: List<Row> = [Row { name: "tail", values: [0.0, 1.0] }]
+    let less = differs(&fewer, &two("neck", 0.5), 0.001) else ""
+    assert(less.contains(&"`neck` is only in it"), less)
+}
+
+@test
+fn numbers_are_as_short_as_the_margin_lets_them() {
+    assert_eq(short(4170.0, digits(0.001)), "4170")
+    assert_eq(short(-0.00001, digits(0.001)), "0")
+    assert_eq(short(0.12345678, digits(0.001)), "0.1235")
+}

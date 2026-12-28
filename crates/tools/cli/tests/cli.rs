@@ -113,6 +113,31 @@ fn an_exact_filter_runs_only_the_test_called_that() {
     assert!(exact.contains("1 passed, 0 failed, 1 left out"), "{exact}");
 }
 
+/// `assert_recorded` makes its file on the first run, beside the test, and compares with it from then on.
+#[test]
+fn a_recording_is_made_once_and_compared_with_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = |x: &str| {
+        let source = format!(
+            "use som::recorded\n\n@test\nfn walks() {{\n    let mut now = recorded::Recording::new()\n    \
+             now.row(\"neck\", &[{x}])\n    assert_recorded(&now, 0.01)\n}}\n"
+        );
+        std::fs::write(dir.path().join("main.som"), source).unwrap();
+        let out = (std::process::Command::new(env!("CARGO_BIN_EXE_som")).current_dir(dir.path()))
+            .args(["test", "main.som"])
+            .env_remove("CI")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(ran("0.5").contains("1 passed, 0 failed"));
+    let kept = std::fs::read_to_string(dir.path().join("recorded/walks.txt")).unwrap();
+    assert_eq!(kept, "neck: 0.5\n");
+    assert!(ran("0.505").contains("1 passed, 0 failed"));
+    let far = ran("0.6");
+    assert!(far.contains("`neck`, number 0, is 0.6, recorded as 0.5"), "{far}");
+}
+
 /// A `?` or `fail` that fails a test is reported where it is; what it returns, at the test.
 #[test]
 fn a_test_fails_where_its_question_mark_is() {
