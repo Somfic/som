@@ -589,7 +589,8 @@ fn is_libc_source(source: &Source) -> bool {
     dir.is_some_and(|dir| FilePath::new(source.identifier()).starts_with(dir))
 }
 
-/// A branch of an `@if` on the system, among statements or around items.
+/// A branch of an `@if` on the system, among statements or around items, or what comes after
+/// one that leaves on some systems.
 struct Branch {
     /// From its first statement to its last, or from `{` to `}` around items.
     within: Span,
@@ -601,6 +602,7 @@ struct Branch {
 
 fn branches(ast: &Ast) -> Vec<Branch> {
     let mut out = item_branches(ast);
+    out.extend(after_leaving(ast));
     for (id, stmt) in ast.stmts.iter() {
         let Stmt::If {
             condition,
@@ -635,6 +637,132 @@ fn branches(ast: &Ast) -> Vec<Branch> {
         }
     }
     out
+}
+
+/// What comes after each `@if WINDOWS { return }` in its block: for the systems that get there.
+fn after_leaving(ast: &Ast) -> Vec<Branch> {
+    let mut lists: Vec<(&[Id<Stmt>], Option<Id<Expr>>)> = Vec::new();
+    for (_, expr) in ast.exprs.iter() {
+        if let Expr::Block { stmts, value } = expr {
+            lists.push((stmts, *value));
+        }
+    }
+    for (_, stmt) in ast.stmts.iter() {
+        match stmt {
+            Stmt::Loop { body } | Stmt::While { body, .. } | Stmt::For { body, .. } => {
+                lists.push((body, None))
+            }
+            Stmt::If {
+                then, otherwise, ..
+            } => {
+                lists.push((then, None));
+                lists.extend(otherwise.as_deref().map(|o| (o, None)));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for (stmts, value) in lists {
+        for (i, &stmt) in stmts.iter().enumerate() {
+            let systems = goes_past(ast, stmt);
+            if systems == Systems::ALL {
+                continue;
+            }
+            let rest = covering(ast, &stmts[i + 1..]);
+            let value = value.map(|v| ast.exprs.span(v).clone());
+            out.extend(rest.into_iter().chain(value).map(|within| Branch {
+                within,
+                systems,
+                left_out: false,
+            }));
+        }
+    }
+    out
+}
+
+/// The systems on which running `stmt` can go on to what's after it. One that leaves on all of
+/// them says nothing about systems: what's after it is unreachable, and still checked for all.
+fn goes_past(ast: &Ast, stmt: Id<Stmt>) -> Systems {
+    match past(ast, stmt) {
+        on if on.is_empty() => Systems::ALL,
+        on => on,
+    }
+}
+
+fn past(ast: &Ast, stmt: Id<Stmt>) -> Systems {
+    /// Nothing is settled: an `if` leaves when both of its branches do.
+    struct Unsettled<'a>(&'a Ast);
+    impl som_ast::Settled for Unsettled<'_> {
+        fn settled_if(&self, _: Id<Stmt>) -> Option<bool> {
+            None
+        }
+        fn chosen_match(&self, _: Id<Expr>) -> Option<Id<Expr>> {
+            None
+        }
+        // By its name alone: which function is called isn't known here.
+        fn never_returns(&self, expr: Id<Expr>) -> bool {
+            matches!(&self.0.exprs[expr], Expr::Call { callee, .. }
+                if self.0.funcs.iter().any(|(_, f)| f.never_returns && f.name.name == callee.name().name))
+        }
+    }
+    let all_past =
+        |stmts: &[Id<Stmt>]| (stmts.iter()).fold(Systems::ALL, |on, &stmt| on.and(past(ast, stmt)));
+    if let Stmt::If {
+        then, otherwise, ..
+    } = &ast.stmts[stmt]
+    {
+        let (on_then, on_otherwise) =
+            branch_systems(ast, stmt).unwrap_or((Systems::ALL, Systems::ALL));
+        let past_then = on_then.and(all_past(then));
+        let past_otherwise = on_otherwise.and(all_past(otherwise.as_deref().unwrap_or_default()));
+        return past_then.or(past_otherwise);
+    }
+    let flow = som_ast::Flow {
+        ast,
+        settled: &Unsettled(ast),
+    };
+    match flow.stmt_leaves(stmt) {
+        true => Systems::NONE,
+        false => Systems::ALL,
+    }
+}
+
+/// The systems each branch of an `@if` on the system or the GPU is compiled for, `None` for
+/// any other statement.
+fn branch_systems(ast: &Ast, id: Id<Stmt>) -> Option<(Systems, Systems)> {
+    let everywhere = Systems::GPU.or(Systems::OSES);
+    // `@if GPU_SUPPORTS_RAY_QUERIES`: its own branch is compiled only for the GPU, the other
+    // for every system, the GPU too.
+    if let Some(&then_rays) = ast.ray_query_ifs.get(&id) {
+        return Some(match then_rays {
+            true => (Systems::GPU, everywhere),
+            false => (everywhere, Systems::GPU),
+        });
+    }
+    // `@if GPU`: both branches are compiled, the first for the GPU and the other not.
+    if let Some(&then_gpu) = ast.gpu_ifs.get(&id) {
+        return Some(match then_gpu {
+            true => (Systems::GPU, Systems::OSES),
+            false => (Systems::OSES, Systems::GPU),
+        });
+    }
+    let Stmt::If { condition, .. } = &ast.stmts[id] else {
+        return None;
+    };
+    if !ast.settled.contains(&id) {
+        return None;
+    }
+    let systems = systems_of(ast, *condition)?;
+    // On the GPU, the target's branch is taken.
+    let taken = ast.decided.get(&id).copied();
+    let gpu_if = |taken_here: bool| match taken_here {
+        true => Systems::GPU,
+        false => Systems::NONE,
+    };
+    Some((
+        systems.and(Systems::OSES).or(gpu_if(taken == Some(true))),
+        (systems.not().and(Systems::OSES)).or(gpu_if(taken == Some(false))),
+    ))
 }
 
 /// The branches around items that were read: the others aren't parsed. A member of an impl
@@ -832,7 +960,15 @@ impl Walk<'_, '_> {
                 compiled_for,
             });
         }
-        self.ast.exprs[id].for_each_child(|child| self.child(child, compiled_for));
+        match &self.ast.exprs[id] {
+            Expr::Block { stmts, value } => {
+                let on = self.stmts(stmts, compiled_for);
+                if let Some(value) = value {
+                    self.expr(*value, on);
+                }
+            }
+            other => other.for_each_child(|child| self.child(child, compiled_for)),
+        }
     }
 
     fn child(&mut self, child: Child, compiled_for: Systems) {
@@ -842,91 +978,46 @@ impl Walk<'_, '_> {
         }
     }
 
+    /// Walks `stmts`, and gives the systems that get past them.
+    fn stmts(&mut self, stmts: &[Id<Stmt>], compiled_for: Systems) -> Systems {
+        stmts.iter().fold(compiled_for, |on, &stmt| {
+            self.stmt(stmt, on);
+            on.and(goes_past(self.ast, stmt))
+        })
+    }
+
     fn stmt(&mut self, id: Id<Stmt>, compiled_for: Systems) {
-        // `@if GPU_SUPPORTS_RAY_QUERIES`: its own branch is compiled only for the GPU, the
-        // other for every system, the GPU too.
-        if let (
-            Some(&then_rays),
+        match &self.ast.stmts[id] {
             Stmt::If {
                 condition,
                 then,
                 otherwise,
-            },
-        ) = (self.ast.ray_query_ifs.get(&id), &self.ast.stmts[id])
-        {
-            self.expr(*condition, compiled_for);
-            let everywhere = Systems::GPU.or(Systems::OSES);
-            let (on_then, on_otherwise) = match then_rays {
-                true => (Systems::GPU, everywhere),
-                false => (everywhere, Systems::GPU),
-            };
-            for &s in then {
-                self.stmt(s, compiled_for.and(on_then));
+            } => {
+                self.expr(*condition, compiled_for);
+                let (on_then, on_otherwise) =
+                    branch_systems(self.ast, id).unwrap_or((Systems::ALL, Systems::ALL));
+                // A branch left out for this target isn't resolved: `check_left_out` has it.
+                let taken = self.ast.decided.get(&id).copied();
+                if taken != Some(false) {
+                    self.stmts(then, compiled_for.and(on_then));
+                }
+                if taken != Some(true) {
+                    let otherwise = otherwise.as_deref().unwrap_or_default();
+                    self.stmts(otherwise, compiled_for.and(on_otherwise));
+                }
             }
-            for &s in otherwise.as_deref().unwrap_or_default() {
-                self.stmt(s, compiled_for.and(on_otherwise));
+            Stmt::Loop { body } => {
+                self.stmts(body, compiled_for);
             }
-            return;
-        }
-        // `@if GPU`: both branches are compiled, the first for the GPU and the other not.
-        if let (
-            Some(&then_gpu),
-            Stmt::If {
-                condition,
-                then,
-                otherwise,
-            },
-        ) = (self.ast.gpu_ifs.get(&id), &self.ast.stmts[id])
-        {
-            self.expr(*condition, compiled_for);
-            let (on_then, on_otherwise) = match then_gpu {
-                true => (Systems::GPU, Systems::OSES),
-                false => (Systems::OSES, Systems::GPU),
-            };
-            for &s in then {
-                self.stmt(s, compiled_for.and(on_then));
+            Stmt::While { condition, body } => {
+                self.expr(*condition, compiled_for);
+                self.stmts(body, compiled_for);
             }
-            for &s in otherwise.as_deref().unwrap_or_default() {
-                self.stmt(s, compiled_for.and(on_otherwise));
+            Stmt::For { iterable, body, .. } => {
+                self.expr(*iterable, compiled_for);
+                self.stmts(body, compiled_for);
             }
-            return;
-        }
-        let systems = match &self.ast.stmts[id] {
-            Stmt::If { condition, .. } if self.ast.settled.contains(&id) => {
-                systems_of(self.ast, *condition)
-            }
-            _ => None,
-        };
-        let (
-            Some(systems),
-            Stmt::If {
-                condition,
-                then,
-                otherwise,
-            },
-        ) = (systems, &self.ast.stmts[id])
-        else {
-            return self.ast.stmts[id].for_each_child(|child| self.child(child, compiled_for));
-        };
-        self.expr(*condition, compiled_for);
-        // A branch left out for this target isn't resolved: `check_left_out` has it. On the
-        // GPU, the target's branch is taken.
-        let taken = self.ast.decided.get(&id).copied();
-        let gpu_if = |taken_here: bool| match taken_here {
-            true => Systems::GPU,
-            false => Systems::NONE,
-        };
-        if taken != Some(false) {
-            let on = systems.and(Systems::OSES).or(gpu_if(taken == Some(true)));
-            for &s in then {
-                self.stmt(s, compiled_for.and(on));
-            }
-        }
-        if taken != Some(true) {
-            let on = (systems.not().and(Systems::OSES)).or(gpu_if(taken == Some(false)));
-            for &s in otherwise.as_deref().unwrap_or_default() {
-                self.stmt(s, compiled_for.and(on));
-            }
+            other => other.for_each_child(|child| self.child(child, compiled_for)),
         }
     }
 
@@ -968,9 +1059,13 @@ fn asked_for_as_shaders(ast: &Ast, names: &Names) -> HashSet<Id<Func>> {
     .collect();
     let mut shaders = HashSet::new();
     for (id, expr) in ast.exprs.iter() {
-        let Expr::Call { args, .. } = expr else { continue };
+        let Expr::Call { args, .. } = expr else {
+            continue;
+        };
         let asks = names.expr(id).is_some_and(|def| requests.contains(&def));
-        let Some(&given) = args.first().filter(|_| asks) else { continue };
+        let Some(&given) = args.first().filter(|_| asks) else {
+            continue;
+        };
         if let Some(def) = names.expr(given)
             && let DefKind::Func(f) = names.def(def).kind
         {

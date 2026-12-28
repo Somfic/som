@@ -1760,7 +1760,8 @@ False errors (safe, but rejected):
 
 ### Found checking an `@if` around items for every system (2026-12-26)
 
-- [ ] The editor warns that `c::__errno_location` doesn't exist on `windows`, in `posix_errno` (`std/io/error.som`): its `@if MACOS … else @if WEB … else` leaves Windows in the last `else`, though nothing calls it there. `check_left_out` looks only at the `@if`s around the name, not at who calls the function. `@if LINUX` around it, or taking the callers into account, would settle it.
+- [x] The editor warned that `c::__errno_location` doesn't exist on `windows`, in `posix_errno` (`std/io/error.som`), also with `@if WINDOWS { return 0 }` above it: only the `@if`s around a name counted. What follows an `@if` that leaves is for the other systems (2026-12-27).
+- [ ] A branch left out for the target doesn't ask who calls its function: without that `@if WINDOWS { return 0 }`, `posix_errno` still gets the warning, though nothing calls it on Windows. Taking the callers into account, as `infer` does for resolved code, would make it needless.
 
 ### Found checking an `@if` among an impl block's members for every system (2026-12-26)
 

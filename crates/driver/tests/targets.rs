@@ -138,6 +138,57 @@ fn an_else_around_items_is_for_the_other_systems() {
     assert_eq!(unavailable(&web_too).len(), 1);
 }
 
+#[test]
+fn what_follows_an_if_that_leaves_is_for_the_other_systems() {
+    let program = |first: &str| {
+        format!(
+            "use som::c\nfn main() {{ {first}\nlet _ = c::socket(c::AF_INET, c::SOCK_STREAM, 0) }}\n"
+        )
+    };
+    assert_eq!(
+        unavailable(&program("@if WEB { return }")),
+        Vec::<String>::new()
+    );
+    // It doesn't always leave, or it's another system that does.
+    assert_eq!(
+        unavailable(&program("@if WEB { if 1 > 2 { return } }")).len(),
+        1
+    );
+    assert_eq!(unavailable(&program("@if WINDOWS { return }")).len(), 1);
+}
+
+#[test]
+fn a_branch_left_out_after_an_if_that_leaves_is_for_the_other_systems() {
+    // Whichever system this runs on, one of the two branches is left out.
+    let program = |first: &str| {
+        format!(
+            "use som::c\nfn id() -> i32 {{ {first}\n\
+             @if MACOS {{ return c::fork() }} else {{ return c::fork() }} }}\n\
+             fn main() {{ let _ = id() }}\n"
+        )
+    };
+    let leaves = "@if WINDOWS || WEB { return 0 }";
+    assert_eq!(unavailable(&program(leaves)), Vec::<String>::new());
+    assert!(!unavailable(&program("@if WEB { return 0 }")).is_empty());
+}
+
+#[test]
+fn std_uses_the_c_library_only_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.som");
+    std::fs::write(&path, "use som::io\nfn main() { io::println(\"\") }\n").unwrap();
+    let options = Options {
+        every_system: true,
+        ..Options::default()
+    };
+    let analysis = analyze(&program_root(&path), &options);
+    let found: Vec<String> = (analysis.warnings.iter())
+        .filter(|w| matches!(w, Warning::CantRun(_) | Warning::Unavailable(_)))
+        .map(|w| format!("{w:?}"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// `Http`, with `members` in its impl block.
 fn http(members: &str, main: &str) -> String {
     format!(
