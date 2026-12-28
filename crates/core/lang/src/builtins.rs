@@ -160,7 +160,8 @@ impl Builtin {
 }
 
 named_enum! {
-    /// The standard library's functions whose body is `@builtin`, each by its path. What the
+    /// The standard library's functions whose body is `@builtin`, each by its path, a method's
+    /// with its type. What the
     /// compiler does for each is in `som_mir::builtins`.
     pub enum BuiltinFunc {
         Panic = "som::panic",
@@ -182,6 +183,35 @@ named_enum! {
         Group = "som::gpu::group",
         Pixel = "som::gpu::pixel",
         Instance = "som::gpu::instance",
+        Variant = "som::gpu::variant",
+        Barrier = "som::gpu::barrier",
+        Discard = "som::gpu::discard",
+        BufferGet = "som::gpu::Buffer::get",
+        BufferClamped = "som::gpu::Buffer::clamped",
+        SyncedGet = "som::gpu::Synced::get",
+        SyncedAt = "som::gpu::Synced::at",
+        ScatteredGet = "som::gpu::Scattered::get",
+        ScatteredClamped = "som::gpu::Scattered::clamped",
+        ScatteredSet = "som::gpu::Scattered::set",
+        ImageGet = "som::gpu::Image::get",
+        ImageSample = "som::gpu::Image::sample",
+        ImagePixel = "som::gpu::Image::pixel",
+        ImageUv = "som::gpu::Image::uv",
+        AtomicGet = "som::gpu::Atomic::get",
+        AtomicSet = "som::gpu::Atomic::set",
+        AtomicAdd = "som::gpu::Atomic::add",
+        AtomicSub = "som::gpu::Atomic::sub",
+        AtomicMin = "som::gpu::Atomic::min",
+        AtomicMax = "som::gpu::Atomic::max",
+        AtomicAnd = "som::gpu::Atomic::and_bits",
+        AtomicOr = "som::gpu::Atomic::or_bits",
+        AtomicXor = "som::gpu::Atomic::xor_bits",
+        AtomicExchange = "som::gpu::Atomic::exchange",
+        Shared = "som::gpu::shared",
+        SharedGet = "som::gpu::Shared::get",
+        SharedSet = "som::gpu::Shared::set",
+        AcceleratedNearest = "som::gpu::Accelerated::nearest",
+        AcceleratedAny = "som::gpu::Accelerated::any",
     }
 }
 

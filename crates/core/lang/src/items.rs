@@ -251,9 +251,6 @@ named_enum! {
         CollectInto = "collect_into",
         /// What `numbers.where(…)` of values that copy wraps `numbers.iter()` in: copies.
         Copies = "copies",
-        /// `gpu::barrier()`: a kernel that reaches it runs for every thread of each group,
-        /// those past the items it's given too, so what's said of its index doesn't hold.
-        Barrier = "barrier",
         /// `fail value`: `value` made an `Error`.
         ErrorOf = "error_of",
         /// `fail "text"` in the `else` of a failure: the failure, saying what was being done.

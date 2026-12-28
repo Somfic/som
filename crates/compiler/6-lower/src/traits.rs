@@ -263,6 +263,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         Some(id)
@@ -307,6 +308,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         // `T`'s `eq` takes the `&T`s these refer to.
@@ -401,6 +403,7 @@ impl Lowerer<'_> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.instances.insert(key, id);
         let inner_eq = self.instance(func, vec![inner]);

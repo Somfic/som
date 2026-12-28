@@ -12,6 +12,7 @@
 
 use som_base::message::code;
 use som_base::msg;
+use som_mir::builtins::{Gpu, GpuValue, ImageRead};
 use som_mir::*;
 use std::collections::{HashMap, HashSet};
 
@@ -49,26 +50,35 @@ struct Check<'a> {
     seen: HashSet<(FuncId, Vec<bool>)>,
 }
 
-/// The standard library's functions the GPU has in place of a call.
-fn is_barrier(name: &str) -> bool {
-    name == "som::gpu::barrier"
-}
-
-fn always_varies(name: &str) -> bool {
-    name == "som::gpu::lane"
-        || name.starts_with("som::gpu::Atomic::")
-        || name.starts_with("som::gpu::Shared::get<")
+/// Whether what `gpu` gives varies whatever it's given.
+fn always_varies(gpu: Gpu) -> bool {
+    match gpu {
+        Gpu::Value(GpuValue::Lane) | Gpu::Atomic(_) | Gpu::SharedItem => true,
+        Gpu::Value(GpuValue::Group | GpuValue::Pixel | GpuValue::Instance)
+        | Gpu::Variant
+        | Gpu::Barrier
+        | Gpu::Discard
+        | Gpu::Item
+        | Gpu::ItemClamped
+        | Gpu::ItemLent
+        | Gpu::SetItem
+        | Gpu::Image(_)
+        | Gpu::Shared
+        | Gpu::SetSharedItem
+        | Gpu::Ray(_) => false,
+    }
 }
 
 /// A buffer's or image's item, which varies where its index does.
-fn is_item_read(name: &str) -> bool {
-    name.starts_with("som::gpu::Buffer::get<")
-        || name.starts_with("som::gpu::Synced::get<")
-        || name.starts_with("som::gpu::Synced::at<")
-        || name.starts_with("som::gpu::Image::get<")
+fn is_item_read(gpu: Gpu) -> bool {
+    matches!(gpu, Gpu::Item | Gpu::ItemLent | Gpu::Image(ImageRead::Get))
 }
 
 impl Check<'_> {
+    fn is_barrier(&self, func: FuncId) -> bool {
+        self.mir.funcs[func].gpu() == Some(Gpu::Barrier)
+    }
+
     fn calls(&self, func: FuncId) -> Vec<FuncId> {
         let Some(body) = &self.mir.funcs[func].body else {
             return Vec::new();
@@ -92,7 +102,7 @@ impl Check<'_> {
         let waits = self
             .calls(func)
             .into_iter()
-            .any(|callee| is_barrier(&self.mir.funcs[callee].name) || self.waits(callee, open));
+            .any(|callee| self.is_barrier(callee) || self.waits(callee, open));
         self.waits.insert(func, waits);
         waits
     }
@@ -101,7 +111,7 @@ impl Check<'_> {
         if let Some(&known) = self.varying.get(&func) {
             return known;
         }
-        if always_varies(&self.mir.funcs[func].name) {
+        if self.mir.funcs[func].gpu().is_some_and(always_varies) {
             return true;
         }
         if !open.insert(func) {
@@ -155,7 +165,7 @@ impl Check<'_> {
                     continue;
                 };
                 let name = self.mir.funcs[*callee].name.clone();
-                let barrier = is_barrier(&name);
+                let barrier = self.is_barrier(*callee);
                 if !barrier && !self.waits(*callee, &mut HashSet::new()) {
                     continue;
                 }
@@ -194,8 +204,7 @@ impl Check<'_> {
 
     fn rvalue_varies(&mut self, rvalue: &Rvalue, varies: &HashSet<Local>) -> bool {
         if let Rvalue::Call { func, args } = rvalue {
-            let name = &self.mir.funcs[*func].name;
-            if is_item_read(name) {
+            if self.mir.funcs[*func].gpu().is_some_and(is_item_read) {
                 return args.iter().skip(1).any(|a| operand_varies(a, varies));
             }
             return self.varying(*func, &mut HashSet::new())

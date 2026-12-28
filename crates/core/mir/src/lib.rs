@@ -363,6 +363,18 @@ pub struct Function {
     pub variadic: bool,
     /// `prop len: usize`, read as `list.len`: in a shader, not counted as a call with `--profile`.
     pub prop: bool,
+    /// Which of the standard library's functions that the compiler makes it's an instance of.
+    pub builtin: Option<som_lang::BuiltinFunc>,
+}
+
+impl Function {
+    /// What a call of it is in a shader, if the GPU has something in its place.
+    pub fn gpu(&self) -> Option<builtins::Gpu> {
+        match builtins::implementation(self.builtin?) {
+            builtins::Implementation::Gpu(gpu) => Some(gpu),
+            _ => None,
+        }
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

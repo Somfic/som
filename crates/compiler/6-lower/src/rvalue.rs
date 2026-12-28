@@ -317,13 +317,16 @@ impl FnBuilder<'_, '_> {
             }
             // Run in the program, where there's no shader to be made any more.
             Implementation::Shader { .. } => {
-                let why = ConstKind::Str(som_lang::SHADER_BY_NAME.into());
-                let ty = self.expr_ty(expr);
-                let why = self.constant(why, ty);
-                self.fail(Some(why), span);
+                let why = self.text_operand(som_lang::SHADER_BY_NAME.into());
+                self.fail(why, span);
+            }
+            Implementation::Gpu(_) if !self.l.gpu() => {
+                let name = made.name().strip_prefix("som::").unwrap_or(made.name());
+                let why = self.text_operand(format!("`{name}` is only on the GPU"));
+                self.fail(why, span);
             }
             // Never run: compile-time code gives the function its body, or the shader compiler
-            // each call of it its value.
+            // has something in place of each call.
             Implementation::Measure(_) | Implementation::Gpu(_) => {
                 self.terminate(TerminatorKind::Unreachable, span);
                 self.current = self.new_block();

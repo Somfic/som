@@ -180,15 +180,6 @@ impl<'a> Resolver<'a> {
                 self.names.set_lang_func(lang, def);
             }
         }
-        for &builtin in BuiltinFunc::ALL {
-            let (module, name) = (builtin.name().rsplit_once("::")).expect("a path");
-            if let Some(&module) = self.modules.by_name.get(module)
-                && let Some(&def) = self.modules.items[module].get(name)
-                && matches!(self.names.def(def).kind, DefKind::Func(_))
-            {
-                self.names.set_builtin(def, builtin);
-            }
-        }
     }
 
     /// The `@test` functions. A test is a function of its own: the runner calls it, nothing
@@ -234,7 +225,23 @@ impl<'a> Resolver<'a> {
         let def = self.define_at(&func.name, DefKind::Func(id), module);
         self.names.set_func(id, def);
         if visible {
+            self.note_builtin(module, None, &func.name, def);
             self.add_item(module, &func.name, def);
+        }
+    }
+
+    /// If `def`, called `name` in `module` or on its type `owner`, is one the compiler makes, which.
+    fn note_builtin(&mut self, module: ModuleId, owner: Option<DefId>, name: &Ident, def: DefId) {
+        let module = &self.ast.modules[module].name;
+        if !som_lang::is_std_module(module) {
+            return;
+        }
+        let path = match owner {
+            Some(owner) => format!("{module}::{}::{}", self.names.def(owner).name, name.name),
+            None => format!("{module}::{}", name.name),
+        };
+        if let Some(builtin) = BuiltinFunc::from_name(&path) {
+            self.names.set_builtin(def, builtin);
         }
     }
 
@@ -465,6 +472,7 @@ impl<'a> Resolver<'a> {
                 self.duplicate(name, constant);
                 continue;
             }
+            self.note_builtin(self.names.def(owner).module, Some(owner), name, def);
             // Methods can share a name, like functions: `get` taking `&self` and
             // `&mut self`. The type checker picks the one that fits.
             if let Some(previous) = self.names.add_method(owner, &name.name, def) {

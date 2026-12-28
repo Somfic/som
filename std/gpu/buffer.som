@@ -29,25 +29,12 @@ pub struct Reading<T> {
 impl Buffer {
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.
     @require i < .len, "a position in it"
-    pub fn get(&self, i: usize) -> T {
-        // On the GPU the compiler reads the item instead: this is never run there.
-        @if GPU {
-            return som::mem::zeroed()
-        } else {
-            panic("a buffer is only read on the GPU")
-        }
-    }
+    pub fn get(&self, i: usize) -> T = @builtin
 
     /// Item `i`, or past the end the last: for an index that can't be proven within it, such
     /// as one read from another buffer. Only on the GPU. Cheaper there than checking `i` first,
     /// as the read needn't wait for the check.
-    pub fn clamped(&self, _i: usize) -> T {
-        @if GPU {
-            return som::mem::zeroed()
-        } else {
-            panic("a buffer is only read on the GPU")
-        }
-    }
+    pub fn clamped(&self, i: usize) -> T = @builtin
 }
 
 impl From<&Buffer<T>> for Uniform where T {
@@ -82,11 +69,10 @@ impl Synced where T is Copy {
     /// Item `i`: on the GPU, from its copy there.
     @require i < N, "a position in it"
     pub fn get(&self, i: usize) -> T {
-        // On the GPU the compiler reads the buffer instead: this is never run there.
         @if GPU {
-            return som::mem::zeroed()
+            @builtin
         } else {
-            return .items[i]
+            .items[i]
         }
     }
 }
@@ -98,7 +84,13 @@ impl Sized for Synced {
 impl Index for Synced {
     type Item = T
 
-    fn at(&self, i: usize) -> &T = &.items[i]
+    fn at(&self, i: usize) -> &T {
+        @if GPU {
+            @builtin
+        } else {
+            &.items[i]
+        }
+    }
 }
 
 /// Changing an item, or anything that could, counts as a change.
@@ -154,47 +146,43 @@ impl Atomic {
 
     /// Item `i`, as it is now.
     @require i < .len, "a position in it"
-    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
+    pub fn get(&self, i: usize) -> T = @builtin
 
     /// Makes item `i` `value`.
     @require i < .len, "a position in it"
-    pub fn set(&self, i: usize, _value: T) {
-        @if !GPU {
-            panic("an Atomic is only changed on the GPU")
-        }
-    }
+    pub fn set(&self, i: usize, value: T) -> () = @builtin
 
     /// Adds `value` to item `i`.
     @require i < .len, "a position in it"
-    pub fn add(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn add(&self, i: usize, value: T) -> T = @builtin
 
     /// Takes `value` from item `i`.
     @require i < .len, "a position in it"
-    pub fn sub(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn sub(&self, i: usize, value: T) -> T = @builtin
 
     /// Makes item `i` the smaller of it and `value`.
     @require i < .len, "a position in it"
-    pub fn min(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn min(&self, i: usize, value: T) -> T = @builtin
 
     /// Makes item `i` the larger of it and `value`.
     @require i < .len, "a position in it"
-    pub fn max(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn max(&self, i: usize, value: T) -> T = @builtin
 
     /// Item `i`'s bits and `value`'s, each set where both are.
     @require i < .len, "a position in it"
-    pub fn and_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn and_bits(&self, i: usize, value: T) -> T = @builtin
 
     /// Item `i`'s bits and `value`'s, each set where either is.
     @require i < .len, "a position in it"
-    pub fn or_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn or_bits(&self, i: usize, value: T) -> T = @builtin
 
     /// Item `i`'s bits and `value`'s, each set where one of them is.
     @require i < .len, "a position in it"
-    pub fn xor_bits(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn xor_bits(&self, i: usize, value: T) -> T = @builtin
 
     /// Makes item `i` `value`.
     @require i < .len, "a position in it"
-    pub fn exchange(&self, i: usize, _value: T) -> T = gpu::on_gpu()
+    pub fn exchange(&self, i: usize, value: T) -> T = @builtin
 }
 
 /// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
@@ -211,20 +199,16 @@ pub struct Shared<T, N: usize> {
 impl Shared {
     /// Item `i`.
     @require i < N, "a position in it"
-    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
+    pub fn get(&self, i: usize) -> T = @builtin
 
     /// Makes item `i` `value`.
     @require i < N, "a position in it"
-    pub fn set(&self, i: usize, _value: T) {
-        @if !GPU {
-            panic("`Shared` memory is only on the GPU")
-        }
-    }
+    pub fn set(&self, i: usize, value: T) -> () = @builtin
 }
 
 /// Memory for this kernel's group of threads to share: a new `Shared` for each place it's
 /// written.
-pub fn shared<T, N: usize>() -> Shared<T, N> = gpu::on_gpu()
+pub fn shared<T, N: usize>() -> Shared<T, N> = @builtin
 
 /// Goes through every item of `items` in order, `step` making the next `A` from the one
 /// before, the item's index and the item, from `start`. The group's threads read the items a
@@ -314,18 +298,14 @@ pub struct Scattered<T> {
 impl Scattered {
     /// Item `i`. Only on the GPU.
     @require i < .len, "a position in it"
-    pub fn get(&self, i: usize) -> T = gpu::on_gpu()
+    pub fn get(&self, i: usize) -> T = @builtin
 
     /// Item `i`, or past the end the last, as `Buffer::clamped`. Only on the GPU.
-    pub fn clamped(&self, _i: usize) -> T = gpu::on_gpu()
+    pub fn clamped(&self, i: usize) -> T = @builtin
 
     /// Makes item `i` `value`. Only on the GPU.
     @require i < .len, "a position in it"
-    pub fn set(&self, i: usize, _value: T) {
-        @if !GPU {
-            panic("a buffer is only written so on the GPU")
-        }
-    }
+    pub fn set(&self, i: usize, value: T) -> () = @builtin
 }
 
 /// Bound as an `Atomic` is: a buffer the kernel writes.

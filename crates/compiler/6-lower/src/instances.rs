@@ -221,6 +221,7 @@ impl<'a> Lowerer<'a> {
             is_entry,
             variadic: ast_func.variadic,
             prop: ast_func.prop,
+            builtin: self.names.builtin(def),
         });
         let made = self.names.builtin(def).map(implementation);
         match (made, &values[..]) {
@@ -495,6 +496,7 @@ pub(super) fn internal_function(
         is_entry: false,
         variadic: false,
         prop: false,
+        builtin: None,
     }
 }
 

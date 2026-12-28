@@ -116,6 +116,7 @@ impl<'a> Lowerer<'a> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.queue.push((id, Job::Closure(closure, args)));
         self.closure_instances.insert(key, id);
@@ -162,6 +163,7 @@ impl<'a> Lowerer<'a> {
             is_entry: false,
             variadic: false,
             prop: false,
+            builtin: None,
         });
         self.queue.push((id, Job::ClosureFunction(closure, args)));
         self.closure_functions.insert(key, id);

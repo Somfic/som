@@ -139,45 +139,31 @@ impl Compiled {
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.
 @contract result < gpu::GROUP
-pub fn lane() -> usize {
-    @if GPU {
-        @builtin
-    } else {
-        panic("a kernel's lane is only on the GPU")
-    }
-}
+pub fn lane() -> usize = @builtin
 
 /// Which group this thread is in: its first thread's index over `GROUP`.
-pub fn group() -> usize {
-    @if GPU {
-        @builtin
-    } else {
-        panic("a kernel's group is only on the GPU")
-    }
-}
+pub fn group() -> usize = @builtin
 
 /// `value`, a uniform that picks which version of the shader is run: what `@variant if u.shadows { … }` and `@variant match u.kind { … }` go by, and written by them. The shader is
 /// compiled once for each value it's drawn with, and only has the code of the way that goes. A `bool`, a `u32` or an `i32`.
-pub fn variant<T>(value: T) -> T = value
+pub fn variant<T>(value: T) -> T {
+    @if GPU {
+        @builtin
+    } else {
+        value
+    }
+}
 
 /// Waits for every thread of the group to get here, and for what each put in `Shared` memory
 /// before it to be there for all. Every thread of the group has to reach it, the same number
 /// of times: not in an `if` only some take, or a loop only some go round.
-pub fn barrier() {
-    @if !GPU {
-        panic("a barrier is only on the GPU")
-    }
-}
+pub fn barrier() -> () = @builtin
 
 /// Throws away the pixel a fragment shader is working on: nothing of it is drawn, and it's no
 /// nearer than what was there before, so what's behind it shows. For a leaf's edges, where its
 /// picture says there's nothing: `if mask.sample(uv).r < 0.5 { discard() }`. Only in a fragment
 /// shader.
-pub fn discard() {
-    @if !GPU {
-        panic("a pixel is only discarded on the GPU")
-    }
-}
+pub fn discard() -> () = @builtin
 
 /// How much `x` changes from this pixel to the next across the screen, and to the next down it: for how
 /// big a pixel is on a surface, in its picture or in the world. Only in a fragment shader, and only where
@@ -194,31 +180,9 @@ pub fn changes(x: f32) -> Vec2 {
 /// at the pixel's middle (`(0.5, 0.5)` for the first): to read what a kernel made for the same
 /// pixel, `surfaces.get(vec2i(gpu::pixel().x as i32, gpu::pixel().y as i32))`. Only in a
 /// fragment shader.
-pub fn pixel() -> Vec2 {
-    @if GPU {
-        @builtin
-    } else {
-        panic("a pixel is only on the GPU")
-    }
-}
+pub fn pixel() -> Vec2 = @builtin
 
 /// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
 /// for what differs between them, a place or a colour, read from a `Buffer` it captures,
 /// `models.get(gpu::instance() as usize)`. Only in a vertex shader.
-pub fn instance() -> u32 {
-    @if GPU {
-        @builtin
-    } else {
-        panic("an instance is only on the GPU")
-    }
-}
-
-/// What an `Atomic`'s change gives on the CPU, which never has one to change.
-mod fn on_gpu<T>() -> T {
-    // On the GPU the compiler changes the item instead: this is never run there.
-    @if GPU {
-        return som::mem::zeroed()
-    } else {
-        panic("an Atomic is only read and changed on the GPU")
-    }
-}
+pub fn instance() -> u32 = @builtin

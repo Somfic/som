@@ -20,11 +20,40 @@ pub enum Implementation {
     Shader { stage: Stage, ray_queries: bool },
     /// Its body goes through the uniforms of the type it's for.
     EachUniform,
-    /// In a shader, a call of it is this. Only its `@if GPU` is `@builtin`.
-    Gpu(GpuValue),
+    /// In a shader, a call of it is this. On the CPU it says it's only on the GPU, unless its
+    /// body has something else for the CPU in an `@if GPU`.
+    Gpu(Gpu),
 }
 
-/// What only a shader knows, of the thread, pixel or vertex it's run for.
+/// What the GPU has in place of a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gpu {
+    /// What only a shader knows.
+    Value(GpuValue),
+    /// The uniform it's given, as the version of the shader that's run has it.
+    Variant,
+    /// Waits for the rest of the thread's group.
+    Barrier,
+    /// Throws the pixel away.
+    Discard,
+    /// A buffer's item, at an index.
+    Item,
+    /// The same, or past the end the last.
+    ItemClamped,
+    /// The same as `Item`, as a reference.
+    ItemLent,
+    /// Makes a buffer's item a value.
+    SetItem,
+    Image(ImageRead),
+    Atomic(AtomicOp),
+    /// Memory a group's threads share.
+    Shared,
+    SharedItem,
+    SetSharedItem,
+    Ray(RayQuery),
+}
+
+/// What's known of the thread, pixel or vertex a shader is run for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuValue {
     Lane,
@@ -33,8 +62,44 @@ pub enum GpuValue {
     Instance,
 }
 
+/// What an image tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageRead {
+    /// The item at a position.
+    Get,
+    /// The item nearest a `uv`.
+    Sample,
+    /// Which pixel a `uv` is in.
+    Pixel,
+    /// Where a pixel's middle is, as a `uv`.
+    Uv,
+}
+
+/// What's done to an item many threads change at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtomicOp {
+    Get,
+    Set,
+    Add,
+    Sub,
+    Min,
+    Max,
+    And,
+    Or,
+    Xor,
+    Exchange,
+}
+
+/// What a ray traced by the GPU itself gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RayQuery {
+    Nearest,
+    Any,
+}
+
 pub fn implementation(builtin: BuiltinFunc) -> Implementation {
     let shader = |stage, ray_queries| Implementation::Shader { stage, ray_queries };
+    let gpu = Implementation::Gpu;
     match builtin {
         BuiltinFunc::Panic => Implementation::Panic,
         BuiltinFunc::Reallocate => Implementation::Intrinsic(Intrinsic::Resize),
@@ -50,9 +115,38 @@ pub fn implementation(builtin: BuiltinFunc) -> Implementation {
         BuiltinFunc::FragmentWithRayQueries => shader(Stage::Fragment, true),
         BuiltinFunc::ComputeWithRayQueries => shader(Stage::Compute, true),
         BuiltinFunc::EachUniform => Implementation::EachUniform,
-        BuiltinFunc::Lane => Implementation::Gpu(GpuValue::Lane),
-        BuiltinFunc::Group => Implementation::Gpu(GpuValue::Group),
-        BuiltinFunc::Pixel => Implementation::Gpu(GpuValue::Pixel),
-        BuiltinFunc::Instance => Implementation::Gpu(GpuValue::Instance),
+        BuiltinFunc::Lane => gpu(Gpu::Value(GpuValue::Lane)),
+        BuiltinFunc::Group => gpu(Gpu::Value(GpuValue::Group)),
+        BuiltinFunc::Pixel => gpu(Gpu::Value(GpuValue::Pixel)),
+        BuiltinFunc::Instance => gpu(Gpu::Value(GpuValue::Instance)),
+        BuiltinFunc::Variant => gpu(Gpu::Variant),
+        BuiltinFunc::Barrier => gpu(Gpu::Barrier),
+        BuiltinFunc::Discard => gpu(Gpu::Discard),
+        BuiltinFunc::BufferGet => gpu(Gpu::Item),
+        BuiltinFunc::BufferClamped => gpu(Gpu::ItemClamped),
+        BuiltinFunc::SyncedGet => gpu(Gpu::Item),
+        BuiltinFunc::SyncedAt => gpu(Gpu::ItemLent),
+        BuiltinFunc::ScatteredGet => gpu(Gpu::Item),
+        BuiltinFunc::ScatteredClamped => gpu(Gpu::ItemClamped),
+        BuiltinFunc::ScatteredSet => gpu(Gpu::SetItem),
+        BuiltinFunc::ImageGet => gpu(Gpu::Image(ImageRead::Get)),
+        BuiltinFunc::ImageSample => gpu(Gpu::Image(ImageRead::Sample)),
+        BuiltinFunc::ImagePixel => gpu(Gpu::Image(ImageRead::Pixel)),
+        BuiltinFunc::ImageUv => gpu(Gpu::Image(ImageRead::Uv)),
+        BuiltinFunc::AtomicGet => gpu(Gpu::Atomic(AtomicOp::Get)),
+        BuiltinFunc::AtomicSet => gpu(Gpu::Atomic(AtomicOp::Set)),
+        BuiltinFunc::AtomicAdd => gpu(Gpu::Atomic(AtomicOp::Add)),
+        BuiltinFunc::AtomicSub => gpu(Gpu::Atomic(AtomicOp::Sub)),
+        BuiltinFunc::AtomicMin => gpu(Gpu::Atomic(AtomicOp::Min)),
+        BuiltinFunc::AtomicMax => gpu(Gpu::Atomic(AtomicOp::Max)),
+        BuiltinFunc::AtomicAnd => gpu(Gpu::Atomic(AtomicOp::And)),
+        BuiltinFunc::AtomicOr => gpu(Gpu::Atomic(AtomicOp::Or)),
+        BuiltinFunc::AtomicXor => gpu(Gpu::Atomic(AtomicOp::Xor)),
+        BuiltinFunc::AtomicExchange => gpu(Gpu::Atomic(AtomicOp::Exchange)),
+        BuiltinFunc::Shared => gpu(Gpu::Shared),
+        BuiltinFunc::SharedGet => gpu(Gpu::SharedItem),
+        BuiltinFunc::SharedSet => gpu(Gpu::SetSharedItem),
+        BuiltinFunc::AcceleratedNearest => gpu(Gpu::Ray(RayQuery::Nearest)),
+        BuiltinFunc::AcceleratedAny => gpu(Gpu::Ray(RayQuery::Any)),
     }
 }
