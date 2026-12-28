@@ -1907,3 +1907,10 @@ False errors (safe, but rejected):
 - [ ] **A package's `@test`s are compiled into the programs that use it**, their shaders too: a test in `wgpu` whose shader a browser can't have broke the web build of
   every program with `wgpu` in it, though no test is run. Expected only the tests of what `som test` is given. Workaround: `@if !WEB { … }` in the test.
 - [ ] **`@test` can't be in an `@if` at the top of a file**: "unknown built-in `@test`", where a `fn` can.
+
+### Found giving the planet game more creatures (2026-12-28)
+
+- [ ] A program that ends while pipelines are still built beside it can crash (a SIGSEGV in NVIDIA's shader compiler on its own thread, and now and then `double free or corruption`): Hiraeth does after a
+  `SOM_SHOT`, with the picture saved. Expected: the end waits for those builds, or stops them, before the device goes. No workaround.
+- [ ] A package that moves to a breaking version of a package it uses gets only a patch version itself: `cui` went from 0.7.0 to 0.7.1 with `wgpu` from 0.9 to 0.10. Its `wgpu` types are in its own API, so a program on
+  `cui 0.7` and `wgpu 0.9` breaks. Expected: a minor version, as the types it takes are others. Workaround: ask for `"0.7.1"`.
