@@ -1893,3 +1893,11 @@ False errors (safe, but rejected):
   reached, with the hint that an `if` of a `return` goes on its line. Workaround: `if x > 3 { return false }` for a condition that's too long for one line.
 - [ ] **A `let` that takes a tuple apart can't say its type.** `let (mut grown, mut dabs): (List<Grown>, List<Dab>) = ([], [])` is "missing `=`" at the `:`.
   It's wanted for empty lists, whose type nothing else says. Workaround: a `let` for each.
+
+### Found putting textures in one list and meshes in shared buffers (2026-12-28)
+
+- [ ] **A cached build of a big program doesn't link: "duplicate symbol: som_text_…"**, one in `…-texts.c` and one in `…-base-texts.c`. `som build` of tria's
+  `example/sponza`, from a new copy of the repository, every time; so it does with the som of f39e7e5b. Workaround: `--no-cache`.
+- [ ] **A package's `@test`s are compiled into the programs that use it**, their shaders too: a test in `wgpu` whose shader a browser can't have broke the web build of
+  every program with `wgpu` in it, though no test is run. Expected only the tests of what `som test` is given. Workaround: `@if !WEB { … }` in the test.
+- [ ] **`@test` can't be in an `@if` at the top of a file**: "unknown built-in `@test`", where a `fn` can.
