@@ -461,7 +461,10 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         for (c, constant) in self.ast.consts.iter() {
-            let module = self.names.def(self.names.const_def(c)).module;
+            let Some(def) = self.names.try_const_def(c) else {
+                continue;
+            };
+            let module = self.names.def(def).module;
             // What an `@for` goes through was worked out to write it out.
             let looped = self.ast.loops.iter().any(|l| l.list == c);
             if self.ast.is_precompiled(module) || constant.in_place || looped {

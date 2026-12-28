@@ -720,7 +720,12 @@ impl Names {
     }
 
     pub fn const_def(&self, c: Id<som_ast::Const>) -> DefId {
-        self.consts[c].expect("every constant is defined")
+        self.try_const_def(c).expect("every constant that's compiled is defined")
+    }
+
+    /// `None` for one in a branch of an `@if` left out for this system, which isn't resolved.
+    pub fn try_const_def(&self, c: Id<som_ast::Const>) -> Option<DefId> {
+        self.consts[c]
     }
 
     pub fn aliases(&self) -> &[DefId] {

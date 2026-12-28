@@ -1,0 +1,27 @@
+// expect: exit 6
+
+/// What's worked out while compiling in a branch left out for this system isn't worked out:
+/// each of these is in one on every system, whichever branch that is.
+fn two() -> i32 = 2
+
+fn on_windows() -> i32 {
+    @if WINDOWS {
+        @const HERE = two()
+        let a = @const two()
+        @assert(HERE == 2)
+        return a + @two() - HERE
+    } else {
+        @const THERE = two()
+        let b = @const two()
+        @assert(THERE == 2)
+        return b + @two() - THERE
+    }
+}
+
+fn not_both() -> i32 {
+    @if WINDOWS { @if MACOS || LINUX { @panic("both") } }
+    @if MACOS || LINUX { @if WINDOWS { @panic("both") } }
+    @if MACOS && LINUX { @panic("both") } else { return 4 }
+}
+
+fn main() -> i32 = on_windows() + not_both()

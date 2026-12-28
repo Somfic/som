@@ -278,7 +278,8 @@ impl Checker<'_> {
         // Each with a name: one written in place is checked there, with what's expected of it.
         // For an instance, as they're used.
         for (id, c) in self.own_consts() {
-            if !c.in_place && only.is_none() {
+            // Not one in a branch left out for this system.
+            if !c.in_place && only.is_none() && self.names.try_const_def(id).is_some() {
                 self.check_const(id);
             }
         }

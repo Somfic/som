@@ -1832,7 +1832,7 @@ False errors (safe, but rejected):
 
 ### Found replacing `@fail` with `panic` (2026-12-28)
 
-- [ ] **A `@const` or `@f()` in a branch left out for this system crashes the compiler.** `fn main() { @if WINDOWS { let a = @const f() } }`, on a Mac: `names.rs`, "every constant is defined". So does `@if MACOS { } else { @panic("only mac") }`. Expected: the branch is skipped, as without the `@const`.
+- [x] **A `@const` or `@f()` in a branch left out for this system crashes the compiler.** `fn main() { @if WINDOWS { let a = @const f() } }`, on a Mac: `names.rs`, "every constant is defined". So does `@if MACOS { } else { @panic("only mac") }`. Expected: the branch is skipped, as without the `@const`.
 - [ ] **A constant of a function isn't found as an array's length.** `@const A = f()` in `main`, then `[0; A]`: "cannot find type `A`". At the top level it works. Workaround: put the constant there.
 - [ ] **`@const` before what isn't a call is refused at the top level**: "a constant needs a name", though `@const f(x)` in a function is a value.
 - [ ] **An error while compiling in a generic function doesn't say which call asked for it.** `@if N > 4 { @panic("no room for {N}") }` in `size<N>` points inside `size`, not at the program's `size<9>()`. Expected: both, first the call.

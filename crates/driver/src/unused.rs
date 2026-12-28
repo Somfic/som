@@ -402,7 +402,7 @@ fn items(
             || !konst.is_named()
             || konst.in_place
             || konst.name.name.starts_with('_');
-        if !skip && !used.contains(&names.const_def(c)) {
+        if !skip && names.try_const_def(c).is_some_and(|def| !used.contains(&def)) {
             add(UnusedKind::UnusedConstant, &konst.name);
         }
     }
