@@ -142,23 +142,10 @@ impl FnBuilder<'_, '_> {
         }
     }
 
-    /// Drops `local`, then it stops existing. `som::mem::forget` doesn't drop what it's
-    /// given: that's what it's for.
+    /// Drops `local`, then it stops existing.
     pub(super) fn end_local(&mut self, local: Local, span: Span) {
-        let params = self.param_count();
-        if !(self.is_forget() && (1..=params).contains(&local.index())) {
-            self.drop_local(local, span.clone());
-        }
+        self.drop_local(local, span.clone());
         self.push(StatementKind::StorageDead(local), span);
-    }
-
-    fn is_forget(&self) -> bool {
-        let Some(func) = self.func else {
-            return false;
-        };
-        let def = self.l.names.func(func);
-        &*self.l.ast.funcs[func].name.name == som_lang::FORGET
-            && &*self.l.ast.modules[self.l.names.def(def).module].name == som_lang::MEM_MODULE
     }
 
     pub(super) fn elaborate_drops(&mut self, body: &mut Body) {

@@ -331,7 +331,10 @@ impl FnBuilder<'_, '_> {
                 self.terminate(TerminatorKind::Unreachable, span);
                 self.current = self.new_block();
             }
-            Implementation::Intrinsic(_) | Implementation::EachUniform => {
+            Implementation::Zeroed
+            | Implementation::Forget
+            | Implementation::Intrinsic(_)
+            | Implementation::EachUniform => {
                 unreachable!("made with its body")
             }
         }
@@ -596,7 +599,9 @@ impl FnBuilder<'_, '_> {
             let made = self.temp_read(ty, Rvalue::Struct { ty, variant: None, fields }, self.span(expr));
             // What it was is given up whole, its fields now the new one's: never dropped, even
             // where it has a `Drop`, as a file has.
-            if let Some(forget) = self.l.forget_func() {
+            if let Some(forget) = self.l.names.builtin_func(BuiltinFunc::Forget)
+                && let DefKind::Func(forget) = self.l.names.def(forget).kind
+            {
                 let func = self.l.instance(forget, vec![from]);
                 let unit = self.l.mir.funcs[func].ret;
                 self.temp_read(unit, Rvalue::Call { func, args: vec![Operand::Move(place)] }, self.span(expr));

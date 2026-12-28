@@ -231,8 +231,14 @@ impl<'a> Lowerer<'a> {
                 self.mir.funcs[id].body = Some(body);
             }
             (Some(Implementation::Intrinsic(intrinsic)), _) => {
-                let span = self.ast.funcs.span(func).clone();
-                self.mir.funcs[id].body = Some(self.intrinsic_body(id, intrinsic, span));
+                self.gives(id, |args, ty| Rvalue::Intrinsic { intrinsic, args, ty });
+            }
+            (Some(Implementation::Zeroed), _) => {
+                self.gives(id, |_, ty| Rvalue::Use(Operand::Const(Const { kind: ConstKind::Zeroed, ty })));
+            }
+            // Its parameter isn't dropped where it ends, as a body with statements does.
+            (Some(Implementation::Forget), _) => {
+                self.gives(id, |_, ty| Rvalue::Use(Operand::Const(Const { kind: ConstKind::Unit, ty })));
             }
             _ if ast_func.body.is_some() => {
                 self.queue.push((id, Job::Func(func, type_args.clone())));

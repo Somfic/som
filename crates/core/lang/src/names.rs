@@ -8,7 +8,6 @@ pub const RESULT: &str = "result";
 pub const EACH: &str = "each";
 pub const SELF_TYPE: &str = "Self";
 
-pub const MEM_MODULE: &str = "som::mem";
 
 /// At a package's root: what it is, worked out while compiling, as a `Package`.
 pub const PACKAGE_FILE: &str = "@package.som";
@@ -54,7 +53,6 @@ pub const PROFILING_CONST: &str = "PROFILING";
 /// `som::GPU_SUPPORTS_RAY_QUERIES`: whether the code is compiled for a GPU that traces rays
 /// itself, in `@if GPU_SUPPORTS_RAY_QUERIES { … }`. Only ever so in a shader's copy for one.
 pub const GPU_SUPPORTS_RAY_QUERIES_CONST: &str = "GPU_SUPPORTS_RAY_QUERIES";
-pub const FORGET: &str = "forget";
 /// `test::return`: the type function `test` gives, where a type is written.
 pub const RETURN_PART: &str = "return";
 const DEFAULT: &str = "@default ";

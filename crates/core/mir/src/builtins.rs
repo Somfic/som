@@ -11,6 +11,10 @@ use crate::{Intrinsic, Measure};
 pub enum Implementation {
     /// Stops the program, saying what it's given.
     Panic,
+    /// Gives a value whose every byte is zero.
+    Zeroed,
+    /// Does nothing with what it's given: not even drop it.
+    Forget,
     /// Its body is this, of its parameters.
     Intrinsic(Intrinsic),
     /// Gives what this tells of its type parameter, worked out while compiling.
@@ -102,6 +106,8 @@ pub fn implementation(builtin: BuiltinFunc) -> Implementation {
     let gpu = Implementation::Gpu;
     match builtin {
         BuiltinFunc::Panic => Implementation::Panic,
+        BuiltinFunc::Null | BuiltinFunc::Zeroed => Implementation::Zeroed,
+        BuiltinFunc::Forget => Implementation::Forget,
         BuiltinFunc::Reallocate => Implementation::Intrinsic(Intrinsic::Resize),
         BuiltinFunc::SliceAt | BuiltinFunc::SliceAtMut => Implementation::Intrinsic(Intrinsic::View),
         BuiltinFunc::SizeOf => Implementation::Measure(Measure::SizeOf),

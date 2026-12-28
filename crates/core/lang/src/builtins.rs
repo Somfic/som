@@ -165,6 +165,10 @@ named_enum! {
     /// compiler does for each is in `som_mir::builtins`.
     pub enum BuiltinFunc {
         Panic = "som::panic",
+        /// Both the `*` and the `*T`.
+        Null = "som::mem::null",
+        Zeroed = "som::mem::zeroed",
+        Forget = "som::mem::forget",
         Reallocate = "som::mem::reallocate",
         SliceAt = "som::mem::slice_at",
         SliceAtMut = "som::mem::slice_at_mut",

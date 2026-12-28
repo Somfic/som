@@ -1106,6 +1106,12 @@ impl Names {
         self.lang.funcs.get(&lang).copied()
     }
 
+    /// The standard library's function the compiler makes as `builtin`, if it's loaded: one of them,
+    /// where several share the name.
+    pub fn builtin_func(&self, builtin: BuiltinFunc) -> Option<DefId> {
+        (self.lang.builtins.iter()).find(|&(_, &b)| b == builtin).map(|(&def, _)| def)
+    }
+
     /// Which of the functions the compiler makes `def` is, if it's one.
     pub fn builtin(&self, def: DefId) -> Option<BuiltinFunc> {
         self.lang.builtins.get(&def).copied()

@@ -1,0 +1,22 @@
+// expect: exit 42
+
+/// `mem::forget` gives a value up without dropping it, where `drop` drops it there.
+use som::mem
+
+struct Counted { count: *i32 }
+
+impl Drop for Counted {
+    fn drop(&mut self) = .count.put(.count.take() + 21)
+}
+
+fn main() -> i32 {
+    let count = mem::alloc<i32>()
+    count.put(0)
+    mem::forget(Counted { count })
+    assert(count.take() == 0)
+    drop(Counted { count })
+    drop(Counted { count })
+    let dropped = count.take()
+    count.free()
+    dropped
+}
