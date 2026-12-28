@@ -183,6 +183,8 @@ fn block_imports(a: &Analysis, file: &str, offset: usize) -> Vec<som_ast::Module
 /// The module `path` names from `offset` in `file`: by its whole name, `som::io`, or by how
 /// it ends, for one in scope there: `io` after `use som::io;`.
 pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) -> Option<som_ast::ModuleId> {
+    let here = a.ast.module_where(|m| m.files.iter().any(|f| f.identifier() == file));
+    let path = &*here.map_or_else(|| path.into(), |here| a.ast.module_called(here, path));
     let library = format!("{}{path}", som_lang::EXTERN_MODULE_PREFIX);
     let by_name = a.ast.module_where(|m| *m.name == *path);
     by_name.or_else(|| a.ast.module_where(|m| *m.name == *library)).or_else(|| {

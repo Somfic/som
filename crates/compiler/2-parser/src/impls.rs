@@ -369,7 +369,7 @@ fn uses(ast: &Ast, module: ModuleId, public: bool) -> Vec<ModuleId> {
     (ast.modules[module].items.iter())
         .filter_map(|item| match item {
             Item::Use(u) if u.public || !public => {
-                let path = u.path.to_string();
+                let path = ast.module_called(module, &u.path.to_string());
                 ast.module_where(|m| *m.name == *path)
             }
             _ => None,
@@ -396,7 +396,7 @@ fn called(ast: &Ast, module: ModuleId, qualifier: &[&str]) -> Vec<ModuleId> {
     let used = (ast.modules[module].items.iter()).filter_map(|item| match item {
         Item::Use(u) => {
             let called = u.alias.as_ref().unwrap_or(u.path.name());
-            let path = u.path.to_string();
+            let path = ast.module_called(module, &u.path.to_string()).to_string();
             let path = match &full.strip_prefix(&*called.name)? {
                 &"" => path,
                 rest => format!("{path}{}", rest.strip_prefix("::").map(|r| format!("::{r}"))?),
@@ -405,7 +405,8 @@ fn called(ast: &Ast, module: ModuleId, qualifier: &[&str]) -> Vec<ModuleId> {
         }
         _ => None,
     });
-    let by_name = ast.module_where(|m| *m.name == *full);
+    let named = ast.module_called(module, &full);
+    let by_name = ast.module_where(|m| *m.name == *named);
     let own = &ast.modules[module].unit;
     let of_unit = ast.module_where(|m| m.name.is_empty() && *m.unit == *full && m.unit == *own);
     used.chain(by_name).chain(of_unit).collect()

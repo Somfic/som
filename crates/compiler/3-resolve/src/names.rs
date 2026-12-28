@@ -323,7 +323,7 @@ impl Names {
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() == ast.unit) {
             for item in &module.items {
                 let som_ast::Item::Use(u) = item else { continue };
-                let name = u.path.to_string();
+                let name = ast.module_called(m, &u.path.to_string());
                 let Some((used, _)) = ast.modules.iter_with_ids().find(|(_, m)| *m.name == *name)
                 else {
                     continue;
@@ -346,11 +346,11 @@ impl Names {
                 .map(|(_, m)| m.path.as_path())
         };
         let mut loads: HashMap<&std::path::Path, Vec<&std::path::Path>> = HashMap::new();
-        for (_, module) in ast.modules.iter_with_ids() {
+        for (m, module) in ast.modules.iter_with_ids() {
             for item in &module.items {
                 if let som_ast::Item::Use(u) = item
                     && !going.contains(&at(&u.path.span()))
-                    && let Some(to) = folder(&u.path.to_string())
+                    && let Some(to) = folder(&ast.module_called(m, &u.path.to_string()))
                 {
                     loads.entry(&module.path).or_default().push(to);
                 }

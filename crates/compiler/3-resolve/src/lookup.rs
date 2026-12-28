@@ -375,12 +375,17 @@ impl<'a> Resolver<'a> {
         })
     }
 
+    /// The module `path` names in the one being resolved: by its whole name, or as a `use` of it is written.
+    pub(crate) fn module_named(&self, path: &str) -> Option<ModuleId> {
+        self.modules.by_name.get(&self.ast.module_called(self.cx.module, path)).copied()
+    }
+
     /// The longest prefix of `segments` naming a module, with its length. Module names can
     /// contain `::`.
     fn module_prefix(&self, segments: &[Ident]) -> Option<(ModuleId, usize)> {
         (1..segments.len()).rev().find_map(|len| {
             let name: Vec<&str> = segments[..len].iter().map(|s| &*s.name).collect();
-            (self.modules.by_name.get(name.join("::").as_str())).map(|&m| (m, len))
+            self.module_named(&name.join("::")).map(|m| (m, len))
         })
     }
 

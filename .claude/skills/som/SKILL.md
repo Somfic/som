@@ -84,7 +84,8 @@ Each point has its section in `docs/tour.md`.
 - Functions and constants of another module, or of another file of this one, are always written with their module, `io::println`,
   `c::puts` (its own needs no `use`; the program's root has no name, so its files share them alone); its types and traits can be
   named alone after the `use`, `File`. `use som::io::*` lets all of them be. The prelude's (`assert`, `vec3`) have no `use` and are written alone.
-- Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
+- Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module. A `use` starts from the folder with the `@package.som`
+  (or the program's), whichever file it's in: `use genes::deep`, also in `genes`; `use creature::genes` is the same module as `use genes` in `creature`.
   `@package.som` names the packages a program uses, `package("wgpu", "0.3")`, and the C libraries that have to be
   installed, `system("raylib")`, both used by `use <name>`. "Package" means som code; "library" means only C libraries.
 - `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`

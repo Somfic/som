@@ -31,7 +31,7 @@ impl<'a> Resolver<'a> {
         for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             for item in &module.items {
                 let Item::Use(u) = item else { continue };
-                let Some(&used) = self.modules.by_name.get(u.path.to_string().as_str()) else {
+                let Some(&used) = self.modules.by_name.get(&self.ast.module_called(index, &u.path.to_string())) else {
                     continue;
                 };
                 if !self.modules.imports[index].contains(&used) {

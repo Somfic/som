@@ -2,7 +2,7 @@
 
 use shelf;
 
-/// `shelf` passes on `deep::inner` with `pub use`, so whoever uses `shelf` names it `inner`, and as a part of `shelf`'s own path,
+/// `shelf` passes on `shelf::deep::inner` with `pub use`, so whoever uses `shelf` names it `inner`, and as a part of `shelf`'s own path,
 /// `shelf::inner`, in a call, a type and a constant.
 fn main() -> i32 {
     let made: inner::Point = inner::Point { x: 4 };

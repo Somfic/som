@@ -1,0 +1,6 @@
+use inner
+use deep::back
+
+pub fn pages(book: &inner::Book) -> i32 = book.pages
+
+pub fn other(book: &inner::Book) -> i32 = back::pages(book)

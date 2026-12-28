@@ -1,3 +1,3 @@
-pub use inner;
+pub use shelf::inner;
 
 pub fn shallow() -> i32 = 1;

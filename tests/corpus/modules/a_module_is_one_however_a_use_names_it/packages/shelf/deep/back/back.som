@@ -1,0 +1,3 @@
+use shelf::inner
+
+pub fn pages(book: &inner::Book) -> i32 = book.pages

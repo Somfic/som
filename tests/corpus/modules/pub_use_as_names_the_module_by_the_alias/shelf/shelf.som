@@ -1,1 +1,1 @@
-pub use deep::inner as core;
+pub use shelf::deep::inner as core;

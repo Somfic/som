@@ -1,0 +1,1 @@
+Package { name: "a_module_is_one_however_a_use_names_it", uses: [local("packages/shelf")] }

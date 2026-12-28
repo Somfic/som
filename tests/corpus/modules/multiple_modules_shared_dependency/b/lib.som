@@ -1,1 +1,1 @@
-use shared; fn b_func() -> i32 { 2 }
+use b::shared; fn b_func() -> i32 { 2 }

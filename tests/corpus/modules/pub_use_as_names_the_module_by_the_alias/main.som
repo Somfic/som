@@ -2,5 +2,5 @@
 
 use shelf;
 
-/// `shelf` passes on `deep::inner` as `core`, which is what whoever uses `shelf` calls it.
+/// `shelf` passes on `shelf::deep::inner` as `core`, which is what whoever uses `shelf` calls it.
 fn main() -> i32 = core::double(7);

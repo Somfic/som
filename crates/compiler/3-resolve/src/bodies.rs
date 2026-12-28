@@ -601,7 +601,7 @@ impl<'a> Resolver<'a> {
             // A module only the rest of the block sees. One that doesn't exist was reported
             // when modules were loaded.
             Stmt::Use(u) => {
-                if let Some(&module) = self.modules.by_name.get(u.path.to_string().as_str()) {
+                if let Some(module) = self.module_named(&u.path.to_string()) {
                     let alias = u.alias.as_ref().map(|a| a.name.clone());
                     let (depth, all) = (self.cx.scopes.len(), u.all.is_some());
                     self.cx.block_imports.push(BlockImport { depth, module, alias, all });
@@ -1241,10 +1241,7 @@ impl<'a> Resolver<'a> {
     /// with that has one.
     fn variant_in_module(&self, path: &Path) -> Option<DefId> {
         let (last, modules) = path.segments.split_last()?;
-        let module = (self.modules.by_name.get(
-            modules.iter().map(|s| &*s.name).collect::<Vec<_>>().join("::").as_str(),
-        ))
-        .copied()
+        let module = (self.module_named(&modules.iter().map(|s| &*s.name).collect::<Vec<_>>().join("::")))
         .or_else(|| {
             let [only] = modules else { return None };
             self.imported_as(&only.name)

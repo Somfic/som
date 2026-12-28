@@ -595,24 +595,11 @@ impl Loader {
             self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
-            // A library checked or tested as the program (`som check model`, whose root says
-            // `use model::gltf`): the root is the library's own, and sees what it keeps `lib`.
             let folder = if path.is_dir() {
                 path.to_path_buf()
             } else {
                 folder_of(path).to_path_buf()
             };
-            let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
-                (Ok(a), Ok(b)) => a == b,
-                _ => a == b,
-            };
-            let unit = self.ast.modules[root].unit.to_string();
-            let itself = (self.declared.get(&unit))
-                .and_then(|libraries| libraries.iter().find(|(_, at)| same(at, &folder)))
-                .map(|(name, _)| name.clone());
-            if let Some(name) = itself {
-                self.ast.modules[root].unit = name.into();
-            }
             if self.toolchain.every_module && path.is_dir() {
                 self.load_modules_in(root, &folder, "");
             }
@@ -622,10 +609,10 @@ impl Loader {
                 && let Ok(within) = folder.strip_prefix(folder_of(path))
                 && !within.as_os_str().is_empty()
             {
-                let name: Vec<String> = (within.components())
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect();
                 let unit = self.ast.modules[root].unit.clone();
+                let name: Vec<String> = (Some(unit.to_string()).filter(|unit| !unit.is_empty()).into_iter())
+                    .chain(within.components().map(|c| c.as_os_str().to_string_lossy().into_owned()))
+                    .collect();
                 self.load_module(name.join("::"), folder, nowhere(), &unit, false);
             }
         }
@@ -643,8 +630,6 @@ impl Loader {
         }
         if let Some(name) = crate::package::name(path, &self.package_options()) {
             self.ast.modules[root].unit = (&*name).into();
-            let declared = self.declared.entry(name.to_string()).or_default();
-            declared.insert(name.to_string(), path.to_path_buf());
         }
     }
 
@@ -751,8 +736,8 @@ struct Loader {
     declared: HashMap<String, HashMap<String, PathBuf>>,
     /// The C libraries the `@package.som` of each unit that has one says it uses, `use jolt`.
     externs: HashMap<String, Vec<crate::package::UsedLibrary>>,
-    /// The modules that are the root of their unit: where libraries are declared.
-    roots: HashSet<som_ast::ModuleId>,
+    /// The folder of each unit, which its `use`s are written from.
+    homes: HashMap<String, PathBuf>,
     toolchain: Toolchain,
     /// Library modules whose header has been imported.
     imported: HashSet<String>,
@@ -805,13 +790,11 @@ impl Loader {
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
     }
 
-    /// Loads what the `use`s of `module` name. A library is where its unit declares it:
-    /// `use wgpu from "…";` at the root of the program or library, and then `use wgpu;`
-    /// anywhere in it, and `use wgpu::text;` for a module inside it.
+    /// Loads what the `use`s of `module` name: a package its unit declares in its `@package.som`,
+    /// `use wgpu`, or a module of its own unit, by where it is in the unit's folder, whichever
+    /// folder the `use` is in.
     fn load_uses(&mut self, module: som_ast::ModuleId) {
-        let folder = self.ast.modules[module].path.clone();
         let unit = self.ast.modules[module].unit.clone();
-        let mut uses: Vec<(String, PathBuf, Span, bool)> = Vec::new();
         let mut paths: Vec<som_ast::Path> = Vec::new();
         for item in &self.ast.modules[module].items {
             if let Item::Use(u) = item {
@@ -819,70 +802,79 @@ impl Loader {
             }
         }
         paths.extend(self.ast.modules[module].block_uses.iter().cloned());
+        let mut uses: Vec<(String, PathBuf, Span, bool)> = Vec::new();
         for path in &paths {
-            let (mut target, mut declared) = self.resolve(&unit, path, &folder);
-            if !declared && !target.is_dir() {
-                self.declare_found(&unit, path, &folder);
-                (target, declared) = self.resolve(&unit, path, &folder);
+            let written = path.to_string();
+            let (name, target, declared) = self.resolve(&unit, path);
+            if name != written {
+                let called = &mut self.ast.modules[module].called;
+                called.insert(written.into(), name.as_str().into());
             }
-            uses.push((path.to_string(), target, path.span(), declared));
+            uses.push((name, target, path.span(), declared));
         }
         for (name, path, span, declared) in uses {
+            // The unit itself, `use shelf` in one of its modules, is being loaded.
+            if !declared && *name == *unit && !unit.is_empty() {
+                continue;
+            }
+            // `use deep` in `inner`, where that's `use inner::deep`.
+            let beside = (name.split("::")).fold(self.ast.modules[module].path.clone(), |p, part| p.join(part));
+            if !declared
+                && !path.is_dir()
+                && beside.is_dir()
+                && !stdlib::is_std_module(&name)
+                && !self.loaded.contains(&name)
+                && let Some(within) = (self.homes.get(&*unit)).and_then(|home| beside.strip_prefix(home).ok())
+            {
+                let within: Vec<_> = within.iter().map(|part| part.to_string_lossy()).collect();
+                let nearby = vec![within.join("::")];
+                self.errors.push(LoadError::ModuleNotFound { name, path, span, nearby });
+                continue;
+            }
             self.load_module(name, &path, span, &unit, declared);
         }
     }
 
-    /// Where the module `path` names is, from a `use` in a module of `unit` in `folder`, and
-    /// whether it's in a library the unit declares: the first part of the path names it.
-    fn resolve(&self, unit: &str, path: &som_ast::Path, folder: &Path) -> (PathBuf, bool) {
-        let mut segments = path.segments.iter();
-        let library = path.segments.first().and_then(|first| {
-            self.declared
-                .get(unit)
-                .and_then(|libraries| libraries.get(&*first.name))
-        });
-        match library {
-            Some(root) => {
-                segments.next();
-                (segments.fold(root.clone(), |p, s| p.join(&*s.name)), true)
-            }
-            None => (
-                segments.fold(folder.to_path_buf(), |p, s| p.join(&*s.name)),
-                false,
-            ),
+    /// The name of the module `path` names in a `use` of `unit`, where it is, and whether it's in
+    /// a package the unit declares: the first part of the path names it. A module of the unit's own
+    /// has one name, `shelf::inner`, whether the `use` says that or `inner`; the program's is `inner`.
+    fn resolve(&mut self, unit: &str, path: &som_ast::Path) -> (String, PathBuf, bool) {
+        let written = path.to_string();
+        let parts: Vec<&str> = path.segments.iter().map(|s| &*s.name).collect();
+        let below = |root: &Path, parts: &[&str]| parts.iter().fold(root.to_path_buf(), |p, s| p.join(s));
+        let Some(&first) = parts.first() else {
+            return (written, PathBuf::new(), false);
+        };
+        let declared = self.declared.get(unit).and_then(|packages| packages.get(first));
+        if let Some(root) = declared {
+            return (written, below(root, &parts[1..]), true);
         }
+        let home = self.homes.get(unit).cloned().unwrap_or_default();
+        let target = below(&home, &parts);
+        if *unit == *som_ast::STD_UNIT || stdlib::is_std_module(first) {
+            return (written, target, false);
+        }
+        let named = |parts: &[&str]| match unit {
+            "" => parts.join("::"),
+            unit => [&[unit], parts].concat().join("::"),
+        };
+        if target.is_dir() {
+            return (named(&parts), target, false);
+        }
+        // A C library, whose header is imported already.
+        if self.loaded.contains(&written) {
+            return (written, target, false);
+        }
+        if first == unit || (unit.is_empty() && parts.len() > 1 && self.program_is_called(first, &home)) {
+            return (named(&parts[1..]), below(&home, &parts[1..]), false);
+        }
+        (written, target, false)
     }
 
-    /// `use anim::dbpf`, written in `folder`, naming no module there: the package it's written
-    /// in, if that's `anim`: the unit by that name, or the program, when its `@package.som`
-    /// names it so (a package checked on its own).
-    fn declare_found(&mut self, unit: &str, path: &som_ast::Path, folder: &Path) {
-        let Some(first) = path.segments.first() else {
-            return;
-        };
-        if *unit == *som_ast::STD_UNIT || stdlib::is_std_module(&first.name) {
-            return;
-        }
-        // A package's own unit is named as its users name it: `use shelf::inner`, in `shelf`.
-        let own = (*first.name == *unit)
-            .then(|| {
-                self.roots
-                    .iter()
-                    .find(|m| *self.ast.modules[**m].unit == *unit)
-            })
-            .flatten()
-            .map(|m| self.ast.modules[*m].path.clone());
-        let home = own.or_else(|| {
-            let home = folder
-                .ancestors()
-                .find(|d| crate::package::package_file(d).is_some())?;
-            let name = crate::package::name(home, &self.package_options())?;
-            (*name == *first.name).then(|| home.to_path_buf())
-        });
-        if let Some(home) = home {
-            let declared = self.declared.entry(unit.to_string()).or_default();
-            declared.entry(first.name.to_string()).or_insert(home);
-        }
+    /// Whether the `@package.som` of the program in `home` says it's called `name`.
+    fn program_is_called(&self, name: &str, home: &Path) -> bool {
+        crate::package::package_file(home).is_some()
+            && crate::package::name(home, &self.package_options()).is_some_and(|called| *called == *name)
     }
 
     /// What a `@package.som` is checked with: this loader's system, and the editor's text.
@@ -897,11 +889,15 @@ impl Loader {
     /// The packages `module`, the root of its unit, declares, which the rest of the unit uses
     /// by name: the ones its folder's `@package.som` says it uses.
     fn declare(&mut self, module: som_ast::ModuleId) {
-        self.roots.insert(module);
         let unit = self.ast.modules[module].unit.to_string();
         let folder = self.ast.modules[module].path.clone();
-        crate::package::settle(&folder, &self.root, &self.package_options());
-        self.declare_dependencies(&unit, &folder);
+        // A folder of a package checked by itself is still in the package.
+        let home = (tidy(&folder).ancestors())
+            .find(|folder| crate::package::package_file(folder).is_some())
+            .map_or_else(|| folder.clone(), Path::to_path_buf);
+        crate::package::settle(&home, &self.root, &self.package_options());
+        self.declare_dependencies(&unit, &home);
+        self.homes.entry(unit).or_insert(home);
     }
 
     /// The packages `folder`'s `@package.som` says `unit` uses, declared for it.
@@ -1036,10 +1032,7 @@ impl Loader {
         if self.loaded.contains(&name) {
             return;
         }
-        // A module of the library whose uses are being found (`use rndr::realtime`, in `rndr`) is
-        // followed, not taken for another library: the libraries its own modules use are its too.
-        let own = declared && name.split("::").next() == Some(unit);
-        if record && (stdlib::is_std_module(&name) || declared) && !own {
+        if record && (stdlib::is_std_module(&name) || declared) {
             let library = name.split("::").next().unwrap_or(&name);
             if declared
                 && let Some(root) = self.declared.get(unit).and_then(|d| d.get(library))
@@ -1099,6 +1092,7 @@ impl Loader {
             {
                 // Reached through a module of its own, `use rndr::scene`: what it uses is still
                 // what its `@package.som` says.
+                self.homes.entry(library.to_string()).or_insert_with(|| root.clone());
                 self.declare_dependencies(library, &root);
             }
             module

@@ -1,0 +1,7 @@
+// expect: exit 12
+
+use shelf
+use shelf::inner
+
+/// `shelf` calls it `inner`, and so does `other` in it, with the package's name before it: the same module, and the same `Book`.
+fn main() -> i32 = shelf::pages(&inner::Book { pages: 7 }) + shelf::other(&inner::Book { pages: 5 })

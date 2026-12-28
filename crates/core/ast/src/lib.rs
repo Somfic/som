@@ -284,6 +284,9 @@ pub struct Module {
     pub files: Vec<Arc<Source>>,
     /// Loaded like its own `use`s.
     pub block_uses: Vec<Path>,
+    /// The modules its `use`s name otherwise than they're called, by the path as written: `inner`, and
+    /// `shelf::inner`, in package `shelf`.
+    pub called: std::collections::HashMap<Box<str>, Box<str>>,
     /// What it's compiled as part of: [`STD_UNIT`] for the standard library, a library's
     /// name for one of its modules, and empty for the program's own.
     pub unit: Box<str>,
@@ -318,8 +321,14 @@ impl Ast {
             items: Vec::new(),
             files: Vec::new(),
             block_uses: Vec::new(),
+            called: Default::default(),
             unit: "".into(),
         })
+    }
+
+    /// The [`Module::name`] of what `path` names in a `use` of module `by`, or in code after one.
+    pub fn module_called(&self, by: ModuleId, path: &str) -> Box<str> {
+        self.modules[by].called.get(path).cloned().unwrap_or_else(|| path.into())
     }
 
     /// Starts the next unit, after the ones it has: the nodes added from now on are its.

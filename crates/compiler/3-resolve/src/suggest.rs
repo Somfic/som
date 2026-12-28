@@ -152,7 +152,7 @@ impl Resolver<'_> {
             [only] => self.imported_as(&only.name),
             _ => None,
         };
-        let module = imported.or_else(|| self.modules.by_name.get(qualifier.as_str()).copied());
+        let module = imported.or_else(|| self.module_named(&qualifier));
         let candidates: Vec<String> = if let Some(m) = module {
             (self.modules.items[m].iter())
                 .filter(|&(_, &d)| self.fits(d, expect))

@@ -1,1 +1,1 @@
-use b; fn a_func() {}
+use a::b; fn a_func() {}

@@ -953,6 +953,8 @@ impl Rect {
 }
 ```
 
+A `use` starts from the program's folder, or the package's, the one with the `@package.som`, whichever file it's in: a module `shapes/round` is `use shapes::round` everywhere, in `shapes` too. In a package called `shelf`, `use inner` and `use shelf::inner`, as others say it, are the same module.
+
 A package is a module somewhere else, a folder of `.som` files, and the program's `@package.som`, beside `main.som`, says where it is:
 
 ```som

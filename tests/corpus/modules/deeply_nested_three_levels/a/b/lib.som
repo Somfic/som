@@ -1,1 +1,1 @@
-use c; fn fb() {}
+use a::b::c; fn fb() {}

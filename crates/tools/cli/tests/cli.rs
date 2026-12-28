@@ -451,6 +451,26 @@ fn a_package_on_its_own_goes_by_its_name_in_its_modules() {
 }
 
 #[test]
+fn a_package_on_its_own_that_names_its_module_in_full_sees_what_its_files_share() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("@package.som", "Package { name: \"shelf\" }\n");
+    write("book.som", "pub struct Book { pub pages: i32 }\nimpl Book { mod fn thick(&self) -> bool = .pages > 500 }\n");
+    write(
+        "shelf.som",
+        "use shelf::inner\n\n@test\nfn fits() { assert(Book { pages: inner::most() }.thick()) }\n",
+    );
+    write("inner/inner.som", "pub fn most() -> i32 = 600\n");
+    let out = som(dir.path(), &["test", "."]);
+    let said = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert!(said.contains("1 passed, 0 failed"), "{said}");
+}
+
+#[test]
 fn package_prints_what_the_package_file_says_and_the_program_leaves_it_out() {
     let dir = project();
     let manifest = "fn mine(name: string) -> Dependency = git(\"github.com/x/\" + name, \"v1\")\n\n\
