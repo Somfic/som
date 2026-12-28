@@ -323,8 +323,8 @@ impl FnBuilder<'_, '_> {
                 self.fail(why, span);
             }
             // Never run: compile-time code gives the function its body, or the shader compiler
-            // has something in place of each call.
-            Implementation::Measure(_) | Implementation::Gpu(_) => {
+            // has something in place of each call, or a coroutine is split there.
+            Implementation::Measure(_) | Implementation::Gpu(_) | Implementation::Suspend => {
                 self.terminate(TerminatorKind::Unreachable, span);
                 self.current = self.new_block();
             }
@@ -415,7 +415,7 @@ impl FnBuilder<'_, '_> {
         base: Option<Id<Expr>>,
     ) -> Rvalue {
         let ast = self.l.ast;
-        let def = (self.l.names.expr(expr)).expect("checked programs are fully resolved");
+        let def = (self.typed.callee(expr, self.l.names)).expect("checked programs are fully resolved");
         let (declared, variant) = match self.l.names.def(def).kind {
             DefKind::Struct(s) => (&ast.structs[s].fields, None),
             DefKind::Variant { strukt, index } => {

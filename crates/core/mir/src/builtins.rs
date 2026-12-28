@@ -19,6 +19,8 @@ pub enum Implementation {
     Slots,
     /// How many slots the `*[T]` it's lent has.
     Capacity,
+    /// Where a coroutine stops: gone once they're split at each call of it.
+    Suspend,
     /// Its body is this, of its parameters.
     Intrinsic(Intrinsic),
     /// Gives what this tells of its type parameter, worked out while compiling.
@@ -112,6 +114,7 @@ pub fn implementation(builtin: BuiltinFunc) -> Implementation {
         BuiltinFunc::Panic => Implementation::Panic,
         BuiltinFunc::Null | BuiltinFunc::Zeroed => Implementation::Zeroed,
         BuiltinFunc::Forget => Implementation::Forget,
+        BuiltinFunc::Suspend => Implementation::Suspend,
         BuiltinFunc::Reallocate => Implementation::Intrinsic(Intrinsic::Resize),
         BuiltinFunc::SliceAt | BuiltinFunc::SliceAtMut => Implementation::Intrinsic(Intrinsic::View),
         BuiltinFunc::PointerIsNull => Implementation::Intrinsic(Intrinsic::IsNull),

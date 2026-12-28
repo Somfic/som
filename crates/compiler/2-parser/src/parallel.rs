@@ -29,7 +29,10 @@ impl Parser<'_> {
         let items = self.parse_condition()?;
         let items = self.items_to_change(items);
         let header = self.span_from(&start);
-        let looped = self.parse_for_body(start, false, name.clone(), items)?;
+        let coroutine = self.ctx.coroutine.take();
+        let looped = self.parse_for_body(start, false, name.clone(), items);
+        self.ctx.coroutine = coroutine;
+        let looped = looped?;
         let Stmt::For { body, .. } = self.ast.stmts[looped].clone() else {
             return Some(looped);
         };

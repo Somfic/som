@@ -31,6 +31,7 @@ impl Parser<'_> {
             }
             _ if self.at_comptime_call(0) => self.parse_comptime_call(&start),
             _ if self.at_builtin(Builtin::Const) => self.parse_const_expr(&start),
+            _ if self.at_yield() => self.parse_yield(&start),
             _ if self.at_builtin(Builtin::Task) => self.parse_task(&start),
             _ if self.at_builtin(Builtin::Variant) => {
                 self.eat_variant();
@@ -100,7 +101,11 @@ impl Parser<'_> {
             params
         };
         self.expect(TokenKind::FatArrow, "`=>` and the body")?;
-        let body = self.parse_expr()?;
+        // It's a function of its own, which can't stop half way.
+        let coroutine = self.ctx.coroutine.take();
+        let body = self.parse_expr();
+        self.ctx.coroutine = coroutine;
+        let body = body?;
         Some(self.alloc_expr(Expr::Closure { params, body }, start))
     }
 

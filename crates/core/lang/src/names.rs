@@ -55,6 +55,17 @@ pub const PROFILING_CONST: &str = "PROFILING";
 pub const GPU_SUPPORTS_RAY_QUERIES_CONST: &str = "GPU_SUPPORTS_RAY_QUERIES";
 /// `test::return`: the type function `test` gives, where a type is written.
 pub const RETURN_PART: &str = "return";
+/// The struct a function that `yields` gives, a coroutine, `loads::Coroutine`.
+pub const COROUTINE_TYPE: &str = "Coroutine";
+/// The last thing it yielded.
+pub const NOW_FIELD: &str = "now";
+/// Its first field, a name no code can write: 0 before it starts, the number of the `yield` it's stopped at, or
+/// [`COROUTINE_DONE`]. The second says whether it's being dropped half way.
+pub const COROUTINE_PLACE: &str = " place";
+pub const COROUTINE_DONE: u32 = u32::MAX;
+/// Read as a keyword only in the body of a function that `yields`, and that only after what one gives.
+pub const YIELD_KEYWORD: &str = "yield";
+pub const YIELDS_KEYWORD: &str = "yields";
 const DEFAULT: &str = "@default ";
 /// The function a struct field's or a parameter's default is kept as: `about: string = ""` is
 /// `@default about`, a name nothing can write.

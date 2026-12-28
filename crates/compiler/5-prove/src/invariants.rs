@@ -331,7 +331,7 @@ impl Prover<'_> {
     /// `Op::Set(byte & 0xF, value)`, or `Op::Set(register: r, value: v)`: the `@contract`s
     /// above the variant have to hold of what it's made with.
     pub(crate) fn check_variant_facts_made(&mut self, made: Id<Expr>) {
-        let Some(def) = self.names.expr(made) else {
+        let Some(def) = self.typed.callee(made, self.names) else {
             return;
         };
         let DefKind::Variant { strukt, index } = self.names.def(def).kind else {

@@ -1,0 +1,26 @@
+// expect: exit 42
+
+/// `Rect { w: 6 }` for `Shape::Rect { w: 6 }`, as `Circle(2)` is; where two enums have one, it's the one
+/// expected there.
+enum Shape { Rect { w: i32, h: i32 }, Circle(i32) }
+
+enum Hole { Rect { w: i32 }, Slot { len: i32 } }
+
+fn area(shape: Shape) -> i32 = match shape {
+    Rect { w, h } => w * h
+    Circle(r) => 3 * r * r
+}
+
+fn main() -> i32 {
+    let hole: Hole = Rect { w: 5 }
+    let slot = Slot { len: 1 }
+    let taken = match hole {
+        Rect { w } => w
+        Slot { len } => len
+    }
+    let more = match slot {
+        Slot { len } => len
+        _ => 0
+    }
+    area(Rect { w: 6, h: 6 }) + taken + more
+}

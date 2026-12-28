@@ -117,7 +117,9 @@ impl<'a> Passes<'a> {
     }
 
     pub fn report(&mut self, errors: impl IntoIterator<Item = Error>) -> Result<(), Stopped> {
-        self.errors.extend(errors);
+        // Once each: what a function that `yields` is written with is in several of what it's written out as.
+        let mut said: HashSet<String> = self.errors.iter().map(|e| format!("{e:?}")).collect();
+        self.errors.extend(errors.into_iter().filter(|e| said.insert(format!("{e:?}"))));
         match self.on_error {
             OnError::Stop if !self.errors.is_empty() => Err(Stopped),
             _ => Ok(()),
@@ -344,6 +346,16 @@ impl<'a> Passes<'a> {
         self.report(unchecked_on_gpu(&mir))?;
         let borrows = time("borrowcheck", || borrow_errors(ast, &mir, generics));
         self.report(borrows.into_iter().map(Error::Borrow))?;
+        if self.errors.is_empty() {
+            let endless = som_borrowcheck::split_coroutines(&mut mir);
+            self.report(endless.into_iter().map(Error::Borrow))?;
+            // The base has a coroutine whose body it doesn't, so what that holds wasn't known: its code is
+            // for a smaller one.
+            let grown = |base: &Mir| base.structs.iter().zip(&mir.structs).any(|(a, b)| a.fields.len() != b.fields.len());
+            if let (Some(base), Some(apart)) = (base, &mut self.apart) {
+                apart.stale |= grown(base);
+            }
+        }
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
         if self.errors.is_empty() {
@@ -744,7 +756,10 @@ pub(crate) fn work_out_calls(
             found.extend(mir.types.unknown_calls().iter().cloned());
             continue;
         }
-        let errors = som_borrowcheck::check(&mir);
+        let mut errors = som_borrowcheck::check(&mir);
+        if errors.is_empty() {
+            errors = som_borrowcheck::split_coroutines(&mut mir);
+        }
         if !errors.is_empty() {
             return Err(Stuck::Wrong(errors.into_iter().map(Error::Borrow).collect()));
         }
@@ -859,7 +874,10 @@ pub(crate) fn work_out(
         found.extend(mir.types.unknown_calls().iter().cloned());
         return Ok(None);
     }
-    let errors = som_borrowcheck::check(&mir);
+    let mut errors = som_borrowcheck::check(&mir);
+    if errors.is_empty() {
+        errors = som_borrowcheck::split_coroutines(&mut mir);
+    }
     if !errors.is_empty() {
         return Err(Stuck::Wrong(errors.into_iter().map(Error::Borrow).collect()));
     }
@@ -1071,6 +1089,9 @@ pub(crate) fn check_bodies(
     let Lowered { mut mir, own, .. } = lowered?;
     let mut errors = unchecked_on_gpu(&mir);
     errors.extend(borrow_errors(ast, &mir, generics).into_iter().map(Error::Borrow));
+    if errors.is_empty() {
+        errors.extend(som_borrowcheck::split_coroutines(&mut mir).into_iter().map(Error::Borrow));
+    }
     // What's worked out while compiling, `@assert(…)` among it.
     if errors.is_empty() {
         mir.pointer_bytes = pointer_bytes;

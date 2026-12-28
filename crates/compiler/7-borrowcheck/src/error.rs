@@ -71,6 +71,18 @@ pub enum BorrowError {
         ty: String,
         span: Span,
     },
+    /// A reference a coroutine has from before a `yield`, read after it.
+    HeldOverYield {
+        /// `None` for a temporary.
+        name: Option<String>,
+        made_at: Span,
+        yields_at: Span,
+        used_at: Option<Span>,
+    },
+    /// A coroutine that holds another of itself over a `yield`.
+    CoroutineInItself {
+        span: Span,
+    },
     EndlessRecursion {
         name: String,
         span: Span,
@@ -286,6 +298,24 @@ impl BorrowError {
                     "it's dropped at the end of this statement",
                 ))
                 .with_hint("give it a variable of its own first, so it lives until that ends"),
+            BorrowError::HeldOverYield { name, made_at, yields_at, used_at } => {
+                let title = match name {
+                    Some(name) => msg![code(name), " can't be held over a ", code(som_lang::YIELD_KEYWORD)],
+                    None => msg!["a reference can't be held over a ", code(som_lang::YIELD_KEYWORD)],
+                };
+                let mut d = Diagnostic::error(title)
+                    .with_label(Label::primary(yields_at.clone(), "it stops here, and what's lent may be gone once it goes on"))
+                    .with_label(Label::secondary(made_at.clone(), "has a reference"));
+                if let Some(used_at) = used_at {
+                    d = d.with_label(Label::secondary(used_at.clone(), "used here, after it"));
+                }
+                d.with_hint(msg!["borrow it again after the ", code(som_lang::YIELD_KEYWORD), ", or keep the value itself"])
+            }
+            BorrowError::CoroutineInItself { span } => {
+                Diagnostic::error("this coroutine holds another of itself, so it would be endlessly large")
+                    .with_label(Label::primary(span.clone(), "holds one of its own over a `yield`"))
+                    .with_hint(msg!["put the one inside behind a pointer: ", code("Rc::new(…)")])
+            }
             BorrowError::MoveOutOfDrop { name, ty, span } => {
                 Diagnostic::error(msg!["cannot move out of ", code(name)])
                     .with_label(Label::primary(

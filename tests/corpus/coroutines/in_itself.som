@@ -1,0 +1,10 @@
+// expect: error CoroutineInItself
+
+/// One that holds another of itself has no size.
+fn down(n: i32) yields {
+    if n == 0 { return }
+    let mut next = down(n - 1)
+    while !next.poll() { yield }
+}
+
+fn main() { down(3).finish() }

@@ -504,6 +504,9 @@ impl Parser<'_> {
         } else {
             None
         };
+        if self.ident_ahead(0) == Some(som_lang::YIELDS_KEYWORD) {
+            self.error_not_a_method();
+        }
         let mut body = match self.eat(TokenKind::Semicolon) || !self.at_any(&[TokenKind::OpenBrace, TokenKind::Equals]) {
             true => None,
             false => {

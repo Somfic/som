@@ -308,7 +308,7 @@ impl Parser<'_> {
 
     /// The index of the `}` closing a body that starts at `start`, inside its `{`; or of the
     /// `Eof`, if none does.
-    fn closing_brace(&self, start: usize) -> usize {
+    pub(crate) fn closing_brace(&self, start: usize) -> usize {
         let mut depth = 1;
         let mut end = start;
         while end < self.tokens.len() && self.tokens[end].kind != TokenKind::Eof {

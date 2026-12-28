@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// `counts::Coroutine` is a type as any other: in a struct, a list, or as a parameter.
+pub struct Counter { counting: counts::Coroutine, name: string }
+
+fn counts(to: i32) yields i32 {
+    for i in 0..to { yield i }
+}
+
+fn step(counting: &mut counts::Coroutine) -> i32 {
+    if counting.poll() { return -1 }
+    counting.now else -2
+}
+
+fn main() {
+    let mut counter = Counter { counting: counts(2), name: "two" }
+    assert_eq(step(&mut counter.counting), 0)
+    assert_eq(step(&mut counter.counting), 1)
+    assert_eq(step(&mut counter.counting), -1)
+
+    let mut all: List<counts::Coroutine> = []
+    for n in 1..4 { all.push(counts(n)) }
+    let mut rounds = 0
+    while all.len > 0 {
+        let mut at = 0
+        while at < all.len {
+            if all[at].poll() {
+                let _ = all.remove(at)
+            } else { at += 1 }
+        }
+        rounds += 1
+    }
+    assert_eq(rounds, 4)
+}

@@ -354,6 +354,11 @@ impl<T> Arena<T> {
         Self { units: units.into_iter().map(Arc::new).collect(), live }
     }
 
+    /// The unit being compiled's items.
+    pub fn own_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.own().iter_mut().flatten()
+    }
+
     /// The unit being compiled's items with their ids.
     pub fn own_with_ids(&self) -> impl Iterator<Item = (Id<T>, &T)> {
         self.unit_with_ids(self.unit())

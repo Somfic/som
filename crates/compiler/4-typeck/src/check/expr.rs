@@ -705,8 +705,8 @@ impl Checker<'_> {
             self.records.callees.insert(id, variant);
             return Some(variant);
         }
-        let (Expr::Var(path) | Expr::Call { callee: path, .. }) = &self.ast.exprs[id] else {
-            unreachable!("only names and calls are bare variants")
+        let (Expr::Var(path) | Expr::Call { callee: path, .. } | Expr::Construct { ty: path, .. }) = &self.ast.exprs[id] else {
+            unreachable!("only names, calls and constructors are bare variants")
         };
         let options = (candidates.iter())
             .filter_map(|&variant| match self.names.def(variant).kind {

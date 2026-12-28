@@ -186,16 +186,13 @@ can write back into the source. In a release build it's a plain constant.
 
 - **Inheritance.** A dragon that's a kind of flier that's a kind of animal is what makes shared code
   ask what it has before it. Parts and data don't.
-- **Functions that go on next frame** (`@steps`, with a `next` that waits for the following frame). The
-  compiler would make a state machine of it, which an enum with values is already. It reads better only
-  for a sequence, and what an animal does is mostly a graph: from most states it can go to several
-  others, or be interrupted. It also hides the state, and other code asks for that: whether a dragon
-  dives at you, how long until it strikes, which way it means to land. Worth another look for long
-  sequences that nothing looks into, as cutscenes are.
-  It's a coroutine, which async/await is too, with something that wakes it once what it waits for is
-  ready. So if som gets either, it's one feature with the other on top, and judged by waiting in
-  general: a chain such as fetch, decode, upload, above all in the browser, whose main thread can't
-  block. `@task` with `task.poll()` does a single step of that. What a step works on has to be lent to
-  it anew each time (`go(&mut me)`), or the world would stay borrowed from one frame to the next.
+- **Functions that go on next frame, for what an animal does.** som has them, a function that `yields`
+  (see the tour's "Stopping half way"), for sequences that nothing looks into: loading, cutscenes. What an
+  animal does is mostly a graph: from most states it can go to several others, or be interrupted, and
+  other code asks for the state: whether a dragon dives at you, how long until it strikes. An enum with
+  values is better there.
+  `await` would go on top of it: `await fetch(path)` polls what's awaited and yields until it's done.
+  Still to be made with it: methods that yield, `for x in evens()`, and something that wakes a coroutine
+  once what it waits for is ready.
 - **Something new for blending structs.** Adding or mixing two, field by field, is an attribute with
   `@for f in T`, which som has.

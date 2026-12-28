@@ -10,12 +10,14 @@
 //! call uses it, it counts as shared, so `v.push(v.len())` and `f(&mut x, x.len())` can read
 //! `x`. (Rust allows only the receiver.)
 
+mod coroutines;
 mod error;
 mod liveness;
 mod outs;
 mod place_name;
 mod recursion;
 
+pub use coroutines::split as split_coroutines;
 pub use error::BorrowError;
 
 use som_base::Span;
@@ -39,6 +41,7 @@ pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool + Sync) -> Vec<
         let mut errors = Vec::new();
         if let Some(body) = &func.body {
             FnChecker::new(mir, body).run(&mut errors);
+            coroutines::check(mir, body, &mut errors);
             outs::check(body, &mut errors);
             recursion::check(id, func, body, &mut errors);
         }
@@ -814,6 +817,8 @@ impl<'a> FnChecker<'a> {
         let kind = debug.split(' ').next().unwrap_or_default().to_string();
         let span = match &error {
             BorrowError::DanglingReference { borrowed_at, .. } => borrowed_at,
+            BorrowError::HeldOverYield { yields_at, .. } => yields_at,
+            BorrowError::CoroutineInItself { span } => span,
             BorrowError::UseAfterMove { span, .. }
             | BorrowError::MoveOutOfReference { span, .. }
             | BorrowError::MoveWhileBorrowed { span, .. }

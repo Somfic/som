@@ -666,6 +666,51 @@ let mut task = load("moon")               // a `Task<Level>`, already asked for
 
 `task.finish()` waits for it instead, for a few things done at once. Dropping a task says it isn't wanted any more: one not started yet never is, so a task nothing keeps is an error. What it's given is worked out at the call and moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several tasks use goes in an `Arc`. `som::task` has the type, `Task<Mesh>`, and `task::run(given, function)`, which `@task` is short for.
 
+### Stopping half way
+
+A function that `yields` stops at each `yield` and goes on from there later, for what takes many frames: loading a level, a cutscene. After `yields` comes what it says of how far it is:
+
+```som
+use som::io
+
+struct Gpu { uploads: i32 }
+struct Level { meshes: i32 }
+
+enum Loading {
+    Reading
+    Uploading { left: i32 }
+}
+
+fn loads(path: string, gpu: &mut Gpu) -> Level yields Loading {
+    yield Reading
+    let meshes = path.len as i32            // reads the file
+    for i in 0..meshes {
+        yield Uploading { left: meshes - i }
+        gpu.uploads += 1
+    }
+    Level { meshes }
+}
+
+let mut gpu = Gpu { uploads: 0 }
+let mut loading = loads("alps")             // a `loads::Coroutine`: nothing has run yet
+loop {                                      // each frame
+    let level = loading.poll(&mut gpu)      // on to the next `yield`: `none` until it's done, then the level, once
+    if level { break }
+    if loading.now {                        // what it yielded last
+        match loading.now {
+            Reading => io::println("reading")
+            Uploading { left } => io::println("{left} left")
+        }
+    }
+}
+
+let level = loads("sea").finish(&mut gpu)   // all of it at once
+```
+
+What it's lent, a parameter that's a reference, isn't given at the call but to each `poll` and to `finish`, so it's free in between. The others are given at the call and kept. A function with nothing to say of itself has `yields` alone, and a `yield` alone stops without changing `now`. One that gives nothing has a `poll` that gives `true` once, when it's done.
+
+Its variables are kept over a `yield`, but no reference is: `let first = &items[0]` has to be taken again after one. Dropping a coroutine half way stops it there and drops what it holds. It can fail as any function can, `-> Level! yields Loading`, and hold another coroutine that it polls. It stays on the thread it's on, and a method can't yield yet.
+
 ## 13. Generics
 
 Type parameters, and value parameters such as `N: usize`. Both are worked out from use where possible. Generic code is compiled separately for each type it's used with.

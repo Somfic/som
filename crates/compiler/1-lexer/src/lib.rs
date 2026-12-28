@@ -19,9 +19,9 @@ pub const KEYWORDS: &[&str] = &[
 ];
 
 /// Words that are keywords only where they can't be names: `out` before the name of an argument
-/// or parameter, `any` before the trait of a type, `type` before the name of an alias. Anywhere
-/// else they are names, as `.any(…)` and `event.type` are.
-pub const CONTEXTUAL_KEYWORDS: &[&str] = &["any", "out", "type"];
+/// or parameter, `any` before the trait of a type, `type` before the name of an alias, `yields` after
+/// what a function gives and `yield` in the body of that one. Anywhere else they are names, as `.any(…)` and `event.type` are.
+pub const CONTEXTUAL_KEYWORDS: &[&str] = &["any", "out", "type", "yield", "yields"];
 
 pub fn is_reserved(word: &str) -> bool {
     KEYWORDS.contains(&word) || keyword_primitive(word).is_some()

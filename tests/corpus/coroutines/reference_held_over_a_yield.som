@@ -1,0 +1,11 @@
+// expect: error HeldOverYield
+
+/// What a reference is to may be gone, or moved with the coroutine, once it goes on.
+fn first(items: List<i32>) -> i32 yields {
+    let items = items
+    let all = &items
+    yield
+    all.len as i32
+}
+
+fn main() { first([1]).finish() }

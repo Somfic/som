@@ -1,0 +1,27 @@
+// expect: error
+
+/// What a function that `yields` can't have, and where a `yield` can't be.
+fn each<T>(item: T) yields T where T is Copy { yield item }
+
+fn plain() { yield 3 }
+
+fn closes() yields {
+    let f = (x: i32) => { yield }
+    f(1)
+    yield 2
+}
+
+fn outs(out x: i32) yields { yield }
+
+fn short() yields = 3
+
+struct Walker { at: i32 }
+
+impl Walker {
+    fn walks(&mut self) yields { yield }
+}
+
+@test
+fn tested() yields { yield }
+
+fn main() {}

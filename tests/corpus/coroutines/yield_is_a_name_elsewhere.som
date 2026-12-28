@@ -1,0 +1,10 @@
+// expect: exit 7
+
+/// `yield` and `yields` are only words of the language in a function that `yields`, and its signature.
+fn yields(yields: i32) -> i32 = yields
+
+fn main() -> i32 {
+    let yield = yields(3)
+    let yields = yield + 1
+    yield + yields
+}

@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// Dropping a coroutine lets go of what it holds where it's stopped, once each: what it was called with
+/// before it starts, its locals after, and nothing once it's done.
+struct Counted { drops: *i32, by: i32 }
+
+impl Drop for Counted {
+    fn drop(&mut self) { *.drops.at_mut() += .by }
+}
+
+fn holds(given: Counted, drops: *i32) yields {
+    yield
+    let second = Counted { drops, by: 10 }
+    yield
+    drop(given)
+    yield
+    drop(second)
+}
+
+fn after(polls: i32) -> i32 {
+    let mut drops = 0
+    let at = &mut drops as *i32
+    {
+        let mut held = holds(Counted { drops: at, by: 1 }, at)
+        for i in 0..polls { assert_eq(held.poll(), i == 3) }
+    }
+    drops
+}
+
+fn main() {
+    assert_eq(after(0), 1)
+    assert_eq(after(1), 1)
+    for polls in 2..6 { assert_eq(after(polls), 11) }
+}

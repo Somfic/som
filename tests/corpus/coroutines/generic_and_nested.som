@@ -1,0 +1,41 @@
+// expect: exit 42
+
+/// A generic coroutine, and one that polls another while it holds it over its own `yield`s.
+fn each<T is Copy>(items: List<T>) -> usize yields T {
+    let mut given = 0
+    for item in items {
+        yield item
+        given += 1
+    }
+    given
+}
+
+fn both(a: List<i32>, b: List<i32>) -> i32 yields i32 {
+    let mut sum = 0
+    let mut first = each(a)
+    while !first.poll() {
+        if first.now {
+            sum += first.now
+            yield sum
+        }
+    }
+    let mut second = each(b)
+    while !second.poll() {
+        if second.now {
+            sum += second.now
+            yield sum
+        }
+    }
+    sum
+}
+
+fn main() -> i32 {
+    let mut adding = both([1, 2, 3], [16, 20])
+    let mut steps = 0
+    loop {
+        if adding.poll() { break }
+        steps += 1
+    }
+    assert_eq(steps, 5)
+    adding.now else 0
+}

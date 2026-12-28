@@ -34,6 +34,8 @@ pub enum Why {
     Reference,
     /// A closure, which lends what it captures.
     Lent,
+    /// A coroutine: what it holds over a `yield` is only known once it's lowered.
+    Coroutine,
     /// What's in it isn't known here.
     Unknown,
 }
@@ -154,6 +156,10 @@ impl<'a> Search<'a> {
                 let Some(fields) = impls.fields.get(&def) else {
                     return stop(Why::Unknown);
                 };
+                // No reference is held over a `yield`: it's `Owned` if what it's given and yields is.
+                if !self.owned() && fields.names.first().is_some_and(|name| **name == *som_lang::COROUTINE_PLACE) {
+                    return stop(Why::Coroutine);
+                }
                 let vouched = self.vouched(&fields.attributes);
                 for (&field, name) in fields.types.iter().zip(&fields.names) {
                     let field = self.given(field, &fields.params, &args);

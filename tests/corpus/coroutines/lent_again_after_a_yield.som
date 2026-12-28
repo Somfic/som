@@ -1,0 +1,14 @@
+// expect: error MaybeOutOfBounds
+
+/// It may be another list that's lent the next time: what was proven of this one isn't of that.
+fn reads(items: &List<i32>) -> i32 yields {
+    if items.len == 0 { return 0 }
+    let first = items[0]
+    yield
+    first + items[0]
+}
+
+fn main() {
+    let items: List<i32> = [1]
+    reads().finish(&items)
+}

@@ -6,6 +6,7 @@ description = "Checks moves, borrows and dangling references on MIR"
 
 [dependencies]
 som_base = { path = "../../core/base" }
+som_lang = { path = "../../core/lang" }
 som_mir = { path = "../../core/mir" }
 
 [dev-dependencies]

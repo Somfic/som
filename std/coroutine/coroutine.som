@@ -1,0 +1,17 @@
+//! What the compiler writes a function that `yields` out with. A program has no use for it by name.
+use som::mem
+
+/// Where a coroutine stops at a `yield`, to go on from here when it's polled again. Whether it's
+/// dropped instead, and only has to let go of what it holds.
+pub fn suspend() -> bool = @builtin
+
+/// The reference a coroutine is given anew each time it's polled: nothing known of the one it had
+/// before a `yield` is so of this one.
+pub fn again<T>(given: T) -> T = given
+
+/// What a coroutine was called with, taken out of it when it starts.
+pub fn taken<T>(given: &mut (T?)) -> T {
+    let mut held: T? = none
+    mem::swap(&mut held, given)
+    held else @impossible
+}

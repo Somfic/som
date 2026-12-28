@@ -1,0 +1,35 @@
+// expect: exit 0
+
+/// `?` and `fail` in a coroutine end it, as in any function: the failure is what it gives.
+fn halved(n: i32) -> i32! {
+    if n % 2 != 0 { fail "{n} is odd" }
+    n / 2
+}
+
+fn halves(n: i32) -> i32! yields i32 {
+    let mut at = n
+    while at > 1 {
+        at = halved(at)?
+        yield at
+    }
+    at
+}
+
+fn main() {
+    let done = halves(8).finish() else -1
+    assert_eq(done, 1)
+    let mut halving = halves(12)
+    let mut said = ""
+    loop {
+        let made = halving.poll()
+        if made {
+            let _ = made else e => {
+                said = "{e}"
+                0
+            }
+            break
+        }
+    }
+    assert_eq(said, "3 is odd")
+    assert_eq(halving.now else 0, 3)
+}

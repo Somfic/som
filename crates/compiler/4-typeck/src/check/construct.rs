@@ -118,7 +118,8 @@ impl Checker<'_> {
         base: Option<Id<Expr>>,
     ) -> TypeId {
         let error = self.u.table.error;
-        let Some(def) = self.names.expr(id) else {
+        let resolved = (self.names.expr(id)).or_else(|| self.pick_variant(id, self.hints.expected_here));
+        let Some(def) = resolved else {
             self.infer_given(given);
             base.map(|b| self.infer(b));
             return error;

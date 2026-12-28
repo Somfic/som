@@ -343,7 +343,7 @@ pub(crate) fn local_names(mir: &Mir, body: &Body, functions: &HashSet<String>) -
         if let Some(source) = &local.name
             && names[id.index()].is_empty()
         {
-            names[id.index()] = unique(source, "v", &mut taken, reserved);
+            names[id.index()] = unique(&identifier(source), "v", &mut taken, reserved);
         }
     }
     for (id, local) in body.locals.iter_with_ids() {

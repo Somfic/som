@@ -1,0 +1,18 @@
+// expect: error NotParallel
+
+/// What a coroutine holds where it has stopped isn't in its type, so it stays on its thread.
+struct Raw { at: *i32 }
+
+fn waits() yields {
+    let mut n = 1
+    let raw = Raw { at: &mut n as *i32 }
+    yield
+    drop(raw)
+}
+
+fn runs(waiting: waits::Coroutine) { waiting.finish() }
+
+fn main() {
+    let mut task = @task runs(waits())
+    task.finish()
+}

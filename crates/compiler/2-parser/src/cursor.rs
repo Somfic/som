@@ -224,7 +224,8 @@ impl Parser<'_> {
         }
     }
 
-    /// A statement's `;`, noted as needless if what's after it would end the statement anyway.
+    /// A statement's `;`, noted as needless if it's in the source and what's after it
+    /// would end the statement anyway.
     pub(crate) fn eat_semicolon(&mut self) -> bool {
         let span = self.current_span();
         if !self.eat(TokenKind::Semicolon) {
@@ -233,7 +234,7 @@ impl Parser<'_> {
         let ended = self.at(TokenKind::CloseBrace)
             || self.at_eof()
             || self.on_new_line() && !self.line_continues();
-        if ended && !self.written_out {
+        if ended && !self.written_out && span.length > 0 {
             let unit = self.ast.unit;
             (self.ast.needless_semicolons).push(som_ast::Semicolon { unit, span });
         }
@@ -247,7 +248,7 @@ impl Parser<'_> {
         if !self.eat(TokenKind::Comma) {
             return false;
         }
-        if !self.written_out && (self.at(close) || self.at_eof() || self.on_new_line()) {
+        if !self.written_out && span.length > 0 && (self.at(close) || self.at_eof() || self.on_new_line()) {
             let unit = self.ast.unit;
             (self.ast.needless_commas).push(som_ast::Semicolon { unit, span });
         }

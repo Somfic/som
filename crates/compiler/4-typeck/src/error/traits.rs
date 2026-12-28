@@ -107,6 +107,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 }
                 Why::Any => " may hold a value only one thread may use",
                 Why::Unbounded => " may be a type only one thread may use",
+                Why::Coroutine => " may hold a value only one thread may use, where it has stopped",
                 Why::Unknown | Why::Reference | Why::Lent => {
                     " isn't known to be for more than one thread"
                 }
@@ -157,7 +158,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         code(format!("{} is {}", found.held, LangTrait::Owned.name()))
                     ]),
                 Why::Any => d.with_hint(msg![where_found(found), " may hold a reference"]),
-                Why::Unknown => d.with_hint(msg![
+                Why::Unknown | Why::Coroutine => d.with_hint(msg![
                     where_found(found),
                     " isn't known to hold no reference"
                 ]),

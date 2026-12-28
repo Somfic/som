@@ -183,6 +183,7 @@ named_enum! {
         CountRetain = "som::mem::*T::retain",
         CountRelease = "som::mem::*T::release",
         SlotsCapacity = "som::mem::*[T]::capacity",
+        Suspend = "som::coroutine::suspend",
         SizeOf = "som::mem::size_of",
         AlignOf = "som::mem::align_of",
         TypeId = "som::mem::type_id",

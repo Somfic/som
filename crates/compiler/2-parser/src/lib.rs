@@ -2,6 +2,7 @@
 //! recovery at expression, statement and declaration level.
 
 mod context;
+mod coroutine;
 mod cursor;
 mod error;
 mod expand;
@@ -148,6 +149,8 @@ struct Parser<'a> {
     /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
     /// written, maybe in another unit.
     written_out: bool,
+    /// The functions written out for the bodies of those that `yields`, by name, still to be read.
+    coroutines: std::collections::HashMap<Box<str>, coroutine::Coroutine>,
     /// Reading `@package.som`: its loose statements give its `Package`.
     package: bool,
 }
@@ -178,6 +181,7 @@ impl<'a> Parser<'a> {
             default_funcs: Vec::new(),
             attribute_values: Vec::new(),
             written_out: false,
+            coroutines: Default::default(),
             package: false,
         }
     }

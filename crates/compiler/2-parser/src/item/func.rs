@@ -64,7 +64,15 @@ impl Parser<'_> {
         let defaults = std::mem::take(&mut self.param_defaults);
         let from_params = self.values_from_params(&mut generics, &params, returns);
         let wheres = self.parse_where_clause()?;
-        let body = self.parse_body(if prop { "property" } else { "function" })?;
+        if self.ident_ahead(0) == Some(som_lang::YIELDS_KEYWORD) {
+            self.error_not_a_method();
+        }
+        self.ctx.coroutine = self.coroutines.remove(&name.name);
+        self.ctx.in_coroutine = self.ctx.coroutine.is_some();
+        let body = self.parse_body(if prop { "property" } else { "function" });
+        self.ctx.coroutine = None;
+        self.ctx.in_coroutine = false;
+        let body = body?;
         if returns.is_some() {
             self.settled_tail_returns(body);
         } else if test {

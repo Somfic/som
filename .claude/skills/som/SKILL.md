@@ -104,6 +104,11 @@ Each point has its section in `docs/tour.md`.
   once, `none` until then; `task.finish()` waits; dropping it says it isn't wanted, so keep it. What it's given
   is moved in and has to be `Parallel` and `Owned` (no reference in it): share with an `Arc`. `use som::task`
   is only needed to write the type, `Task<Mesh>`.
+- `fn loads(path: string, gpu: &mut Gpu) -> Level yields Loading { … yield Reading … }` stops at each `yield`. `loads("alps")` only makes
+  one, a `loads::Coroutine`; `loading.poll(&mut gpu)` goes on to the next `yield`, given what's a reference anew, and gives the
+  `Level` once (`true` once, for one that gives nothing); `loading.now` is what it yielded last, a `Loading?`; `loading.finish(&mut gpu)`
+  does the rest at once. `yields` alone says nothing in between. No reference is kept over a `yield`: take it again after. Dropping one
+  stops it. Not for methods, nor with a `where` (say `<T is Copy>`) or anything above it, such as `@test`.
 - In a shader, `@variant if u.sea { … }` and `@variant match u.kind { … }` compile a version for each way, picked
   per draw by the uniform: only `bool`, `u32` and `i32` uniforms, joined with `!`, `&&`, `||`. It's a plain `if` on the CPU.
   A version is built beside the program when first drawn with, and one with all of the code is drawn until it's there;

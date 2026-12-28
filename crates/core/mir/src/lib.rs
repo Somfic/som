@@ -240,6 +240,11 @@ impl Mir {
         &self.structs[index]
     }
 
+    pub fn struct_def_mut(&mut self, def: DefId, args: &[TypeId]) -> &mut StructDef {
+        let index = self.struct_index[&(def, args.to_vec())];
+        &mut self.structs[index]
+    }
+
     pub fn project(&self, ty: TypeId, projection: Projection) -> Option<TypeId> {
         match (projection, self.types.get(ty)) {
             (Projection::Deref, Ty::Ref { to, .. } | Ty::Ptr(to)) => Some(*to),

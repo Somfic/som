@@ -75,6 +75,54 @@ fn generic_call(visible: &[&Token], at: usize) -> bool {
     false
 }
 
+/// Whether `at` is the `yields` of a signature or a `yield`, rather than a name.
+fn yields(visible: &[&Token], at: usize) -> bool {
+    let same_line = |other: &&&Token| other.span.start.line == visible[at].span.start.line;
+    let next = visible.get(at + 1).filter(same_line).map(|t| t.kind);
+    let prev = at.checked_sub(1).map(|p| &visible[p]).filter(same_line).map(|t| t.kind);
+    match &*visible[at].text {
+        // After `)`, or the type it gives, which a name never follows.
+        som_lang::YIELDS_KEYWORD => matches!(
+            prev,
+            Some(
+                TokenKind::CloseParen
+                    | TokenKind::CloseBracket
+                    | TokenKind::GreaterThan
+                    | TokenKind::Question
+                    | TokenKind::Bang
+                    | TokenKind::SelfType
+                    | TokenKind::Primitive(_)
+                    | TokenKind::Ident
+            )
+        ),
+        // At the start of a statement, with nothing after it that only follows a name.
+        som_lang::YIELD_KEYWORD => {
+            matches!(prev, None | Some(TokenKind::OpenBrace | TokenKind::Semicolon | TokenKind::FatArrow))
+                && matches!(
+                    next,
+                    None | Some(
+                        TokenKind::Ident
+                            | TokenKind::Int
+                            | TokenKind::Float
+                            | TokenKind::Text
+                            | TokenKind::True
+                            | TokenKind::False
+                            | TokenKind::None
+                            | TokenKind::SelfValue
+                            | TokenKind::SelfType
+                            | TokenKind::Ampersand
+                            | TokenKind::OpenBrace
+                            | TokenKind::CloseBrace
+                            | TokenKind::Semicolon
+                            | TokenKind::Match
+                            | TokenKind::If
+                    )
+                )
+        }
+        _ => false,
+    }
+}
+
 /// Token kinds from the lexer, refined with one token of lookaround.
 pub(crate) fn semantic_tokens(source: Arc<Source>) -> Vec<SemanticToken> {
     // The values in `"total: {n + 1}"` are code, coloured as such.
@@ -132,6 +180,7 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
     Some(match token.kind {
         // The whole path of `@som::io::println(` is the call's name, coloured like `@som`.
         TokenKind::Ident if TokenKind::follows_builtin_path(&kinds, i) => STRUCT,
+        TokenKind::Ident if yields(visible, i) => KEYWORD,
         // `.len`, short for `self.len`: the dot is coloured like `self`.
         TokenKind::Dot if TokenKind::is_self_dot(prev, next) => KEYWORD,
         TokenKind::Ident if prev == Some(TokenKind::Fn) => FUNCTION,
@@ -224,6 +273,18 @@ mod tests {
             .collect();
         // fn f p * i32 g 1 * 2   (`(`, `)`, `:`, `->`, `{`, `}` aren't highlighted)
         assert_eq!(types, [0, 7, 1, 4, 4, 7, 2, 6, 2]);
+    }
+
+    #[test]
+    fn yield_is_a_keyword_only_where_it_stops() {
+        let source = Arc::new(Source::from_raw(
+            "fn f() -> i32 yields i32 {\n    yield 1\n    yield\n}\nfn g(yields: i32) {\n    let yield = yields\n    yield.go()\n}",
+        ));
+        let types: Vec<u32> = semantic_tokens(source).iter().map(|t| t.token_type).collect();
+        // fn f i32 yields i32 | yield 1 | yield | fn g yields i32 | let yield = yields | yield …
+        assert_eq!(types[..12], [0, 7, 4, 0, 4, 0, 2, 0, 0, 7, 1, 4], "{types:?}");
+        assert_eq!(types[13], 1, "a variable: {types:?}");
+        assert!(types[14..].iter().all(|&t| t != 0), "{types:?}");
     }
 
     #[test]

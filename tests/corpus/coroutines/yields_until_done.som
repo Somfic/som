@@ -1,0 +1,56 @@
+// expect: exit 42
+
+/// A coroutine says how far it is at each `yield`, is lent the `Gpu` anew each time it's polled, and gives
+/// what it makes once.
+struct Gpu { uploads: i32 }
+
+struct Level { name: string, meshes: i32 }
+
+enum Loading {
+    Reading
+    Uploading { left: i32 }
+}
+
+fn loads(path: string, gpu: &mut Gpu, meshes: i32 = 3) -> Level yields Loading {
+    yield Reading
+    let name = "{path}!"
+    let mut done = 0
+    while done < meshes {
+        yield Uploading { left: meshes - done }
+        gpu.uploads += 1
+        done += 1
+    }
+    Level { name, meshes: done }
+}
+
+fn main() -> i32 {
+    let mut gpu = Gpu { uploads: 0 }
+    let mut loading = loads("alps.level")
+    if loading.now { return 1 }
+
+    let mut frames = 0
+    let mut left = 0
+    loop {
+        let made = loading.poll(&mut gpu)
+        frames += 1
+        if made {
+            assert_eq(made.name, "alps.level!")
+            assert_eq(made.meshes, 3)
+            break
+        }
+        if loading.now {
+            match loading.now {
+                Reading => {}
+                Uploading { left: n } => left += n
+            }
+        }
+    }
+    assert_eq(gpu.uploads, 3)
+    assert_eq(frames, 5)
+    assert_eq(left, 6)
+    if loading.poll(&mut gpu) { return 2 }
+
+    let all = loads("sea.level", 10).finish(&mut gpu)
+    assert_eq(gpu.uploads, 13)
+    all.meshes + 32
+}

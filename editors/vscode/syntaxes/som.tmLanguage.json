@@ -71,6 +71,11 @@
           "match": "(?<![.\\w])(?:(any|out|type)(?=[ \\t]+(?!(?:and|or|as|in|else)\\b)[A-Za-z_])|type(?=[ \\t]+@))"
         },
         {
+          "comment": "`-> Level yields Loading {`, and `yield value` at the start of a statement",
+          "name": "keyword.control.som",
+          "match": "(?<=[)\\]>?!\\w][ \\t])yields(?=[ \\t]+[A-Za-z_@&(*\\[{])|(?<=^|[ \\t{;])yield(?=[ \\t]*$|[ \\t]*[;}]|[ \\t]+[\\w&({\".])"
+        },
+        {
           "comment": "`T is Hash`, and `where` before what it says: only before a type's name, `where` after a space",
           "name": "keyword.other.som",
           "match": "(?<=[ \\t]|^)(where|is)(?=[ \\t]+[A-Z@&(*\\[]|[ \\t]+(?:fn|enum|any)\\b|[ \\t]+[a-z_]\\w*::)"

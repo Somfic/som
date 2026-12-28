@@ -322,7 +322,7 @@ impl Base {
         let borrows = time_in(named, "borrowcheck", || {
             pipeline::borrow_errors(&front.ast, &mir, Vec::new())
         });
-        if !borrows.is_empty() {
+        if !borrows.is_empty() || !som_borrowcheck::split_coroutines(&mut mir).is_empty() {
             return Ok(None);
         }
         let ran = time_in(named, "comptime", || som_comptime::run(&mut mir, &|_| false));

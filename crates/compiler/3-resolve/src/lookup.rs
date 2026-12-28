@@ -32,7 +32,7 @@ impl<'a> Resolver<'a> {
             // `W` alone, for `Key::W`: of the enums in scope, the one variant of that name.
             (self.lookup(only, expect))
                 .or_else(|| {
-                    matches!(expect, Expect::Value | Expect::Func)
+                    matches!(expect, Expect::Value | Expect::Func | Expect::Struct)
                         .then(|| self.only_variant(&only.name))
                         .flatten()
                 })
@@ -305,7 +305,7 @@ impl<'a> Resolver<'a> {
         };
         if path.written.is_some()
             || self.cx.settled_condition
-            || !matches!(expect, Expect::Value | Expect::Func)
+            || !matches!(expect, Expect::Value | Expect::Func | Expect::Struct)
             || self.lookup(only, expect).is_some()
         {
             return None;
@@ -474,7 +474,8 @@ impl<'a> Resolver<'a> {
                 let first = &segments[0];
                 let owner = (self.lookup(first, Expect::Struct))
                     .or_else(|| self.names.primitives_named(&first.name))
-                    .or_else(|| self.lookup(first, Expect::Trait))?;
+                    .or_else(|| self.lookup(first, Expect::Trait))
+                    .or_else(|| self.lookup(first, Expect::Func))?;
                 (owner, &segments[1..])
             }
         };
@@ -506,10 +507,10 @@ impl<'a> Resolver<'a> {
         member.filter(|&d| self.fits(d, expect))
     }
 
-    /// The type `name` declared inside struct `owner`.
+    /// The type `name` declared inside struct `owner`, or the `Coroutine` of a function that is one.
     fn nested_type(&self, owner: DefId, name: &str) -> Option<DefId> {
         let def = self.names.def(owner);
-        if !matches!(def.kind, DefKind::Struct(_)) {
+        if !matches!(def.kind, DefKind::Struct(_) | DefKind::Func(_)) {
             return None;
         }
         let nested = som_ast::nested_name(&def.name, name);

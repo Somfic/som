@@ -34,6 +34,10 @@ pub(crate) struct Context {
     /// a line's missing `;` is noted in `foreign_semicolons`, for the body's fix.
     pub foreign_depth: usize,
     pub foreign_semicolons: Vec<Span>,
+    /// In the body of a function that `yields`, where `yield` stops it.
+    pub coroutine: Option<crate::coroutine::Coroutine>,
+    /// The same, or in a closure or `@parallel for` in it, which can't stop.
+    pub in_coroutine: bool,
     /// In `@for T in @Eq { … }`: what its impls are for.
     pub attribute_for: Option<AttributeFor>,
 }

@@ -1847,6 +1847,21 @@ False errors (safe, but rejected):
 - [ ] `meta`: where the call being worked out is, `Location::caller()`, for a check to say something of an argument; a type's fields and attributes as values; `@deprecated("use …")` above a function, said where it's called; a fix with a message, which an editor can apply.
 - [ ] `--stack` builds the program whole, so with packages it isn't built incrementally: frames over several C files would let `som run` have it on by default at `-O0` and `-O1`. What it costs as it runs: 1.0 to 1.7 times.
 
+### Found adding functions that `yields` (2026-12-28)
+
+- [ ] **A method can't yield.** `fn walks(&mut self) yields { … }` in an `impl`: its struct would be `Walker::walks::Coroutine`, given `self` at each `poll`. Workaround: a function given it, `walks(walker: &mut Walker)`.
+- [ ] **A function that `yields` can't have a `where`, `@contract`, `@require` or `@draft`.** They would have to be copied to what it's written out as (`2-parser/src/coroutine.rs`), each to the right one. Workaround: `<T is Copy>`, or a function of its own it calls.
+- [ ] **`for x in evens()`**, over what a function `yields`, as an iterator is gone through.
+- [ ] **`finish()` of one that already gave what it made fails at the function's own line**, "in finish", not at the call.
+- [ ] **`i32!?` doesn't parse**, an optional `i32!`: `(i32!)?` does.
+- [ ] **No `take()` on an optional**, leaving `none`: `mem::swap` with one that's `none`.
+- [ ] **`Shape::Rect { w: 1 }` isn't said to need no `Shape::`**, as `Shape::Circle(1)` is, though `Rect { w: 1 }` is the same.
+
+### Found writing the tour's `yields` section (2026-12-28)
+
+- [ ] **Import one item: `use som::io::println`**, and `use grid::Grid` of a type, so that `println("a")` is named alone in the file without all of `som::io::*`. "module `som::io::println` not found, looked in `som/io/println`" is said of it, a program's own modules' items too. A `use` names only a module, or all it has with `::*`.
+  To decide: whether several go in one, `use som::io::{println, eprintln}` ("expected identifier, found `{`"); a module and an item of the same name; `pub use` of one, which `@prelude.som` below needs. Until then, the error could say that `println` is a function of `som::io`, and to write `use som::io` and `io::println`.
+
 ### Packages (2026-12-28)
 
 - [ ] **`@prelude.som`: what a package gives every file of a program that uses it, with no `use`.** Beside `@package.som`, written as `std/prelude.som` is: `pub use grid::Grid`, `pub use grid::cell`. With `package("grid", "0.1")` in a program's `@package.som`, `Grid` and `cell(…)` are then named alone in each of its files, as the standard library's prelude is.

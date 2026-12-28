@@ -97,6 +97,17 @@ impl Parser<'_> {
         let at = self.current_span();
         self.visibility = self.parse_visibility();
         self.check_container_visibility(at);
+        if self.at(TokenKind::Fn)
+            && let Some(at) = self.yields_ahead()
+        {
+            let errors = self.errors.len();
+            if !self.expand_coroutine(&at) && self.errors.len() > errors {
+                self.wheres = Default::default();
+                self.visibility = Visibility::Private;
+                self.skip_function();
+                return;
+            }
+        }
         let item = match self.peek() {
             TokenKind::Fn => self.parse_function().map(Item::Func),
             TokenKind::Ident if self.foreign_fn(0) => self.parse_function().map(Item::Func),
