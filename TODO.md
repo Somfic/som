@@ -307,6 +307,12 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
   changed since the last send (a range, or a few) and send only those through `write_at`.
   A `ray::Scene` could then keep its meshes' part as it is and send only the top.
 
+- [ ] **wgpu: subgroups** (2026-12-28): the threads the GPU runs in step (often 32 on NVIDIA) adding up or comparing values without going through memory. Nothing uses them. wgpu-native
+  has them on Vulkan and Metal (`WGPUNativeFeature_Subgroup`, `_SubgroupBarrier`), browsers as their own `subgroups` feature.
+  - som: `gpu::subgroup_add`, `subgroup_min`, `subgroup_max`, `subgroup_any` and the like, written as WGSL's, and allowed where naga checks a shader (`crates/compiler/shader/src/validate.rs`).
+  - `wgpu`: ask for the feature in `open_device`, and say whether the GPU has it, as `gpu.chooses_draws` does. Its size differs between GPUs, so a kernel has to be right at any.
+  - For: lists built through an atomic counter (particles alive, clusters in view), sums and extremes over many pixels, steps skipped where no thread needs them. Measure one of those first.
+
 ## Errors (2026-11-24, see docs/errors.md)
 
 - [ ] What closures fail with: "anything" for now. Track a closure's set like a function's,
