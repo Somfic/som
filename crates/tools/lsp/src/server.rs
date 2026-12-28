@@ -63,6 +63,8 @@ struct State {
     analyzing: tokio::sync::Mutex<()>,
     /// Whether the editor can be asked to refresh inlay hints and code lenses.
     refresh: AtomicBool,
+    /// Whether a program's tests run by themselves, when a file of it is opened or saved.
+    tests_run: AtomicBool,
     /// Each program's tests, as they last ran, by its root.
     tests: RwLock<HashMap<PathBuf, TestStatus>>,
     /// Held while tests run: one program's at a time.
@@ -170,8 +172,11 @@ impl SomLanguageServer {
         analyze(&self.client, &self.state, uri).await;
     }
 
-    /// Runs the tests of the program `uri` is in, on the side.
+    /// Runs the tests of the program `uri` is in, on the side, if the editor asked for that.
     fn test(&self, uri: &Url) {
+        if !self.state.tests_run.load(Ordering::Relaxed) {
+            return;
+        }
         let Ok(path) = uri.to_file_path() else {
             return;
         };
@@ -529,12 +534,15 @@ impl LanguageServer for SomLanguageServer {
             .and_then(|i| i.refresh_support)
             .unwrap_or(false);
         self.state.refresh.store(refresh, Ordering::Relaxed);
-        let lenses = (params.initialization_options.as_ref())
-            .and_then(|o| o.get("lenses"))
-            .and_then(|l| l.as_bool())
-            .unwrap_or(false);
+        let asked_for = |option: &str| {
+            (params.initialization_options.as_ref())
+                .and_then(|o| o.get(option))
+                .and_then(|o| o.as_bool())
+                .unwrap_or(false)
+        };
+        self.state.tests_run.store(asked_for("runTests"), Ordering::Relaxed);
         Ok(InitializeResult {
-            capabilities: capabilities(lenses),
+            capabilities: capabilities(asked_for("lenses")),
             ..Default::default()
         })
     }
@@ -784,8 +792,10 @@ impl LanguageServer for SomLanguageServer {
         let uri = &params.text_document.uri;
         let root = uri.to_file_path().ok().map(|path| root_of(&path));
         let tests = match &root {
-            Some(root) => self.state.tests.read().await.get(root).cloned(),
-            None => None,
+            Some(root) if self.state.tests_run.load(Ordering::Relaxed) => {
+                Some(self.state.tests.read().await.get(root).cloned().unwrap_or_default())
+            }
+            _ => None,
         };
         Ok(self
             .in_file(uri, |a, file| {

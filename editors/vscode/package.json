@@ -112,6 +112,11 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Path to the `som` binary, used to run programs (`som run`) and as the language server (`som lsp`). When empty: the newest `target/debug` or `target/release` build in the open workspace (when working on som itself), otherwise `som` from PATH (`cargo install --path crates/tools/cli`)."
+        },
+        "som.runTestsAutomatically": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Run a program's tests when a file of it is opened or saved, and show how each did above it. Takes effect when the language server restarts (`Som: Restart Language Server`)."
         }
       }
     },

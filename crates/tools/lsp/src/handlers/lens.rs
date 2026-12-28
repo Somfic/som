@@ -19,7 +19,8 @@ const SHOW_REFERENCES_COMMAND: &str = "som.showReferences";
 // In a lens, `\u{a0}` follows an icon, `$(play)`: VS Code leaves out a plain space there.
 
 /// How many references each item in `file` has, a Run button above the entry point and each
-/// test of the program at `root`, and how each test did when the tests last ran.
+/// test of the program at `root`, and how each test did when the tests last ran: `tests` is
+/// `None` where they don't run by themselves.
 pub(crate) fn code_lenses(
     a: &Analysis,
     file: &str,
@@ -31,10 +32,12 @@ pub(crate) fn code_lenses(
     if let Some(root) = root {
         lenses.extend(run_test_lenses(a, file, root));
     }
-    if let Some(why) = not_run(a, tests) {
-        lenses.extend(tests_in(a, file).map(|t| said_of_test(a, t, format!("$(circle-slash)\u{a0}not run: {why}"))));
-    } else if let Some(tests) = tests {
-        lenses.extend(test_lenses(a, file, tests));
+    if let Some(tests) = tests {
+        if let Some(why) = not_run(a, tests) {
+            lenses.extend(tests_in(a, file).map(|t| said_of_test(a, t, format!("$(circle-slash)\u{a0}not run: {why}"))));
+        } else {
+            lenses.extend(test_lenses(a, file, tests));
+        }
     }
     if let Some(main) = entry_point(a, file) {
         lenses.push(CodeLens {
@@ -95,7 +98,7 @@ fn tests_in<'a>(a: &'a Analysis, file: &'a str) -> impl Iterator<Item = Id<Func>
 }
 
 /// Why none of the program's tests ran: they run once it has no errors, and builds.
-fn not_run(a: &Analysis, tests: Option<&TestStatus>) -> Option<String> {
+fn not_run(a: &Analysis, tests: &TestStatus) -> Option<String> {
     if let Some(error) = a.errors.first() {
         let place = convert::som_diagnostic_to_lsp(&error.to_diagnostic()).and_then(|(file, said)| {
             let name = Path::new(&file).file_name()?.to_string_lossy().into_owned();
@@ -103,7 +106,7 @@ fn not_run(a: &Analysis, tests: Option<&TestStatus>) -> Option<String> {
         });
         return Some(place.unwrap_or_else(|| "the program has errors".into()));
     }
-    (tests.is_some_and(|t| t.unbuilt && !t.running)).then(|| "the tests didn't build".into())
+    (tests.unbuilt && !tests.running).then(|| "the tests didn't build".into())
 }
 
 /// `title` above test `t`. Nothing to do when it's clicked: it's what's known.
@@ -246,7 +249,7 @@ mod tests {
         let source = "@test\nfn adds() {}\n\n@test\nfn adds_twice() {}\n\nfn main() {}\n";
         let (dir, main, a) = analyzed(source);
         let uri = Url::from_file_path(&main).unwrap();
-        // Before the tests have ever run, too.
+        // Where the tests don't run by themselves, too.
         let lenses = code_lenses(&a, &main, &uri, Some(dir.path()), None);
         let runs: Vec<(u32, Vec<serde_json::Value>)> = (lenses.into_iter())
             .filter_map(|lens| Some((lens.range.start.line, lens.command?)))
@@ -295,7 +298,7 @@ mod tests {
         let source = "@test\nfn adds() {}\n\nfn main() {\n    let x: i32 = \"text\"\n}\n";
         let (dir, main, a) = analyzed(source);
         let uri = Url::from_file_path(&main).unwrap();
-        let lenses = code_lenses(&a, &main, &uri, Some(dir.path()), None);
+        let lenses = code_lenses(&a, &main, &uri, Some(dir.path()), Some(&TestStatus::default()));
         let said = |title: &str| {
             (lenses.iter()).any(|l| l.range.start.line == 0 && l.command.as_ref().unwrap().title == title)
         };
