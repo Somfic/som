@@ -12,7 +12,7 @@ be settled first. One that's taken up gets a doc of its own or a place in `TODO.
 | 1 | [Recorded tests](#1-recorded-tests) | small | idea |
 | 2 | [Arrays by enum](#2-arrays-by-enum) | medium | in `TODO.md` |
 | 3 | [An enum of all that implement a trait](#3-an-enum-of-all-that-implement-a-trait) | large | idea |
-| 4 | [Functions that go on next frame](#4-functions-that-go-on-next-frame) | large | idea |
+| 4 | [Checked transitions](#4-checked-transitions) | medium | idea, waits for a need |
 | 5 | [Indexes that belong to a list](#5-indexes-that-belong-to-a-list) | large | idea |
 | 6 | [Units in types](#6-units-in-types) | large | idea |
 | 7 | [Live constants](#7-live-constants) | medium | idea |
@@ -94,48 +94,32 @@ as its largest variant. A new part is a new file, and nothing else changes.
 - What numbers the variants get, if they're saved: by name is safe, by order isn't.
 - A generic type that implements the trait has no end of variants. Leave those out, or an error?
 
-## 4. Functions that go on next frame
+## 4. Checked transitions
 
-**Today.** What takes a while is written as a state and a step. In `tria` a landing is an enum
-(`Air`), a struct of 31 fields (`Winging`), most of which mean something in only one or two states,
-and an `if` for each. The order it happens in can't be read anywhere. And a field can outlive its
-state: how much lower a dragon's body is on uneven ground (`low`) seems to be kept from its landing
-until it takes off again, by when it's wrong.
+**Today.** What something is doing is an enum, and any variant can be set from any other. In `tria` a
+flying animal's is `Air`: it comes down, lands, sits, gets up, dives or spins. That one that sits can't
+dive before it has got up is only so because no code does it.
 
 ```som
-@steps
-fn lands(me: &mut Flier, strip: Strip) {
-    while !me.lined_up(strip) {
-        me.follows(strip)
-        next
-    }
-    let mut low = 0.0
-    while me.speed() > me.walks() {
-        low = me.runs_out(low)
-        next
-    }
+enum Air {
+    Up => Comes | Stoops | Spins
+    Comes => Up | Lands | Spins
+    Lands => Down
+    Down => Rises
+    Rises | Stoops | Spins => Up
 }
-
-let mut landing = lands(strip)       // nothing has run yet
-landing.go(&mut me)                  // up to the first `next`; true once it's done
 ```
 
-`next` stops there until the following `go`. The compiler makes an enum of it, with a variant for
-each `next` that holds only what's still needed there. So `low` is gone once it has landed, and the
-whole is a plain value: no thread, no heap, and it can be copied and saved.
+Setting a variant that can't follow the one it is is an error. Typestate (`Door<Open>`) says this of a
+type, for a value whose state is known while compiling. This is for one that changes as the program runs.
 
-**Without it.** Variants with values do part of this already, `Air::Stoops { prey, to, left }`, and are
-worth doing first. What they don't give is the order, written from top to bottom.
+Worth building only if wrong transitions turn out to be a real mistake. First `tria`'s `Winging` gets
+variants with values, `Stoops { prey, left }`, which som has.
 
 **To settle**
-- **References.** One given anew at each `go` is fine. One that's taken inside and used after a
-  `next` isn't, as what it points to may have moved: an error, at the `next`.
-- How the parameters are told apart: `strip` is given once and kept, `me` at every step. The sketch
-  goes by whether it's a reference, which may be too quiet.
-- Being interrupted: a dragon that's scared drops its landing. Dropping the value should do.
-- One that calls another: `next lands(strip)`, to go on with that until it's done?
-- A saved one, once the function has changed. Probably it can't be loaded, and has to say so.
-- `@task` is beside this: it runs on another core, and this in the middle of a frame.
+- What's proven and what's checked as it runs: in a `match` arm the variant is known, elsewhere it isn't.
+- How it's written for variants with values, and beside those with numbers (`W = 87`).
+- Making a value anew, or replacing the whole struct it's in, goes round it. Is that allowed?
 
 ## 5. Indexes that belong to a list
 
@@ -202,5 +186,11 @@ can write back into the source. In a release build it's a plain constant.
 
 - **Inheritance.** A dragon that's a kind of flier that's a kind of animal is what makes shared code
   ask what it has before it. Parts and data don't.
+- **Functions that go on next frame** (`@steps`, with a `next` that waits for the following frame). The
+  compiler would make a state machine of it, which an enum with values is already. It reads better only
+  for a sequence, and what an animal does is mostly a graph: from most states it can go to several
+  others, or be interrupted. It also hides the state, and other code asks for that: whether a dragon
+  dives at you, how long until it strikes, which way it means to land. Worth another look for long
+  sequences that nothing looks into, as cutscenes are.
 - **Something new for blending structs.** Adding or mixing two, field by field, is an attribute with
   `@for f in T`, which som has.
