@@ -736,7 +736,7 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn resolve_expr(&mut self, id: Id<Expr>) {
         match &self.ast.exprs[id] {
-            Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
+            Expr::Raise(message) | Expr::Propagate(message) => {
                 self.resolve_expr(*message)
             }
             Expr::InPlace(c) => {

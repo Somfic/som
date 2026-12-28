@@ -334,6 +334,7 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
     };
     let ret = som_typeck::failures::returns_text(typed, names, f);
     let ret = match ret.as_str() {
+        _ if func.never_returns => format!(" -> {}", som_lang::Builtin::Impossible.name()),
         "()" => String::new(),
         _ => format!(" -> {ret}"),
     };

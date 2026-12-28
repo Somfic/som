@@ -10,7 +10,7 @@ use som_mir::layout;
 /// `StringView` in the standard library has them.
 const STRING_HEADER_WORDS: usize = 3;
 impl Machine<'_, '_> {
-    /// What a `Failure` value says failed: `@impossible`, or `@fail`'s message.
+    /// What a `Failure` value says failed: `@impossible`, or `panic`'s message.
     pub(crate) fn failure(&self, failure: &Value, ty: TypeId, span: &Span) -> Result<Fault, Stop> {
         let (Value::Agg(parts), Ty::Struct(def, args)) = (failure, self.mir().types.get(ty)) else {
             return unsupported("this failure", span);

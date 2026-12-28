@@ -182,7 +182,7 @@ while window.frame() {
             (0xF, _, 0x3, 0x3) => StoreDecimal(x)
             (0xF, _, 0x5, 0x5) => Store(x)
             (0xF, _, 0x6, 0x5) => Load(x)
-            _ => @fail "opcode {nibbles.map(char::from_hex)} cannot be matched"
+            _ => panic("opcode {nibbles.map(char::from_hex)} cannot be matched")
         }
 
         match instruction {
@@ -206,7 +206,7 @@ while window.frame() {
                 counter = address
             }
             LeaveSubroutine => {
-                counter = stack.pop() else @fail "segfault"
+                counter = stack.pop() else panic("segfault")
             }
             Set(address, value) => variable_registry[address] = value
             SetRegistry(address, value) => {

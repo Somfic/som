@@ -39,7 +39,7 @@ pub enum UnusedKind {
     UnusedEnum,
     UnusedVariant,
     UnusedConstant,
-    /// What's after a `return`, `break`, `continue` or `@fail`.
+    /// What's after a `return`, `break`, `continue` or `panic`.
     Unreachable,
     /// `else` after a branch that always leaves.
     NeedlessElse,
@@ -120,9 +120,9 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unseen: &Unseen) -> 
     variables(ast, names, typed, &used, unseen, &mut found);
     items(ast, names, &used, unseen, &mut found);
     imports(ast, names, unseen, &mut found);
-    jumps(ast, &mut found);
+    jumps(ast, typed, &mut found);
     comparisons(ast, names, typed, &mut found);
-    dead_stores(ast, names, unseen, &mut found);
+    dead_stores(ast, names, typed, unseen, &mut found);
     // Not in the copies of a library's code made for the program's types.
     let files: HashSet<&str> = (ast.modules.iter_with_ids())
         .filter(|(m, _)| mine(ast, *m))
@@ -446,38 +446,39 @@ fn imports(ast: &Ast, names: &Names, unseen: &Unseen, found: &mut Vec<Unused>) {
 }
 
 /// Whether running `stmt` never goes on to what's after it.
-fn stmt_leaves(ast: &Ast, stmt: Id<Stmt>) -> bool {
+fn stmt_leaves(ast: &Ast, typed: &Typed, stmt: Id<Stmt>) -> bool {
     match &ast.stmts[stmt] {
         Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_) => true,
-        Stmt::Expr(e) => expr_leaves(ast, *e),
+        Stmt::Expr(e) => expr_leaves(ast, typed, *e),
         Stmt::If {
             then,
             otherwise: Some(otherwise),
             ..
-        } => list_leaves(ast, then) && list_leaves(ast, otherwise),
+        } => list_leaves(ast, typed, then) && list_leaves(ast, typed, otherwise),
         _ => false,
     }
 }
 
-fn list_leaves(ast: &Ast, stmts: &[Id<Stmt>]) -> bool {
-    stmts.iter().any(|&s| stmt_leaves(ast, s))
+fn list_leaves(ast: &Ast, typed: &Typed, stmts: &[Id<Stmt>]) -> bool {
+    stmts.iter().any(|&s| stmt_leaves(ast, typed, s))
 }
 
-fn expr_leaves(ast: &Ast, expr: Id<Expr>) -> bool {
+fn expr_leaves(ast: &Ast, typed: &Typed, expr: Id<Expr>) -> bool {
     match &ast.exprs[expr] {
-        Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible => true,
+        Expr::Raise(_) | Expr::Impossible => true,
+        Expr::Call { .. } | Expr::MethodCall { .. } => typed.never_returns(expr),
         Expr::Block { stmts, value } => {
-            list_leaves(ast, stmts) || value.is_some_and(|v| expr_leaves(ast, v))
+            list_leaves(ast, typed, stmts) || value.is_some_and(|v| expr_leaves(ast, typed, v))
         }
         Expr::Conditional {
             then, otherwise, ..
-        } => expr_leaves(ast, *then) && expr_leaves(ast, *otherwise),
+        } => expr_leaves(ast, typed, *then) && expr_leaves(ast, typed, *otherwise),
         _ => false,
     }
 }
 
 /// Code after a jump, and an `else` after a branch that always leaves.
-fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
+fn jumps(ast: &Ast, typed: &Typed, found: &mut Vec<Unused>) {
     let mut lists: Vec<(&[Id<Stmt>], Option<Id<Expr>>)> = Vec::new();
     for (id, expr) in ast.exprs.iter() {
         if let Expr::Block { stmts, value } = expr
@@ -504,7 +505,7 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
     // `x` too. Only when every branch before it leaves can an `else` in a chain go.
     let earlier_leave = |mut id: Id<Stmt>| {
         while let Some(&(parent, then)) = chained.get(&id) {
-            if !list_leaves(ast, then) {
+            if !list_leaves(ast, typed, then) {
                 return false;
             }
             id = parent;
@@ -530,7 +531,7 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
                     if ast.settled.contains(&id) || !earlier_leave(id) {
                         continue;
                     }
-                    if let Some(found_else) = needless_else(ast, id, then, otherwise) {
+                    if let Some(found_else) = needless_else(ast, typed, id, then, otherwise) {
                         found.push(found_else);
                     }
                 }
@@ -539,7 +540,7 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
         }
     }
     for (stmts, value) in lists {
-        let Some(at) = stmts.iter().position(|&s| stmt_leaves(ast, s)) else {
+        let Some(at) = stmts.iter().position(|&s| stmt_leaves(ast, typed, s)) else {
             continue;
         };
         let after: Vec<&Span> = (stmts[at + 1..].iter().map(|&s| ast.stmts.span(s)))
@@ -591,11 +592,12 @@ pub(crate) fn whole_lines(span: &Span) -> Span {
 /// `if` instead. Not when the body has `let`s, which would then be seen after it.
 fn needless_else(
     ast: &Ast,
+    typed: &Typed,
     id: Id<Stmt>,
     then: &[Id<Stmt>],
     otherwise: &[Id<Stmt>],
 ) -> Option<Unused> {
-    if !list_leaves(ast, then) || otherwise.is_empty() {
+    if !list_leaves(ast, typed, then) || otherwise.is_empty() {
         return None;
     }
     let declares = |s: &Id<Stmt>| {
@@ -756,14 +758,13 @@ fn mentions(ast: &Ast, names: &Names, child: Child, def: DefId) -> bool {
 
 /// Whether `child` may leave where it is, past the statements after it: a jump, a `?`, a
 /// failure, or an `else` that does one.
-fn may_leave(ast: &Ast, child: Child) -> bool {
+fn may_leave(ast: &Ast, typed: &Typed, child: Child) -> bool {
     let mut any = false;
     match child {
         Child::Expr(e) => {
-            if matches!(
+            if typed.never_returns(e) || matches!(
                 ast.exprs[e],
-                Expr::Fail(_)
-                    | Expr::Raise(_)
+                Expr::Raise(_)
                     | Expr::Impossible
                     | Expr::Propagate(_)
                     | Expr::Fallback { .. }
@@ -771,13 +772,13 @@ fn may_leave(ast: &Ast, child: Child) -> bool {
             ) {
                 return true;
             }
-            ast.exprs[e].for_each_child(|c| any |= may_leave(ast, c));
+            ast.exprs[e].for_each_child(|c| any |= may_leave(ast, typed, c));
         }
         Child::Stmt(s) => {
             if matches!(ast.stmts[s], Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_)) {
                 return true;
             }
-            ast.stmts[s].for_each_child(|c| any |= may_leave(ast, c));
+            ast.stmts[s].for_each_child(|c| any |= may_leave(ast, typed, c));
         }
     }
     any
@@ -798,7 +799,7 @@ fn plain_value(ast: &Ast, expr: Id<Expr>) -> bool {
 /// `x = 1` and then, with nothing reading `x` between, `x = 2`: the first is never read. So is
 /// the value of `let mut x = 0` that's set straight after. Not where anything between may
 /// leave, a loop's `break` or a `?`, which could have `x` read after it.
-fn dead_stores(ast: &Ast, names: &Names, unseen: &Unseen, found: &mut Vec<Unused>) {
+fn dead_stores(ast: &Ast, names: &Names, typed: &Typed, unseen: &Unseen, found: &mut Vec<Unused>) {
     let mut lists: Vec<&[Id<Stmt>]> = Vec::new();
     for (id, expr) in ast.exprs.iter() {
         if let Expr::Block { stmts, .. } = expr
@@ -859,7 +860,7 @@ fn dead_stores(ast: &Ast, names: &Names, unseen: &Unseen, found: &mut Vec<Unused
                     next = Some((j, later));
                     break;
                 }
-                if may_leave(ast, Child::Stmt(later)) {
+                if may_leave(ast, typed, Child::Stmt(later)) {
                     break;
                 }
             }

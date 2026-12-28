@@ -133,9 +133,9 @@ fn a_url_is_taken_apart() {
     assert_eq(url.host, "example.com")
     assert_eq(url.port, 8080)
     assert_eq(url.path else "", "/a/b")
-    assert_eq(*(url.query.get("x") else @fail "no x"), "1")
-    assert_eq(*(url.query.get("q") else @fail "no q"), "a b c")
-    assert_eq(*(url.query.get("flag") else @fail "no flag"), "")
+    assert_eq(*(url.query.get("x") else panic("no x")), "1")
+    assert_eq(*(url.query.get("q") else panic("no q")), "a b c")
+    assert_eq(*(url.query.get("flag") else panic("no flag")), "")
     assert_eq(url.fragment else "", "top/?")
 }
 
@@ -168,7 +168,7 @@ fn what_is_no_url_says_why() {
             assert("{e}".contains(&why))
             continue
         }
-        @fail "{text} is no url"
+        panic("{text} is no url")
     }
 }
 

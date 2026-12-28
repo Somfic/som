@@ -10,7 +10,10 @@ pub fn print<T is Display>(value: T) {
     c::printf("%s", text.c_str)
 }
 
-pub fn exit(code: i32) = c::exit(code)
+pub fn exit(code: i32) -> @impossible {
+    c::exit(code)
+    @impossible
+}
 
 extern {
     fn som_arg_count() -> i32

@@ -265,7 +265,8 @@ fn expr_leaves(ast: &Ast, typed: &Typed, expr: Id<Expr>) -> bool {
         return expr_leaves(ast, typed, copy);
     }
     match &ast.exprs[expr] {
-        Expr::Impossible | Expr::Fail(_) | Expr::Raise(_) => true,
+        Expr::Impossible | Expr::Raise(_) => true,
+        Expr::Call { .. } | Expr::MethodCall { .. } => typed.never_returns(expr),
         Expr::Block { stmts, value } => {
             stmts.iter().any(|&s| stmt_leaves(ast, typed, s))
                 || value.is_some_and(|v| expr_leaves(ast, typed, v))

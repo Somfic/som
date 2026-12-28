@@ -72,7 +72,7 @@ pub struct Shaders<V, F> {
 /// `sample_smooth` uses binding 2, and each texture and buffer the next.
 pub fn fragment<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`fragment` takes a shader by its name, `fragment(wobble)`, or a closure written as one"
+    panic("`fragment` takes a shader by its name, `fragment(wobble)`, or a closure written as one")
 }
 
 /// The source of vertex shader `entry` in WGSL: `vs_main`, run for each corner of what's
@@ -82,7 +82,7 @@ pub fn fragment<F>(_entry: F) -> string {
 /// as a fragment shader's.
 pub fn vertex<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`vertex` takes a shader by its name, `vertex(placed)`"
+    panic("`vertex` takes a shader by its name, `vertex(placed)`")
 }
 
 /// The source of compute kernel `entry` in WGSL, as `fragment` gives a fragment shader's:
@@ -92,7 +92,7 @@ pub fn vertex<F>(_entry: F) -> string {
 /// of threads is 64: dispatch the buffer's length divided by 64, rounded up.
 pub fn compute<F>(_entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`compute` takes a kernel by its name, `compute(step)`, or a closure written as one"
+    panic("`compute` takes a kernel by its name, `compute(step)`, or a closure written as one")
 }
 
 /// The source of fragment shader `entry`, as `fragment` gives it, for a GPU that traces rays
@@ -101,21 +101,21 @@ pub fn compute<F>(_entry: F) -> string {
 /// The same as `fragment`'s where nothing it reaches asks.
 pub fn fragment_with_ray_queries<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`fragment_with_ray_queries` takes a shader by its name, or a closure written as one"
+    panic("`fragment_with_ray_queries` takes a shader by its name, or a closure written as one")
 }
 
 /// The source of vertex shader `entry`, as `vertex` gives it, for a GPU that traces rays
 /// itself, as `fragment_with_ray_queries` is to `fragment`.
 pub fn vertex_with_ray_queries<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`vertex_with_ray_queries` takes a shader by its name"
+    panic("`vertex_with_ray_queries` takes a shader by its name")
 }
 
 /// The source of compute kernel `entry`, as `compute` gives it, for a GPU that traces rays
 /// itself, as `fragment_with_ray_queries` is to `fragment`.
 pub fn compute_with_ray_queries<F>(_entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`compute_with_ray_queries` takes a kernel by its name, or a closure written as one"
+    panic("`compute_with_ray_queries` takes a kernel by its name, or a closure written as one")
 }
 
 extern {
@@ -162,7 +162,7 @@ pub fn lane() -> usize {
     @if GPU {
         return 0
     } else {
-        @fail "a kernel's lane is only on the GPU"
+        panic("a kernel's lane is only on the GPU")
     }
 }
 
@@ -178,7 +178,7 @@ pub fn variant<T>(value: T) -> T = value
 /// of times: not in an `if` only some take, or a loop only some go round.
 pub fn barrier() {
     @if !GPU {
-        @fail "a barrier is only on the GPU"
+        panic("a barrier is only on the GPU")
     }
 }
 
@@ -188,7 +188,7 @@ pub fn barrier() {
 /// shader.
 pub fn discard() {
     @if !GPU {
-        @fail "a pixel is only discarded on the GPU"
+        panic("a pixel is only discarded on the GPU")
     }
 }
 
@@ -199,7 +199,7 @@ pub fn changes(x: f32) -> Vec2 {
     @if GPU {
         return vec2(wgsl::dpdx(x), wgsl::dpdy(x))
     } else {
-        @fail "a change from pixel to pixel is only on the GPU"
+        panic("a change from pixel to pixel is only on the GPU")
     }
 }
 
@@ -212,7 +212,7 @@ pub fn pixel() -> Vec2 {
     @if GPU {
         return vec2(0.0, 0.0)
     } else {
-        @fail "a pixel is only on the GPU"
+        panic("a pixel is only on the GPU")
     }
 }
 
@@ -224,7 +224,7 @@ pub fn instance() -> u32 {
     @if GPU {
         return 0
     } else {
-        @fail "an instance is only on the GPU"
+        panic("an instance is only on the GPU")
     }
 }
 
@@ -234,6 +234,6 @@ mod fn on_gpu<T>() -> T {
     @if GPU {
         return som::mem::zeroed()
     } else {
-        @fail "an Atomic is only read and changed on the GPU"
+        panic("an Atomic is only read and changed on the GPU")
     }
 }

@@ -224,6 +224,8 @@ pub struct Func {
     /// Each as the generic it is, then the parameter it's from.
     pub from_params: Vec<(usize, usize)>,
     pub returns: Option<Id<TypeExpr>>,
+    /// `-> @impossible`: it never returns, so a call of it stands for a value of any type.
+    pub never_returns: bool,
     pub body: Option<Id<Expr>>,
     pub variadic: bool,
     /// The extern symbol, when that isn't its name: som's `init_window` is raylib's

@@ -24,7 +24,7 @@ impl Checker<'_> {
                 }
                 self.moves_in(*optional, false);
             }
-            Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
+            Expr::Raise(message) | Expr::Propagate(message) => {
                 self.moves_in(*message, true)
             }
             Expr::Recover { failable, body, .. } => {

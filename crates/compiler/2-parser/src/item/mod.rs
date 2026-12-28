@@ -509,6 +509,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         params: Vec::new(),
         from_params: Vec::new(),
         returns: None,
+        never_returns: false,
         body: None,
         variadic: false,
         link_name: None,

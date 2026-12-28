@@ -689,5 +689,5 @@ fn main() {
     }
     if selected("whole") { all = report("whole numbers in a struct of targets", check_whole_numbers(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
-    if !all { @fail "a check failed" }
+    if !all { panic("a check failed") }
 }

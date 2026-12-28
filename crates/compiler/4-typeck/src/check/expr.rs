@@ -19,7 +19,14 @@ impl Checker<'_> {
         }
         let in_place = std::mem::replace(&mut self.hints.in_place, false);
         self.hints.expected_here = self.hints.expected.take();
+        let expected = self.hints.expected_here;
         let mut ty = self.infer_inner(id, in_place);
+        // It never gets a value: it's whatever's expected here, as `@impossible` is.
+        if self.calls_never_returning(id) {
+            self.records.never_returning.insert(id);
+            ty = expected.unwrap_or_else(|| self.u.fresh(VarKind::Any));
+            self.deferred.impossibles.push(ty);
+        }
         // `I::Item` of an `I` the expression's arguments decided: what its implementation says.
         ty = self.normalize_assoc(ty);
         if let Some(inner) = self.narrowed_type(id) {
@@ -28,6 +35,18 @@ impl Checker<'_> {
         }
         *self.exprs.get_mut(id) = Some(ty);
         ty
+    }
+
+    /// Whether `id`, inferred, is a call of a function that never returns, `-> @impossible`.
+    fn calls_never_returning(&self, id: Id<Expr>) -> bool {
+        let called = match &self.ast.exprs[id] {
+            Expr::Call { .. } => (self.records.callees.get(&id).copied()).or_else(|| self.names.expr(id)),
+            Expr::MethodCall { .. } => self.records.methods.get(&id).copied(),
+            _ => None,
+        };
+        called.is_some_and(|def| {
+            matches!(self.names.def(def).kind, DefKind::Func(f) if self.ast.funcs[f].never_returns)
+        })
     }
 
     /// For `==` with an optional on either side, the types whose values are compared: what each
@@ -144,15 +163,6 @@ impl Checker<'_> {
             Expr::Impossible => {
                 let ty =
                     (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
-                self.deferred.impossibles.push(ty);
-                ty
-            }
-            // `@fail("…")`: like `@impossible`; its message is text.
-            Expr::Fail(message) => {
-                let ty =
-                    (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
-                let text = self.u.table.text;
-                self.expect(*message, text, None);
                 self.deferred.impossibles.push(ty);
                 ty
             }

@@ -69,7 +69,7 @@ impl Job {
     /// program if [`poll`] already gave it.
     pub fn wait(self) -> T {
         let mut job = self
-        if job.taken @fail "what this job made was already taken"
+        if job.taken panic("what this job made was already taken")
         som_threads_job_wait(job.job)
         job.take()
     }

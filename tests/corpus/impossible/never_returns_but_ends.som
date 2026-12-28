@@ -1,0 +1,8 @@
+// expect: error ReturnsImpossible
+
+/// One path of `stop` gets to its end.
+fn stop(loud: bool) -> @impossible {
+    if loud { panic("stop") }
+}
+
+fn main() = stop(true)

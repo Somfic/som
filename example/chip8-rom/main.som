@@ -335,7 +335,7 @@ fn glyph(c: u8) -> u8 {
         return k if g == c
         k += 1
     }
-    @fail "no letter `{c as char}` in the subtitle's font"
+    panic("no letter `{c as char}` in the subtitle's font")
 }
 
 /// How many letters `a` and `b` start with alike, as whole words: what's kept of `a` when
@@ -383,7 +383,7 @@ while by < logo.height {
     }
     by += 4
 }
-if block_count > 255 { @fail "the logo has {block_count} blocks: at most 255 fit" }
+if block_count > 255 { panic("the logo has {block_count} blocks: at most 255 fit") }
 let block_table = r.data(blocks)
 // Every pixel of every block, once, in an order that looks random: 16 passes, each lighting
 // one pixel of every block, the blocks in the order an 8-bit LFSR counts (1..255, those past
@@ -439,7 +439,7 @@ while chosen.len < 16 && tries < 4000 && spots.len > 0 {
     if apart { chosen.push(spot) }
     tries += 1
 }
-if chosen.len < 8 { @fail "only {chosen.len} places for sparkles" }
+if chosen.len < 8 { panic("only {chosen.len} places for sparkles") }
 let mut places_bytes: List<u8> = List::empty()
 for k in 0..16 {
     let spot = chosen[k % chosen.len]
@@ -476,12 +476,12 @@ let mut in_page = 0
 for k in 0..count {
     let phrase = PHRASES[k]
     let next = PHRASES[(k + 1) % count]
-    if 4 * phrase.len as i32 - 1 > 128 { @fail "`{phrase}` is too long for the screen" }
+    if 4 * phrase.len as i32 - 1 > 128 { panic("`{phrase}` is too long for the screen") }
     let kept = shared(&phrase, &next)
     let deleted = if kept > 0 { phrase.len - kept } else { 0 }
     let size = 4 + phrase.len + deleted
     if in_page + size + 1 > 255 {
-        if page == 1 { @fail "the lines don't fit: at most two pages of 255 bytes" }
+        if page == 1 { panic("the lines don't fit: at most two pages of 255 bytes") }
         texts.push(0)
         while texts.len < 255 { texts.push(0) }
         page = 1
@@ -741,8 +741,8 @@ r.ops(&[0xF055, 0x6B00])
 r.jump(phrase)
 
 let rom = r.build()
-if rom.len > 0xE00 { @fail "{rom.len} bytes: more than fit" }
+if rom.len > 0xE00 { panic("{rom.len} bytes: more than fit") }
 let path = "../chip8/roms/som.rom"
-let mut file = File::create(path) else e => @fail "{e}"
-file.write(string::from_bytes(rom.as_slice())) else e => @fail "{e}"
+let mut file = File::create(path) else e => panic("{e}")
+file.write(string::from_bytes(rom.as_slice())) else e => panic("{e}")
 io::println("{path}: {rom.len} bytes")

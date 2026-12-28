@@ -50,8 +50,9 @@ Each point has its section in `docs/tour.md`.
 - `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,
   `x else fail "doing what"`, `x else e => …` and `?`. There's no `Result`, `Ok` or `Err` to
   write, and a `T!` can't be dropped without being handled. A `@test` can use `?` without a `-> !`: a failure fails it.
-- `@fail "message"` stops the program, and `@impossible` marks a place that can't be reached.
-  Both stand for a value of whatever type is expected there.
+- `panic("message")` stops the program, `@panic("message")` stops compiling, and `@impossible` marks a place that can't be reached.
+  All stand for a value of whatever type is expected there. A function of your own that never returns says
+  `fn stop() -> @impossible`, and a call of it does too.
 - Plain `+ - *` stop the program when they go past the end of the type. `+% -% *%` wrap and
   `+| -| *|` saturate: say which one you mean.
 - `[i]` compiles only where the index is proven in range. Otherwise use `.get(i) else …`.

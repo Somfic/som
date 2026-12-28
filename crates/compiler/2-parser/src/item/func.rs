@@ -52,11 +52,13 @@ impl Parser<'_> {
             true => (self.prop_params(&name)?, false),
             false => self.parse_params(false)?,
         };
+        let never_returns = c_return.is_none() && !prop && self.eat_never_returns();
         let mut returns = match c_return {
             Some((ty, ty_span)) => {
                 self.report_c_style_fn(&name, ty_span);
                 Some(ty)
             }
+            None if never_returns => None,
             None => self.parse_returns(prop, &name)?,
         };
         let defaults = std::mem::take(&mut self.param_defaults);
@@ -83,6 +85,7 @@ impl Parser<'_> {
             params,
             from_params,
             returns,
+            never_returns,
             body,
             variadic,
             prop,
@@ -276,6 +279,15 @@ impl Parser<'_> {
             ],
             Some(fix),
         );
+    }
+
+    /// `-> @impossible`, if it's there.
+    pub(super) fn eat_never_returns(&mut self) -> bool {
+        let never = self.at(TokenKind::Arrow) && self.builtin_ahead(1) == Some(Builtin::Impossible);
+        if never {
+            self.advance_by(2);
+        }
+        never
     }
 
     /// `-> Ret`, if it's there. A property's type goes after a `:`, as a field's does:

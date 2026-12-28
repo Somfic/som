@@ -4,7 +4,7 @@
 `@for (i, v) in Kind` among `match` arms and `@for f in Point` among statements, in `crates/compiler/8-comptime`: `@const` with
 calls, loops, recursion, heap memory and text while compiling; structs, enums, arrays,
 optionals and text as values; constants in impl blocks and function bodies; `@const` as an
-expression; `@assert` and `@fail`; `@const` once per generic instance; and `@for` and `@if`,
+expression; `@assert` and `@panic`; `@const` once per generic instance; and `@for` and `@if`,
 including over a generic function's or impl block's `N`. The rest is proposed.*
 
 Som code can already be worked out while compiling, but only a little of it: a `const` can be
@@ -27,7 +27,7 @@ There are four things, and each has a single meaning:
 |---|---|---|
 | `@const X = expr` | A named constant. `expr` can now call functions | While compiling |
 | `@const expr` / `@const { … }` | This value, worked out where it's written | While compiling |
-| `@f(args)` / `@a::f(args)` | A call of an ordinary `fn`, the same as `@const f(args)`. On its own at the top level, a check: `@assert(…)`. A built-in's name (`@fail`, `@embed`, …) always means the built-in | While compiling |
+| `@f(args)` / `@a::f(args)` | A call of an ordinary `fn`, the same as `@const f(args)`. On its own at the top level, a check: `@assert(…)`. A built-in's name (`@impossible`, `@ident`, …) always means the built-in | While compiling |
 | `@for x in xs { … }` | One copy of the body for each `x` | The loop while compiling, the copies at run time |
 | `@if cond { … } else { … }` | Only the branch `cond` picks exists | The choice while compiling, the branch at run time |
 
@@ -804,11 +804,10 @@ written on its own among them.
   files (`@embed`, step 9); attributes on items beyond `@test`.
 
 - **Where a failure is, when the program runs.** While compiling, an error in the standard
-  library is said where the program called into it. When the program runs, `assert`'s
-  `@fail` says `builtins.som:… in assert`. Planned: standard-library functions with `@fail` or
-  `@impossible` in them take the caller's `Location` as a hidden last parameter, passed on
-  by any that are themselves such functions (Rust's `#[track_caller]`). `Location` would be
-  `Copy`, its `file` and `function` `cstr`s.
+  library is said where the program called into it. When the program runs too: standard-library
+  functions with `panic` or `@impossible` in them take the caller's `Location` as a hidden last
+  parameter, passed on by any that are themselves such functions (Rust's `#[track_caller]`).
+  Planned: the same for a program's own functions.
 - **Names made from an element**: `@for N in 1..4 { fn twice_N() … }` writes `twice_N` four
   times over. `@ident("twice_{N}")` (step 14), or another spelling.
 - **`@if` as a value**: `@if N >= 3 { a } else { b }` can't end a function as its value, in
@@ -829,7 +828,6 @@ New entries in `som_lexer::BUILTINS`, so the editor offers them:
 |---|---|---|
 | `@const` | See above | 1 |
 | `@for`, `@if` | See above | 2 |
-| `@fail("why")` | Stops with a message: when the program runs, it says what failed and where; in a `@const`, an error while compiling (`ConstFailed`). Stands for a value of any type, like `@impossible` | 1 |
 | `@embed("path")` | A file's bytes (`[u8; _]`) or text (`string`), relative to the source file | 1 |
 | `@variants(E)` | An enum's variants, each with `.name` and `.index` | 3 |
 | `@fields(T)` | A struct's fields, each with `.name` and `.type` | 3 |
@@ -837,8 +835,13 @@ New entries in `som_lexer::BUILTINS`, so the editor offers them:
 | `@ident("xy")` | A name, made from text | 3 |
 | `@size_of(T)` | See below | 3 |
 
-`assert(ok, "why")` isn't a built-in: it's an ordinary function in the standard library,
-built on `@fail`. Called when the program runs, it checks then; called with `@`
+`panic("why")` isn't a built-in either, but a function of the standard library that never
+returns, `-> @impossible`. When the program runs, it says what failed and where, then stops; as
+`@panic("why")`, it's an error while compiling (`ConstFailed`), as in
+`@if N > 4 { @panic("no room for {N}") }`. A call of it stands for a value of any type.
+
+`assert(ok, "why")` is an ordinary function of the standard library too,
+built on `panic`. Called when the program runs, it checks then; called with `@`
 (`@assert(SIZE % 8 == 0, "…")`, which can stand on its own at the top level), it checks
 while compiling. Anyone can write their own checks the same way. While compiling, an
 error in the standard library is said where the program called into it, not inside it.
@@ -1022,7 +1025,7 @@ for a name, and `ConstNotKnown` when it names a local such as `n` (`local_named.
 @assert(PRIMES[0] == 2, "the first prime is 2")
 @const HELP: string = @embed("help.txt")
 ```
-*Needs:* `@fail` and the standard library's `assert` (**done**: `const_eval/assert*.som`,
+*Needs:* `panic` and the standard library's `assert` (**done**: `const_eval/assert*.som`,
 `fail_in_a_function.som`), and the `@embed` built-in, with paths relative to the source
 file. Phase 1 is done.
 

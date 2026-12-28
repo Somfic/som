@@ -23,8 +23,7 @@ impl Expr {
             | Expr::Var(_)
             | Expr::Impossible
             | Expr::Out(_) => {}
-            Expr::Fail(e)
-            | Expr::Raise(e)
+            Expr::Raise(e)
             | Expr::Propagate(e)
             | Expr::Not(e)
             | Expr::Each(e)

@@ -76,7 +76,7 @@ pub enum ComptimeError {
         span: Span,
         trace: Vec<Working>,
     },
-    /// It reached `@fail(message)`: a check that didn't hold, like `assert`'s.
+    /// It reached `panic(message)`: a check that didn't hold, like `assert`'s.
     ConstFailed {
         message: String,
         span: Span,

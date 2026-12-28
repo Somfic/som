@@ -688,7 +688,7 @@ fn a_package_is_checked_again_only_for_what_it_is_made_of() {
             "lib.som",
             "use som::io;\n\
              fn count() -> usize {\n    \
-                 let text = io::File::read(\"../outside.txt\") else e => @fail \"{e}\";\n    \
+                 let text = io::File::read(\"../outside.txt\") else e => panic(\"{e}\");\n    \
                  text.len\n}\n\
              pub @const COUNT: usize = count();\n",
         )],

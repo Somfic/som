@@ -43,7 +43,7 @@ pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { c
                 let c = .columns[column]
                 return c.components[row] if row < c.components.len
             }
-            @fail "outside the matrix"
+            panic("outside the matrix")
         }
 
         /// Its rows as columns: `R` columns of `C`.

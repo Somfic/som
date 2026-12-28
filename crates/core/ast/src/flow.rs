@@ -5,6 +5,8 @@ pub trait Settled {
     fn settled_if(&self, stmt: Id<Stmt>) -> Option<bool>;
     /// The arm-free copy a `match` over a known value was replaced by.
     fn chosen_match(&self, expr: Id<Expr>) -> Option<Id<Expr>>;
+    /// Whether `expr` calls a function that never returns, `-> @impossible`.
+    fn never_returns(&self, expr: Id<Expr>) -> bool;
 }
 
 pub struct Flow<'a, S: Settled + ?Sized> {
@@ -44,7 +46,10 @@ impl<S: Settled + ?Sized> Flow<'_, S> {
             return self.expr_leaves(copy);
         }
         match &self.ast.exprs[expr] {
-            Expr::Impossible | Expr::Fail(_) | Expr::Raise(_) => true,
+            Expr::Impossible | Expr::Raise(_) => true,
+            Expr::Call { .. } | Expr::MethodCall { .. } => self.settled.never_returns(expr),
+            // `@panic("why")`: compiling stops there.
+            Expr::InPlace(c) => self.expr_leaves(self.ast.consts[*c].value),
             Expr::Block { stmts, value } => {
                 self.leaves(stmts) || value.is_some_and(|v| self.expr_leaves(v))
             }

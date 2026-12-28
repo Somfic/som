@@ -239,6 +239,8 @@ impl LangStruct {
 named_enum! {
     pub enum LangFunc {
         Halt = "halt",
+        /// `panic("why")`: says what failed and where the call is, then stops.
+        Panic = "panic",
         /// Says what failed and where, when the program fails: before it halts.
         PrintFailure = "print_failure",
         ShareOptional = "share_optional",

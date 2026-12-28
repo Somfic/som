@@ -98,7 +98,7 @@ and a `T!` is where `T` is: a job can give a `Mesh!`.
 **`Arc<T>` beside `Rc<T>`**: its count is atomic, and it's `Parallel` where `T` is. `ground` above is
 one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refused.
 
-**`@fail` on a worker stops the program**, as it does anywhere. Nothing is carried back to the caller.
+**`panic` on a worker stops the program**, as it does anywhere. Nothing is carried back to the caller.
 
 ## How it runs
 

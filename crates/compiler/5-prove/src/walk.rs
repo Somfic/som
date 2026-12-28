@@ -118,7 +118,7 @@ impl Prover<'_> {
             } => {
                 // `if c @impossible;` says `c` never holds, which is its point.
                 let stops = |s: &Id<Stmt>| {
-                    matches!(&self.ast.stmts[*s], Stmt::Expr(e) if matches!(self.ast.exprs[*e], Expr::Impossible | Expr::Fail(_)))
+                    matches!(&self.ast.stmts[*s], Stmt::Expr(e) if self.stops(*e))
                 };
                 let guard = matches!(&then[..], [only] if stops(only));
                 self.judging += usize::from(guard);
@@ -506,6 +506,11 @@ impl Prover<'_> {
         }
     }
 
+    /// Whether `expr` stops the program: `@impossible`, or a call that never returns, `panic("why")`.
+    fn stops(&self, expr: Id<Expr>) -> bool {
+        matches!(self.ast.exprs[expr], Expr::Impossible) || self.typed.never_returns(expr)
+    }
+
     pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
         let Some(result) = self.names.result_of(func) else {
             return;
@@ -529,7 +534,7 @@ impl Prover<'_> {
                 return self.check_ensures(func, Some(*inner), span);
             }
             // It stops the program here, so it gives nothing.
-            Some(Expr::Fail(_) | Expr::Impossible) => return,
+            Some(_) if value.is_some_and(|v| self.stops(v)) => return,
             // `match e { A => 0, B => 1 }`: each arm gives it, where its pattern matches.
             Some(Expr::Match { .. }) if let Some(copy) = value.and_then(|v| self.typed.chosen_match(v)) => {
                 return self.check_ensures(func, Some(copy), span);
@@ -1095,7 +1100,7 @@ impl Prover<'_> {
                 self.expr(*message);
                 self.note_propagate(id, *message);
             }
-            Expr::Fail(message) | Expr::Raise(message) => self.expr(*message),
+            Expr::Raise(message) => self.expr(*message),
             // Only when it failed.
             Expr::Recover { failable, body, .. } => {
                 self.expr(*failable);

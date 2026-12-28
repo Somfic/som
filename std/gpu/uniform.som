@@ -7,7 +7,7 @@
 /// loop. A field the GPU can't take is left out here; compiling the shader says why.
 pub fn each_uniform<U, F is fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
     // The compiler gives each instance its own body.
-    @fail "`each_uniform` is written by the compiler"
+    panic("`each_uniform` is written by the compiler")
 }
 
 /// A uniform's value, as the GPU takes it.

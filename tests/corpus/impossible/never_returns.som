@@ -1,0 +1,39 @@
+// expect: exit 7
+
+/// A function that never returns says so, `-> @impossible`: a call of it stands for a value of
+/// any type, and nothing after it is needed.
+fn stop(why: string) -> @impossible {
+    panic("stopped: {why}")
+}
+
+fn forever() -> @impossible {
+    loop {}
+}
+
+struct Door { open: bool }
+
+impl Door {
+    fn slam(&self) -> @impossible = stop("the door is open: {.open}")
+}
+
+fn first(numbers: &List<i32>) -> i32 = *(numbers.get(0) else stop("it's empty"))
+
+fn name(n: i32) -> string {
+    if n == 1 { return "one" }
+    stop("{n} has no name")
+}
+
+fn sign(n: i32) -> i32 {
+    if n > 0 {
+        1
+    } else {
+        Door { open: true }.slam()
+    }
+}
+
+fn main() -> i32 {
+    let numbers: List<i32> = [4, 5]
+    if numbers.len == 0 { forever() }
+    if name(1) != "one" { return 1 }
+    first(&numbers) + sign(3) + 2
+}

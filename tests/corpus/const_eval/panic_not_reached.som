@@ -1,0 +1,8 @@
+// expect: exit 3
+
+/// In a branch an instance doesn't have, `@panic` isn't called.
+fn size<N: usize>() -> usize {
+    @if N > 4 { @panic("no room for {N}") } else { return N }
+}
+
+fn main() -> i32 = size<3>() as i32

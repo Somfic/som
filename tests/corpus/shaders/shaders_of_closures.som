@@ -23,7 +23,7 @@ fn main() -> i32 {
     // The vertex shader's capture is the first uniform, the fragment shader's the second.
     gpu::each_uniform(&pair, (i, name, value) => {
         let first = string::from_c(name) == "vertex.lift";
-        if (i == 0) != first { @fail "the vertex shader's capture isn't first"; }
+        if (i == 0) != first { panic("the vertex shader's capture isn't first"); }
     });
     // On the CPU, each is the closure it's written as.
     let v = (pair.vertex)(Corner { pos: vec3(0.0, 0.0, 0.0), uv: vec2(1.0, 0.0) });

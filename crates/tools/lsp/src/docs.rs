@@ -229,7 +229,9 @@ pub(crate) fn signature_with(a: &Analysis, f: Id<Func>, subst: &[(DefId, TypeId)
             None => p.name.name.to_string(),
         })
         .collect();
-    let ret = if matches!(a.typed.ty(sig.ret), Ty::Unit) {
+    let ret = if func.never_returns {
+        format!(" -> {}", som_lang::Builtin::Impossible.name())
+    } else if matches!(a.typed.ty(sig.ret), Ty::Unit) {
         String::new()
     } else if subst.is_empty() && a.typed.failures.sets.contains_key(&f) {
         // What it fails with, spelled out: `-> i64!(NotFound, ParseError)`.

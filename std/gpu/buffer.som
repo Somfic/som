@@ -34,7 +34,7 @@ impl Buffer {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "a buffer is only read on the GPU"
+            panic("a buffer is only read on the GPU")
         }
     }
 
@@ -45,7 +45,7 @@ impl Buffer {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "a buffer is only read on the GPU"
+            panic("a buffer is only read on the GPU")
         }
     }
 }
@@ -160,7 +160,7 @@ impl Atomic {
     @require i < .len, "a position in it"
     pub fn set(&self, i: usize, _value: T) {
         @if !GPU {
-            @fail "an Atomic is only changed on the GPU"
+            panic("an Atomic is only changed on the GPU")
         }
     }
 
@@ -217,7 +217,7 @@ impl Shared {
     @require i < N, "a position in it"
     pub fn set(&self, i: usize, _value: T) {
         @if !GPU {
-            @fail "`Shared` memory is only on the GPU"
+            panic("`Shared` memory is only on the GPU")
         }
     }
 }
@@ -323,7 +323,7 @@ impl Scattered {
     @require i < .len, "a position in it"
     pub fn set(&self, i: usize, _value: T) {
         @if !GPU {
-            @fail "a buffer is only written so on the GPU"
+            panic("a buffer is only written so on the GPU")
         }
     }
 }

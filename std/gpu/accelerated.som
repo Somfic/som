@@ -36,7 +36,7 @@ impl Accelerated {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an accelerated scene is only traced on the GPU"
+            panic("an accelerated scene is only traced on the GPU")
         }
     }
 
@@ -48,7 +48,7 @@ impl Accelerated {
         @if GPU {
             return false
         } else {
-            @fail "an accelerated scene is only traced on the GPU"
+            panic("an accelerated scene is only traced on the GPU")
         }
     }
 }

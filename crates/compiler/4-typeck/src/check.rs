@@ -45,6 +45,10 @@ impl Settled for Checker<'_> {
     fn chosen_match(&self, expr: Id<Expr>) -> Option<Id<Expr>> {
         self.records.chosen_matches.get(&expr).copied()
     }
+
+    fn never_returns(&self, expr: Id<Expr>) -> bool {
+        self.records.never_returning.contains(&expr)
+    }
 }
 
 pub(crate) struct Checker<'a> {
@@ -282,7 +286,7 @@ struct Deferred {
     /// arguments, `Self` first. What `Self` is can be learned from what the call gives, after
     /// it's checked; the trait's own arguments are settled once it's known.
     trait_calls: Vec<(DefId, Vec<TypeId>)>,
-    /// The types of the `@impossible`s: what they're used as, or `()`.
+    /// The types of the `@impossible`s, and of calls that never return: what they're used as, or `()`.
     impossibles: Vec<TypeId>,
     /// The names of the values of tuples made without, `(640, 480)`: those of the tuple
     /// it's used as, `(w: u32, h: u32)`, or none, `()`.

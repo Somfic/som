@@ -332,6 +332,13 @@ impl FnBuilder<'_, '_> {
             // `@const f(x)`: like a constant's name, worked out while compiling if it runs code.
             Expr::InPlace(c) if som_resolve::const_runs_code(ast, self.l.names, *c) => {
                 let init = self.l.init(*c, self.owner.clone());
+                // `@panic("why")`: compiling stops there, so nothing after it runs.
+                let flow = som_ast::Flow { ast, settled: &*self.typed };
+                // Not in another constant's value, which running this one is part of.
+                if self.func.is_some() && flow.expr_leaves(ast.consts[*c].value) {
+                    self.terminate(TerminatorKind::Unreachable, span);
+                    self.current = self.new_block();
+                }
                 self.constant(ConstKind::Pending(init), ty)
             }
             Expr::InPlace(c) => self.operand(ast.consts[*c].value),

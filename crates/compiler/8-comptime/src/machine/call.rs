@@ -75,8 +75,7 @@ impl Machine<'_, '_> {
             }
             if let Some(statement) = block.stmts.get(stmt) {
                 self.frames[top].stmt += 1;
-                // `@fail` or `@impossible`: stops here, an error while compiling. What the
-                // program's `@on fail` functions would do only happens when it runs.
+                // `panic` or `@impossible`: stops here, an error while compiling.
                 if let StatementKind::Assign(_, Rvalue::Call { func, args }) = &statement.kind
                     && Some(*func) == mir.fail
                 {

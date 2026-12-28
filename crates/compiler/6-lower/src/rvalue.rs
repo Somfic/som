@@ -1,6 +1,6 @@
 use som_ast::{BinOp, Expr, Id, Ident, Span, Struct};
 use som_mir::*;
-use som_lang::LangStruct;
+use som_lang::{LangFunc, LangStruct};
 use som_resolve::DefKind;
 use som_typeck::Value;
 
@@ -8,6 +8,32 @@ use super::FnBuilder;
 
 impl FnBuilder<'_, '_> {
     pub(super) fn rvalue_unwrapped(&mut self, expr: Id<Expr>) -> Rvalue {
+        match self.typed.never_returns(expr) {
+            true => self.never_returning(expr),
+            false => self.rvalue_returning(expr),
+        }
+    }
+
+    /// A call of a function `-> @impossible`. Nothing after runs, as after `@impossible`.
+    fn never_returning(&mut self, expr: Id<Expr>) -> Rvalue {
+        if let Expr::Call { args, .. } = &self.l.ast.exprs[expr]
+            && let [message] = args[..]
+            && self.typed.callee(expr, self.l.names) == self.l.names.lang_func(LangFunc::Panic)
+        {
+            return self.failing(expr, Some(message));
+        }
+        let span = self.span(expr);
+        let call = self.rvalue_returning(expr);
+        let unit = self.l.mir.types.unit;
+        let called = self.temp(unit, span.clone());
+        self.assign(Place::local(called), call, span.clone());
+        self.terminate(TerminatorKind::Unreachable, span);
+        self.current = self.new_block();
+        let ty = self.expr_ty(expr);
+        Rvalue::Use(self.constant(ConstKind::Zeroed, ty))
+    }
+
+    fn rvalue_returning(&mut self, expr: Id<Expr>) -> Rvalue {
         let ast = self.l.ast;
         match &ast.exprs[expr] {
             Expr::Interpolated(parts) => self.interpolated(expr, parts),
@@ -66,7 +92,6 @@ impl FnBuilder<'_, '_> {
             Expr::Impossible => self.failing(expr, None),
             // Only in a `@contract`, which the prover reads and nothing calls.
             Expr::Each(_) => self.failing(expr, None),
-            Expr::Fail(message) => self.failing(expr, Some(*message)),
             Expr::Raise(value) => self.raise(expr, *value),
             Expr::Neg(inner) => self.negated(expr, *inner),
             Expr::Borrow {
@@ -266,7 +291,7 @@ impl FnBuilder<'_, '_> {
         matches!(self.l.mir.types.get(ty), Ty::Int(int) if int.is_signed())
     }
 
-    /// `@impossible` and `@fail(message)`. Nothing after runs, so the value is never read:
+    /// `@impossible` and `panic(message)`. Nothing after runs, so the value is never read:
     /// zeroes stand in.
     fn failing(&mut self, expr: Id<Expr>, message: Option<Id<Expr>>) -> Rvalue {
         let span = self.span(expr);

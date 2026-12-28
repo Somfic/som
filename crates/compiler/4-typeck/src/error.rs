@@ -347,6 +347,13 @@ pub enum TypeError {
         /// It's text: its bytes can be.
         text: bool,
     },
+    /// A function that says it never returns, `-> @impossible`, does: at its end, or by a
+    /// `return`.
+    ReturnsImpossible {
+        name: String,
+        at_end: bool,
+        span: Span,
+    },
     MissingReturn {
         ty: Message,
         span: Span,
@@ -903,6 +910,7 @@ impl TypeError {
             | TypeError::NotForC { .. }
             | TypeError::StrToC { .. }
             | TypeError::MissingReturn { .. }
+            | TypeError::ReturnsImpossible { .. }
             | TypeError::ReturnWithoutValue { .. }
             | TypeError::LiteralOutOfRange { .. }
             | TypeError::LiteralNotExact { .. }

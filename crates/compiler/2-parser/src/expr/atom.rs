@@ -319,7 +319,7 @@ impl Parser<'_> {
         );
     }
 
-    /// `@impossible` and `@fail(message)`, the built-ins that are values.
+    /// `@impossible`, the built-in that's a value.
     fn parse_builtin_value(&mut self, start: &Span) -> Option<Expr> {
         let text = self.peek_token().text.clone();
         self.advance();
@@ -338,8 +338,6 @@ impl Parser<'_> {
                 }
                 Some(Expr::Hole)
             }
-            // `@fail "why"`, as `fail` is written; `@fail("why")` is that too.
-            Some(Builtin::Fail) => Some(Expr::Fail(self.parse_expr()?)),
             _ => {
                 self.error_unknown_builtin(start.clone(), &text);
                 Some(Expr::Hole)

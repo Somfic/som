@@ -17,7 +17,7 @@ struct Column { name: string, kind: string }
 fn columns(path: string) -> List<Column> {
     let lines = lines(path)
     let mut columns: List<Column> = List::empty()
-    for name, i in (lines.get(0) else @fail "`{path}` is empty").split(&",") {
+    for name, i in (lines.get(0) else panic("`{path}` is empty")).split(&",") {
         let mut kind = "u32"
         for line, k in &lines {
             let cells = line.split(&",")
@@ -48,11 +48,11 @@ impl Cell for string {
 }
 
 impl Cell for u32 {
-    fn cell(text: string) -> u32 = u32::parse(text) else @fail "`{text}` isn't a u32"
+    fn cell(text: string) -> u32 = u32::parse(text) else panic("`{text}` isn't a u32")
 }
 
 fn lines(path: string) -> List<string> {
-    let text = io::File::read(path) else e => @fail "{e}"
+    let text = io::File::read(path) else e => panic("{e}")
     text.lines()
 }
 
@@ -65,7 +65,7 @@ fn table<T>(path: string) -> [T; @count(path)] {
 }
 
 fn row<T>(cells: &List<string>) -> T {
-    T { @for (i, f) in T { f: Cell::cell(Share::share(cells.get(i) else @fail "a row has no `{@name(f)}`")), } }
+    T { @for (i, f) in T { f: Cell::cell(Share::share(cells.get(i) else panic("a row has no `{@name(f)}`"))), } }
 }
 
 fn main() -> i32 {

@@ -49,7 +49,7 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
 
 - [x] **An unused `@const` is never worked out.** Neither `som check` nor `som build` runs it, so its errors only show once something uses it. `Mir::checks` says every `@const` initializer runs whether used or not.
   ```som
-  fn f() -> i32 { @fail("worked out"); }
+  fn f() -> i32 { panic("worked out"); }
   @const X: i32 = f();
   fn main() {}
   ```
@@ -180,7 +180,7 @@ needed by the `@gpu` work too.
 - [ ] `std/thread`: spawn/join on pthreads, `CreateThread` under `@if WINDOWS`; core count via `sysconf`/`GetSystemInfo`.
 - [ ] Pool + `parallel::for_each(items: &mut [T], f)` / `parallel::range`: chunks taken from one atomic counter, caller thread joins in, waits on a join counter. Scoped: returns only after every task ends, so lexical loans need nothing new.
 - [ ] Each instance becomes a C `void chunk(void *env, size_t start, size_t end)` with the closure inlined, so clang can vectorize it.
-- [ ] `@fail` on a worker: record the first, stop handing out chunks, raise it again on the caller after the join.
+- [ ] `panic` on a worker: record the first, stop handing out chunks, raise it again on the caller after the join.
 - [ ] Safety: a `Parallel` auto-trait (all fields `Parallel`; not `Rc`, whose count isn't atomic and is copied by `Share`; not `*T` unless opted in). One trait, not `Send`/`Sync`, while all work is scoped.
 - [ ] Safety: a closure that must be `Parallel` may not write what it captures; suggest `parallel::sum` or writing into the element it's given.
 - [ ] Safety (shared): functions unsafe on a worker (non-reentrant libc, future `static mut`) inferred over the call graph, reported with the chain, like `driver/src/targets.rs`.
@@ -1829,3 +1829,12 @@ False errors (safe, but rejected):
 
 - [ ] **A name that isn't found in an `@for` is only said for the first type it's copied for.** `resolve_copies` drops the errors of every copy but the first. In `dessert`'s `derive.som`, `read_only(…)` in the `@for f in v` of an enum's variants isn't there in the first copy, whose variants hold nothing, so all that was said was "cannot infer the type of this expression".
   Expected: "a function of another file is written with its module: `dessert::read_only`". Errors of later copies could be left out only where the same place has one already. Workaround: read "cannot infer" there as a name that isn't found.
+
+### Found replacing `@fail` with `panic` (2026-12-28)
+
+- [ ] **A `@const` or `@f()` in a branch left out for this system crashes the compiler.** `fn main() { @if WINDOWS { let a = @const f() } }`, on a Mac: `names.rs`, "every constant is defined". So does `@if MACOS { } else { @panic("only mac") }`. Expected: the branch is skipped, as without the `@const`.
+- [ ] **A constant of a function isn't found as an array's length.** `@const A = f()` in `main`, then `[0; A]`: "cannot find type `A`". At the top level it works. Workaround: put the constant there.
+- [ ] **`@const` before what isn't a call is refused at the top level**: "a constant needs a name", though `@const f(x)` in a function is a value.
+- [ ] **An error while compiling in a generic function doesn't say which call asked for it.** `@if N > 4 { @panic("no room for {N}") }` in `size<N>` points inside `size`, not at the program's `size<9>()`. Expected: both, first the call.
+- [ ] **What failed is printed to the program's output**, by `print_failure`'s `printf`, not to its errors (stderr).
+- [ ] The packages (`wgpu`, `image`, `ecs`, …) and `~/tria` still write `@fail`: `panic(…)`.

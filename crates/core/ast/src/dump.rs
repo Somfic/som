@@ -177,6 +177,7 @@ impl Dumper<'_> {
         }
         let returns = (f.returns)
             .map(|r| format!(" -> {}", ast.type_text(r)))
+            .or(f.never_returns.then(|| format!(" -> {}", som_lang::Builtin::Impossible.name())))
             .unwrap_or_default();
         let header = format!("fn {}{generics}({}){returns}", f.name, params.join(", "));
         self.node(header, |d| {
@@ -266,7 +267,6 @@ impl Dumper<'_> {
         match &self.ast.exprs[id] {
             Expr::Hole => self.line("hole"),
             Expr::Type(_) => self.line("type"),
-            Expr::Fail(message) => self.node("@fail", |d| d.expr(*message)),
             Expr::Raise(value) => self.node("fail", |d| d.expr(*value)),
             Expr::Propagate(value) => self.node("?", |d| d.expr(*value)),
             Expr::Recover { failable, body, .. } => self.node("recover", |d| {

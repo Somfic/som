@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use som_ast::{BinOp, Expr, Func, Id};
+use som_ast::{Ast, Child, Stmt, BinOp, Expr, Func, Id};
 use som_base::PerId;
 use som_lang::{IntTy, LangTrait};
 use som_resolve::DefKind;
@@ -156,6 +156,7 @@ impl Checker<'_> {
             })
             .collect();
         let ret = match (func.returns, func.body) {
+            _ if func.never_returns => self.u.table.unit,
             // `prop xy: Vector = …`: a property's type can leave its arguments to its value,
             // as a `let`'s can.
             (Some(ty), _) if func.prop => {
@@ -559,10 +560,38 @@ impl Checker<'_> {
         });
     }
 
+    /// That `body`, of a function `-> @impossible`, doesn't return: neither by `return` nor at
+    /// its end.
+    fn check_never_returns(&mut self, id: Id<Func>, func: &Func, body: Id<Expr>) {
+        let name = func.name.name.to_string();
+        if let Some(stmt) = returned_from(self.ast, Child::Expr(body)) {
+            let span = self.ast.stmts.span(stmt).clone();
+            self.errors.push(TypeError::ReturnsImpossible { name, at_end: false, span });
+            return;
+        }
+        // Whether each instance does is said checking it, where its `@if`s are worked out.
+        let instance = (self.names.type_params(id).iter()).any(|p| self.bound.contains_key(p));
+        if self.records.per_instance.contains(&id) && !instance {
+            return;
+        }
+        if !self.expr_leaves(body) {
+            let span = match self.ast.exprs[body] {
+                Expr::Block { .. } => self.ast.exprs.span(body).last_char(),
+                _ => self.ast.exprs.span(body).clone(),
+            };
+            self.errors.push(TypeError::ReturnsImpossible { name, at_end: true, span });
+        }
+    }
+
     fn check_body(&mut self, id: Id<Func>, func: &Func, body: Id<Expr>) {
         let ret = self.sigs[id].ret;
         let from = func.returns.map(|t| self.ast.types.span(t).clone());
         self.returns = Some((ret, from.clone()));
+        if func.never_returns {
+            self.infer(body);
+            self.check_never_returns(id, func, body);
+            return;
+        }
         // Giving nothing, what the block ends with is dropped, as a statement of its own.
         if let Expr::Block { value: Some(value), .. } = self.ast.exprs[body]
             && matches!(self.u.shallow_ty(ret), Ty::Unit)
@@ -910,4 +939,17 @@ impl Checker<'_> {
         };
         (typed, self.errors, base)
     }
+}
+
+/// A `return` in `child`, but not one of a closure's own.
+fn returned_from(ast: &Ast, child: Child) -> Option<Id<Stmt>> {
+    let mut found = None;
+    let mut look = |c| found = found.or_else(|| returned_from(ast, c));
+    match child {
+        Child::Expr(e) if matches!(ast.exprs[e], Expr::Closure { .. }) => {}
+        Child::Expr(e) => ast.exprs[e].for_each_child(&mut look),
+        Child::Stmt(s) if matches!(ast.stmts[s], Stmt::Return(_)) => return Some(s),
+        Child::Stmt(s) => ast.stmts[s].for_each_child(&mut look),
+    }
+    found
 }

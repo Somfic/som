@@ -301,6 +301,8 @@ pub(crate) struct Records {
     pub(crate) trait_ops: HashMap<Id<Expr>, som_lang::LangTrait>,
     /// `match` arms that never finish, like `{ return 0; }`: they give no value.
     pub(crate) diverging: HashSet<Id<Expr>>,
+    /// Calls of functions that never return, `-> @impossible`.
+    pub(crate) never_returning: HashSet<Id<Expr>>,
     /// `[value; N]` → `N`, as an array type's length.
     pub(crate) counts: HashMap<Id<Expr>, TypeId>,
     pub(crate) methods: HashMap<Id<Expr>, DefId>,
@@ -610,6 +612,10 @@ impl som_ast::Settled for Typed {
     fn chosen_match(&self, expr: Id<Expr>) -> Option<Id<Expr>> {
         Typed::chosen_match(self, expr)
     }
+
+    fn never_returns(&self, expr: Id<Expr>) -> bool {
+        Typed::never_returns(self, expr)
+    }
 }
 
 impl Typed {
@@ -756,6 +762,11 @@ impl Typed {
 
     pub fn pattern(&self, pattern: Id<Pattern>) -> Option<&PatternInfo> {
         self.records.patterns.get(&pattern)
+    }
+
+    /// Whether `expr` calls a function that never returns, `-> @impossible`.
+    pub fn never_returns(&self, expr: Id<Expr>) -> bool {
+        self.records.never_returning.contains(&expr)
     }
 
     pub fn diverges(&self, expr: Id<Expr>) -> bool {

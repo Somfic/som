@@ -83,7 +83,7 @@ impl Image {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            panic("an image is only read on the GPU")
         }
     }
 
@@ -93,7 +93,7 @@ impl Image {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            panic("an image is only read on the GPU")
         }
     }
 
@@ -116,7 +116,7 @@ impl Image {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            panic("an image is only read on the GPU")
         }
     }
 }

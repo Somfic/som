@@ -1,0 +1,9 @@
+// expect: error ConstFailed
+
+/// `@panic("why")` is a call of `panic` while compiling: compiling stops, saying why.
+fn size<N: usize>() -> usize {
+    @if N > 4 { @panic("no room for {N}") }
+    N
+}
+
+fn main() -> i32 = size<9>() as i32

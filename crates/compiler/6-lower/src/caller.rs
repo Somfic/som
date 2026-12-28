@@ -1,7 +1,7 @@
 //! Where a standard-library function that can fail was called from: `assert(x == 4)` fails
-//! at the `assert` in the program, not at the `@fail` inside it.
+//! at the `assert` in the program, not at the `panic` inside it.
 //!
-//! A standard-library function whose body fails (calls `som::failed`, at `@fail` or
+//! A standard-library function whose body fails (calls `som::failed`, at `panic` or
 //! `@impossible`), or calls one that does, takes a hidden last parameter, the caller's
 //! `Location`, and reports its failures there. Every call to one passes where the call is,
 //! or from inside another such function, its own caller's. Like Rust's `#[track_caller]`.

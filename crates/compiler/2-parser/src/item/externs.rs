@@ -204,6 +204,7 @@ impl Parser<'_> {
         // WGSL's built-ins take any of a kind, `textureSample` any texture: `<F>` says so.
         let generics = self.parse_generics(false)?;
         let (params, variadic) = self.parse_params(true)?;
+        let never_returns = self.eat_never_returns();
         let returns = if self.void_return() {
             None
         } else if self.eat(TokenKind::Arrow) {
@@ -216,6 +217,7 @@ impl Parser<'_> {
         let func = Func {
             params,
             returns,
+            never_returns,
             variadic,
             c_type,
             weak,

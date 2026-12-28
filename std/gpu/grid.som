@@ -71,7 +71,7 @@ impl Cells for Texture<Color<Translucent>> {
             let c = wgsl::textureLoad(self, [x, y], 0)
             return (c.x * 255.0 + 0.5) as i32
         } else {
-            @fail "a texture is only read on the GPU: look in the `Grid` it was loaded from"
+            panic("a texture is only read on the GPU: look in the `Grid` it was loaded from")
         }
     }
 }

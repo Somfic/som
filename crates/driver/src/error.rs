@@ -258,7 +258,7 @@ impl Warning {
             }
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
-                // `@fail(why)` is `@fail why`: a space where words would run together.
+                // `fail(why)` is `fail why`: a space where words would run together.
                 let text = group.source.content();
                 let left_out = |at: &som_base::Span| {
                     (som_parser::paren_replacement(text, at.start_offset).unwrap_or("")).to_string()

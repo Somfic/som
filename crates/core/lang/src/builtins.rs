@@ -3,7 +3,6 @@ named_enum! {
     /// compiling.
     pub enum Builtin {
         Impossible = "@impossible",
-        Fail = "@fail",
         Test = "@test",
         Draft = "@draft",
         For = "@for",
@@ -35,17 +34,13 @@ impl Builtin {
             Builtin::Impossible => {
                 "A place the program can't get to, standing for a value of whatever type is \
                  expected there: `get(i) else @impossible`. If it's reached after all, it says \
-                 where, then stops the program."
-            }
-            Builtin::Fail => {
-                "Stops with a message: `@fail \"no room\"`. When the program runs, it says what \
-                 failed and where, then stops it; in a `@const`, it's an error while compiling. \
-                 Like `@impossible`, it stands for a value of whatever type is expected there."
+                 where, then stops the program. As what a function gives, `fn stop() -> @impossible`: it \
+                 never returns, and a call of it stands for a value of any type too."
             }
             Builtin::Test => {
                 "On a line above a function: a test, run by `som test` and left out of the \
                  program otherwise. It takes nothing and gives nothing back; it passes unless it \
-                 fails, at `assert`, `@fail` or `@impossible`."
+                 fails, at `assert`, `panic` or `@impossible`."
             }
             Builtin::Draft => {
                 "On a line above a function, or `@draft file` first in a file for all that's in it: what can't \

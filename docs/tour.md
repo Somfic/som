@@ -228,7 +228,7 @@ let last = list.pop() else 0
 
 // Lists of lists can be written out, however long each is; `join` makes one text of what a list holds.
 let faces: List<List<i32>> = [[0, 1, 2, 3], [1, 4, 2]]
-let first_face = faces.get(0) else @fail "there are two"
+let first_face = faces.get(0) else panic("there are two")
 io::println("{first_face.join(", ")}")
 
 // A map finds a value by its key.
@@ -523,6 +523,21 @@ match check(12) {
 }
 
 let total = ages(&["30", "x"]) else e => { io::println("{e}"); 0 }
+```
+
+What can't go on stops the program instead: `panic("why")` says why and where, and `@panic("why")` stops compiling. A function that never returns says so, `-> @impossible`, and a call of it, as of `panic`, stands for a value of whatever type is expected.
+
+```som
+use som::io
+
+fn give_up(what: string) -> @impossible {
+    io::println("giving up")
+    panic("no {what}")
+}
+
+let numbers: List<i32> = [4, 5]
+let first = *(numbers.get(0) else give_up("numbers"))
+io::println("{first}")
 ```
 
 ## 11. Ownership and references

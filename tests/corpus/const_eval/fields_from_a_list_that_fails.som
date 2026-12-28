@@ -5,7 +5,7 @@ struct Row {
     @for n in @names() { @ident(n): i32 }
 }
 
-fn names() -> [string; 1] { @fail "no names" }
+fn names() -> [string; 1] { panic("no names") }
 
 fn main() -> i32 {
     let row = Row { a: 1 }

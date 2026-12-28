@@ -49,7 +49,7 @@ doesn't need a canvas, and a library can read whatever it needs.
 - **Arguments**, **the time**, and **random numbers** work as elsewhere.
 - **Files**: under node, the whole file system, relative to where it was started. In a
   browser there are none: opening one fails.
-- **`@fail`** stops it with exit code 134, as an aborted native program has in a shell.
+- **`panic`** stops it with exit code 134, as an aborted native program has in a shell.
 - **`som test`** runs every test in one process, as on Windows: there's no `fork`, so a test
   that fails stops the rest.
 

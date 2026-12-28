@@ -478,20 +478,17 @@ fn never_fails(tree: &Tree, values: &HashSet<Id<Func>>, found: &mut Vec<Hint>) {
 /// Whether `e`, given by a function giving a `T?`, is never `none`.
 fn has_value(tree: &Tree, e: Id<Expr>) -> bool {
     let (ast, typed) = (tree.ast, tree.typed);
-    if typed.is_wrapped(e) {
+    if typed.is_wrapped(e) || typed.never_returns(e) {
         return true;
     }
     match &ast.exprs[e] {
-        Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible => true,
+        Expr::Raise(_) | Expr::Impossible => true,
         Expr::Block {
             value: Some(value), ..
         } => has_value(tree, *value),
         Expr::Block { stmts, value: None } => stmts.last().is_some_and(|&s| match &ast.stmts[s] {
             Stmt::Return(_) => true,
-            Stmt::Expr(e) => matches!(
-                ast.exprs[*e],
-                Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible
-            ),
+            Stmt::Expr(e) => typed.never_returns(*e) || matches!(ast.exprs[*e], Expr::Raise(_) | Expr::Impossible),
             _ => false,
         }),
         Expr::Conditional {

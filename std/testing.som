@@ -64,7 +64,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
     // in the next 8.
     let signal = status & 127
     if signal == ABORTED {
-        // `@fail` or `@impossible`: it said why, then stopped with `abort`.
+        // `panic` or `@impossible`: it said why, then stopped with `abort`.
     } else if signal != 0 {
         let why = c::strsignal(signal) as cstr
         let line = "crashed: {why}"
@@ -107,7 +107,7 @@ fn finished(failed: &mut i32, name: string, at: Location, status: i32) -> bool {
     false
 }
 
-/// What the test at `at` gave. If it's a failure, says why, and stops as `@fail` does: a `?` or
+/// What the test at `at` gave. If it's a failure, says why, and stops as `panic` does: a `?` or
 /// `fail` in the test has stopped it already, but not `return save()`.
 fn test_outcome(outcome: Outcome<()>, at: Location) = match outcome {
     Outcome::Ok(_done) => {}

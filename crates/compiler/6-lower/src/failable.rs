@@ -97,7 +97,7 @@ impl FnBuilder<'_, '_> {
     fn return_failure(&mut self, error: Operand, span: Span) {
         let ret = self.locals[RETURN].ty;
         // A `@const`'s initializer gives a plain value: failing there stops compiling, as
-        // `@fail` does, saying why. A `@test` stops there too, so it's said which `?` failed.
+        // `panic` does, saying why. A `@test` stops there too, so it's said which `?` failed.
         let in_test = self.closure.is_none() && self.func.is_some_and(|f| self.l.ast.funcs[f].test);
         if in_test || self.outcome_inner(ret).is_none() {
             let string = (self.l.names.lang_struct(LangStruct::String))

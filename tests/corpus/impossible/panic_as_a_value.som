@@ -1,0 +1,9 @@
+// expect: exit 3
+
+/// `panic` is a function like any other: it can be passed on.
+fn check(n: i32, otherwise: fn(string)) -> i32 {
+    if n < 0 { otherwise("{n} is less than nothing") }
+    n
+}
+
+fn main() -> i32 = check(3, panic)

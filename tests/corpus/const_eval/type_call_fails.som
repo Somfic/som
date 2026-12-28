@@ -2,7 +2,7 @@
 
 /// A call in a type that fails while compiling.
 fn checked(n: usize) -> usize {
-    @fail("no room for {n}");
+    panic("no room for {n}");
 }
 
 struct Ring {

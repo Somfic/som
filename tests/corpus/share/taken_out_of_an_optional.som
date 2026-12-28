@@ -18,7 +18,7 @@ impl Drop for Counted {
 struct Holder { counted: Counted? }
 
 impl Holder {
-    fn held(&self) -> Counted = .counted else @fail "it holds one"
+    fn held(&self) -> Counted = .counted else panic("it holds one")
 
     fn passed(&self) -> Counted? {
         let counted = .counted?

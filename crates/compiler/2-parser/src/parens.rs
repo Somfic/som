@@ -185,7 +185,6 @@ fn binds(ast: &Ast, expr: Id<Expr>) -> u8 {
         | Expr::Closure { .. }
         | Expr::Match { .. }
         | Expr::Block { .. }
-        | Expr::Fail(_)
         | Expr::Raise(_) => Precedence::ASSIGNMENT,
         Expr::Call { .. }
         | Expr::CallValue { .. }
@@ -217,7 +216,7 @@ fn level(op: BinOp) -> u8 {
 }
 
 /// What the parenthesis at `at` in `text` becomes when it's left out: nothing, or a space where
-/// a word either side would run into the other (`@fail(why)` is `@fail why`). `None` where
+/// a word either side would run into the other (`fail(why)` is `fail why`). `None` where
 /// what's either side would read as another symbol without it: `0..(.len)` isn't `0...len`.
 pub fn paren_replacement(text: &str, at: usize) -> Option<&'static str> {
     let before = text[..at].chars().next_back();
@@ -251,8 +250,8 @@ mod tests {
     #[test]
     fn a_parenthesis_left_out_keeps_what_is_either_side_apart() {
         assert_eq!(left_out("a + (b * c)"), (Some(""), Some("")));
-        assert_eq!(left_out("@fail(why)"), (Some(" "), Some("")));
-        assert_eq!(left_out("@fail(\"why\")"), (Some(" "), Some("")));
+        assert_eq!(left_out("fail(why)"), (Some(" "), Some("")));
+        assert_eq!(left_out("fail(\"why\")"), (Some(" "), Some("")));
         assert_eq!(left_out("0..(.len - 1)"), (None, Some("")));
         assert_eq!(left_out("0..(n - 1)"), (Some(""), Some("")));
     }

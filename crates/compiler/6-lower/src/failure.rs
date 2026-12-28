@@ -10,7 +10,7 @@ const FAILED: &str = "som::failed";
 const OVERFLOWED: &str = "som::overflowed";
 
 impl Lowerer<'_> {
-    /// What `@fail` and `@impossible` call with a `Failure`: the standard library's
+    /// What `panic` and `@impossible` call with a `Failure`: the standard library's
     /// `print_failure`, then its `halt`.
     pub(super) fn create_failed(&mut self) -> Option<FuncId> {
         if let Some(failed) = self.failed {

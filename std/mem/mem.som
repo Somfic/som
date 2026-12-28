@@ -24,13 +24,13 @@ mod fn reallocate<T>(_start: *T, _count: usize) -> *T {
 @contract result.len == count
 mod fn slice_at<T>(_start: *T, count: usize) -> &[T] {
     // The compiler writes it.
-    @fail "slice_at has no body"
+    panic("slice_at has no body")
 }
 
 @contract result.len == count
 mod fn slice_at_mut<T>(_start: *T, count: usize) -> &mut [T] {
     // The compiler writes it.
-    @fail "slice_at_mut has no body"
+    panic("slice_at_mut has no body")
 }
 
 pub fn leave(_p: &mut *) {}

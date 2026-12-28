@@ -815,7 +815,8 @@ impl Checker<'_> {
     pub(super) fn instantiate(&mut self, func: Id<Func>) -> (Signature, Vec<TypeId>) {
         // A return type that isn't written, or a property's that leaves out arguments, is what
         // the body decides: check it first.
-        if self.ast.funcs[func].returns.is_none() || self.ast.funcs[func].prop {
+        let written = &self.ast.funcs[func];
+        if written.returns.is_none() && !written.never_returns || written.prop {
             self.check_func(func);
         }
         let mut sig = self.sigs[func].clone();

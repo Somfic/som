@@ -1,8 +1,8 @@
 // expect: error ConstFailed
 
-/// A function of your own that fails: `@fail` stops it with a message, here while compiling.
+/// A function of your own that fails: `panic` stops it with a message, here while compiling.
 fn parse_digit(c: u8) -> i32 {
-    if c < 48 || c > 57 { @fail("not a digit: {c}"); }
+    if c < 48 || c > 57 { panic("not a digit: {c}"); }
     (c - 48) as i32
 }
 

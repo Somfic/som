@@ -310,6 +310,28 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 d
             }
         }
+        TypeError::ReturnsImpossible { name, at_end, span } => {
+            let label = match at_end {
+                true => "this end can be reached",
+                false => "it returns here",
+            };
+            Diagnostic::error(msg![
+                code(name),
+                " returns, but says ",
+                code(format!("-> {}", som_lang::Builtin::Impossible.name()))
+            ])
+            .with_label(Label::primary(span.clone(), label))
+            .with_hint(msg![
+                "end every path in what never returns, like ",
+                code("panic(\"why\")"),
+                ", ",
+                code(som_lang::Builtin::Impossible.name()),
+                " or a ",
+                code("loop"),
+                " without a ",
+                code("break")
+            ])
+        }
         TypeError::MissingReturn { ty, span, returns } => {
             let d = Diagnostic::error(msg!["not every path returns ", ty.clone()]).with_label(
                 Label::primary(span.clone(), "this end can be reached without a value"),

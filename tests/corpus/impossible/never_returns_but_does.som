@@ -1,0 +1,8 @@
+// expect: error ReturnsImpossible
+
+fn stop(loud: bool) -> @impossible {
+    if !loud { return }
+    panic("stop")
+}
+
+fn main() = stop(true)

@@ -3,7 +3,7 @@ struct P { x: i32, all: [i32; 2] }
 
 fn at(list: &mut List<P>, calls: &mut i32) -> &mut P {
     *calls += 1
-    list.get_mut(0) else @fail "it has one"
+    list.get_mut(0) else panic("it has one")
 }
 
 fn main() -> i32 {

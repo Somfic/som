@@ -799,7 +799,7 @@ which calls:
 
 - Text, pointers, slices, raw memory (`List`, `string`, `Rc`, …).
 - 64-bit numbers and 8/16-bit integers. `usize` becomes `u32`.
-- Failing (`@fail`, `assert`), recursion, function values, and keeping a reference rather
+- Failing (`panic`, `assert`), recursion, function values, and keeping a reference rather
   than passing it to a call.
 
 ## How it's compiled (`crates/compiler/shader`)

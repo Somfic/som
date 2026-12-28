@@ -1,0 +1,3 @@
+// expect: error ConstFailed
+
+@panic("this can't be built")
