@@ -1888,3 +1888,5 @@ False errors (safe, but rejected):
   moving a file or sorting them can change it. In `packages/creature` it showed only as "`Corner` has no field `wears`" far away. Expected an error at the bare name that
   gives both, as for a call that fits two functions; one of the file's own module should still win. Workaround: `bones::Corner`.
 - [ ] **"expected `Chain`, found `Chain`"** where two modules have a `Chain`: when both print the same, the error should write them with their modules.
+- [ ] **A `let` that takes a tuple apart can't say its type.** `let (mut grown, mut dabs): (List<Grown>, List<Dab>) = ([], [])` is "missing `=`" at the `:`.
+  It's wanted for empty lists, whose type nothing else says. Workaround: a `let` for each.
