@@ -380,7 +380,6 @@ pub(crate) struct Records {
     /// Those, in one instance: the copy for `T`'s enum.
     pub(crate) chosen_matches: HashMap<Id<Expr>, Id<Expr>>,
     pub(crate) array_methods: HashMap<Id<Expr>, ArrayMethod>,
-    pub(crate) pointer_methods: HashMap<Id<Expr>, PointerMethod>,
 }
 
 /// Where an `as` conversion is whose type is expected there anyway, which says what it
@@ -525,54 +524,6 @@ som_lang::named_enum! {
     }
 }
 
-som_lang::named_enum! {
-    /// Raw memory operations that nothing checks: a `*T`'s, on the one `T` it
-    /// points to. The standard library's `impl *[T] where T`, whose `@require`s do, is built on them.
-    pub enum PointerMethod {
-        Free = "free",
-        /// Copied or moved out.
-        Take = "take",
-        /// Without reading or freeing what was there.
-        Put = "put",
-        At = "at",
-        AtMut = "at_mut",
-        IsNull = "is_null",
-        /// Of a `*T`, to the first of a number of `T`s: that many, as a `*[T]`.
-        Many = "many",
-        /// A `*[T]`'s own, how many slots it has: read as a property, `slots.capacity`.
-        Capacity = "capacity",
-        /// Of a `*usize`, a count of what owns something together, right on every thread.
-        Owners = "owners",
-        /// One more owner.
-        Retain = "retain",
-        /// One owner fewer. Gives whether that was the last.
-        Release = "release",
-    }
-}
-
-impl PointerMethod {
-    /// Arguments after the pointer.
-    pub fn arity(self) -> usize {
-        match self {
-            PointerMethod::Put | PointerMethod::Many => 1,
-            _ => 0,
-        }
-    }
-
-    /// Read as a property, `slots.capacity`, rather than called.
-    pub fn is_prop(self) -> bool {
-        self == PointerMethod::Capacity
-    }
-
-    /// Only a `*usize` has it.
-    pub fn counts(self) -> bool {
-        matches!(
-            self,
-            PointerMethod::Owners | PointerMethod::Retain | PointerMethod::Release
-        )
-    }
-}
-
 impl ArrayMethod {
     pub(crate) fn text_only(self) -> bool {
         self == ArrayMethod::Bytes
@@ -619,6 +570,12 @@ impl som_ast::Settled for Typed {
 }
 
 impl Typed {
+    /// Which of the methods and props the compiler makes `expr` calls, `p.take()` or
+    /// `slots.capacity`, if it does.
+    pub fn builtin_method(&self, expr: Id<Expr>, names: &Names) -> Option<som_lang::BuiltinFunc> {
+        names.builtin(self.method(expr)?)
+    }
+
     pub fn ty(&self, id: TypeId) -> &Ty {
         self.table.get(id)
     }
@@ -935,10 +892,6 @@ impl Typed {
 
     pub fn array_method(&self, expr: Id<Expr>) -> Option<ArrayMethod> {
         self.records.array_methods.get(&expr).copied()
-    }
-
-    pub fn pointer_method(&self, expr: Id<Expr>) -> Option<PointerMethod> {
-        self.records.pointer_methods.get(&expr).copied()
     }
 
     /// Reads the value a narrowed optional holds, rather than the optional.

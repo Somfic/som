@@ -359,6 +359,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_completes_its_methods() {
+        let labels = labels_at_end("fn main() {\n    let p = som::mem::alloc<i32>()\n    p.");
+        assert!(labels.iter().any(|l| l == "take"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "retain"), "only a `*usize` counts owners: {labels:?}");
+        let labels = labels_at_end("fn main() {\n    let p = som::mem::alloc<usize>()\n    p.");
+        assert!(labels.iter().any(|l| l == "retain"), "{labels:?}");
+    }
+
+    #[test]
     fn a_bound_completes_aliases_of_functions_types() {
         let labels = labels_at_end("type Count = i32;\nfn main() -> i32 = 0;\nfn keep<P is Pre");
         assert!(labels.iter().any(|l| l == "Predicate"), "{labels:?}");

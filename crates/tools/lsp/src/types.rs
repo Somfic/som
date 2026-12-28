@@ -49,6 +49,12 @@ pub(crate) fn method_subst(a: &Analysis, f: Id<Func>, receiver: TypeId) -> Subst
                 _ => None,
             })
             .collect(),
+        (Ty::Ptr(written), Ty::Ptr(actual)) | (Ty::PtrSlice(written), Ty::PtrSlice(actual)) => {
+            match a.typed.ty(*written) {
+                Ty::Param(def) => vec![(*def, *actual)],
+                _ => Vec::new(),
+            }
+        }
         _ => Vec::new(),
     }
 }
@@ -64,6 +70,7 @@ pub(crate) fn impl_target_matches(a: &Analysis, target: TypeId, ty: TypeId) -> b
                 && xs.len() == ys.len()
                 && (xs.iter().zip(ys)).all(|(&x, &y)| impl_target_matches(a, x, y))
         }
+        (Ty::Ptr(x), Ty::Ptr(y)) | (Ty::PtrSlice(x), Ty::PtrSlice(y)) => impl_target_matches(a, *x, *y),
         _ => target == ty,
     }
 }

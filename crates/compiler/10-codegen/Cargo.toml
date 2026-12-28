@@ -11,6 +11,7 @@ som_lang = { path = "../../core/lang" }
 serde = { version = "1", features = ["derive", "rc"] }
 
 [dev-dependencies]
+som_ast = { path = "../../core/ast" }
 som_parser = { path = "../2-parser" }
 som_resolve = { path = "../3-resolve" }
 som_typeck = { path = "../4-typeck" }

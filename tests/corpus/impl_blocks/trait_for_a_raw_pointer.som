@@ -1,0 +1,20 @@
+// expect: exit 42
+
+/// A trait of the program's own on `*T`, beside the methods std gives it.
+use som::mem
+
+trait Twice {
+    pub fn twice(self) -> i32
+}
+
+impl Twice for *i32 {
+    fn twice(self) -> i32 = .take() * 2
+}
+
+fn main() -> i32 {
+    let p = mem::alloc<i32>()
+    p.put(21)
+    let twice = p.twice()
+    p.free()
+    twice
+}

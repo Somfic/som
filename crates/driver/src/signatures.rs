@@ -748,7 +748,8 @@ fn changes(tree: &Tree, e: Id<Expr>, root: bool) -> bool {
 
 /// Whether method call `call` may change its receiver `receiver`.
 fn method_changes(tree: &Tree, call: Id<Expr>, receiver: Id<Expr>) -> bool {
-    use som_typeck::{ArrayMethod, PointerMethod};
+    use som_lang::BuiltinFunc;
+    use som_typeck::ArrayMethod;
     let typed = tree.typed;
     if typed.field_call(call).is_some() {
         return false;
@@ -759,14 +760,16 @@ fn method_changes(tree: &Tree, call: Id<Expr>, receiver: Id<Expr>) -> bool {
             ArrayMethod::GetMut | ArrayMethod::Set | ArrayMethod::SliceMut
         );
     }
-    if let Some(method) = typed.pointer_method(call) {
-        return !matches!(
-            method,
-            PointerMethod::At
-                | PointerMethod::IsNull
-                | PointerMethod::Many
-                | PointerMethod::Capacity
-                | PointerMethod::Owners
+    // What's there changes, though the pointer doesn't.
+    if let Some(builtin) = typed.builtin_method(call, tree.names) {
+        return matches!(
+            builtin,
+            BuiltinFunc::PointerTake
+                | BuiltinFunc::PointerPut
+                | BuiltinFunc::PointerAtMut
+                | BuiltinFunc::PointerFree
+                | BuiltinFunc::CountRetain
+                | BuiltinFunc::CountRelease
         );
     }
     if typed.is_auto_iter(receiver) {

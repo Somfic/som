@@ -15,6 +15,10 @@ pub enum Implementation {
     Zeroed,
     /// Does nothing with what it's given: not even drop it.
     Forget,
+    /// The `*[T]` starting at the `*T` it's given, of as many slots as it's given.
+    Slots,
+    /// How many slots the `*[T]` it's lent has.
+    Capacity,
     /// Its body is this, of its parameters.
     Intrinsic(Intrinsic),
     /// Gives what this tells of its type parameter, worked out while compiling.
@@ -110,6 +114,17 @@ pub fn implementation(builtin: BuiltinFunc) -> Implementation {
         BuiltinFunc::Forget => Implementation::Forget,
         BuiltinFunc::Reallocate => Implementation::Intrinsic(Intrinsic::Resize),
         BuiltinFunc::SliceAt | BuiltinFunc::SliceAtMut => Implementation::Intrinsic(Intrinsic::View),
+        BuiltinFunc::PointerIsNull => Implementation::Intrinsic(Intrinsic::IsNull),
+        BuiltinFunc::PointerTake => Implementation::Intrinsic(Intrinsic::Take),
+        BuiltinFunc::PointerPut => Implementation::Intrinsic(Intrinsic::Put),
+        BuiltinFunc::PointerAt => Implementation::Intrinsic(Intrinsic::At),
+        BuiltinFunc::PointerAtMut => Implementation::Intrinsic(Intrinsic::At),
+        BuiltinFunc::PointerFree => Implementation::Intrinsic(Intrinsic::Free),
+        BuiltinFunc::PointerMany => Implementation::Slots,
+        BuiltinFunc::CountOwners => Implementation::Intrinsic(Intrinsic::Owners),
+        BuiltinFunc::CountRetain => Implementation::Intrinsic(Intrinsic::Retain),
+        BuiltinFunc::CountRelease => Implementation::Intrinsic(Intrinsic::Release),
+        BuiltinFunc::SlotsCapacity => Implementation::Capacity,
         BuiltinFunc::SizeOf => Implementation::Measure(Measure::SizeOf),
         BuiltinFunc::AlignOf => Implementation::Measure(Measure::AlignOf),
         BuiltinFunc::TypeId => Implementation::Measure(Measure::TypeId),

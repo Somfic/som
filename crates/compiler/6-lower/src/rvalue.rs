@@ -162,11 +162,6 @@ impl FnBuilder<'_, '_> {
                 self.call_value(place, expr, args)
             }
             Expr::MethodCall { receiver, args, .. }
-                if let Some(method) = self.typed.pointer_method(expr) =>
-            {
-                self.pointer_method(expr, method, *receiver, args)
-            }
-            Expr::MethodCall { receiver, args, .. }
                 if let Some(method) = self.typed.array_method(expr) =>
             {
                 Rvalue::Use(self.array_method(expr, method, *receiver, args))
@@ -178,8 +173,10 @@ impl FnBuilder<'_, '_> {
                 };
                 self.call(expr, func, Some(*receiver), args)
             }
-            Expr::Field { object, .. } if let Some(method) = self.typed.pointer_method(expr) => {
-                self.pointer_method(expr, method, *object, &[])
+            Expr::Field { object, .. }
+                if self.typed.builtin_method(expr, self.l.names) == Some(BuiltinFunc::SlotsCapacity) =>
+            {
+                self.capacity(*object)
             }
             Expr::Field { object, .. } if let Some(method) = self.typed.array_method(expr) => {
                 Rvalue::Use(self.array_method(expr, method, *object, &[]))
@@ -333,6 +330,8 @@ impl FnBuilder<'_, '_> {
             }
             Implementation::Zeroed
             | Implementation::Forget
+            | Implementation::Slots
+            | Implementation::Capacity
             | Implementation::Intrinsic(_)
             | Implementation::EachUniform => {
                 unreachable!("made with its body")
@@ -683,13 +682,12 @@ impl FnBuilder<'_, '_> {
     }
 
     /// Whether `expr` reads a property, `list.len`, which is a call, rather than a field; or
-    /// an array's length, `items.len`, or a `*[T]`'s `capacity`.
+    /// an array's length, `items.len`.
     pub(super) fn is_prop(&self, expr: Id<Expr>) -> bool {
         match self.l.ast.exprs[expr] {
             Expr::Field { .. } => {
                 (self.typed.method(expr).is_some() && self.typed.alias(expr).is_none())
                     || self.typed.array_method(expr).is_some()
-                    || self.typed.pointer_method(expr).is_some()
             }
             _ => false,
         }

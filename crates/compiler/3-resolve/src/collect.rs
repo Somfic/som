@@ -426,9 +426,12 @@ impl<'a> Resolver<'a> {
                 self.cx.module,
             )),
             TypeExpr::PointerTo(to) if matches!(self.ast.types[to], TypeExpr::Elements(_)) => {
-                Some(self.names.ptr_slice_or_define(block.target.span(), self.cx.module))
+                Some(self.names.ptr_or_define(true, block.target.span(), self.cx.module))
             }
             _ if block.trait_.is_some() => None,
+            TypeExpr::PointerTo(_) => {
+                Some(self.names.ptr_or_define(false, block.target.span(), self.cx.module))
+            }
             _ => {
                 self.errors.push(ResolveError::MethodsOnType {
                     ty: block.target.to_string(),
@@ -464,6 +467,7 @@ impl<'a> Resolver<'a> {
             if som_lang::is_default_name(&name.name) {
                 continue;
             }
+            self.note_builtin(self.names.def(owner).module, Some(owner), name, def);
             if ast.funcs[method].prop {
                 self.collect_prop(owner, block, method, def);
                 continue;
@@ -472,7 +476,6 @@ impl<'a> Resolver<'a> {
                 self.duplicate(name, constant);
                 continue;
             }
-            self.note_builtin(self.names.def(owner).module, Some(owner), name, def);
             // Methods can share a name, like functions: `get` taking `&self` and
             // `&mut self`. The type checker picks the one that fits.
             if let Some(previous) = self.names.add_method(owner, &name.name, def) {

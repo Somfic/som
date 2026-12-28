@@ -7,6 +7,7 @@ use som_typeck::traits::{Impls, resolve_assoc};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::call::operation_of;
 use super::{InstanceErrors, Job, Lowerer, Owner, Side, TypedRef};
 
 impl<'a> Lowerer<'a> {
@@ -230,8 +231,13 @@ impl<'a> Lowerer<'a> {
                 let body = self.each_uniform_body(uniforms, set, span);
                 self.mir.funcs[id].body = Some(body);
             }
-            (Some(Implementation::Intrinsic(intrinsic)), _) => {
-                self.gives(id, |args, ty| Rvalue::Intrinsic { intrinsic, args, ty });
+            (Some(made @ (Implementation::Intrinsic(_) | Implementation::Slots)), _) => {
+                self.gives(id, |args, ty| operation_of(made, args, ty));
+            }
+            (Some(Implementation::Capacity), _) => {
+                let slots = Place::local(Id::new(1)).project(Projection::Deref);
+                let capacity = slots.project(Projection::Field(1));
+                self.gives(id, |_, _| Rvalue::Use(Operand::Copy(capacity)));
             }
             (Some(Implementation::Zeroed), _) => {
                 self.gives(id, |_, ty| Rvalue::Use(Operand::Const(Const { kind: ConstKind::Zeroed, ty })));
