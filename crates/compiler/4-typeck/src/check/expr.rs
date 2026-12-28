@@ -160,7 +160,7 @@ impl Checker<'_> {
             }
             // Never gets a value: it's whatever's expected here, or if nothing decides,
             // `()` once checking is done.
-            Expr::Impossible => {
+            Expr::Impossible | Expr::Builtin => {
                 let ty =
                     (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
                 self.deferred.impossibles.push(ty);

@@ -1,7 +1,7 @@
 use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr, UnitId};
 use som_ast::ModuleId;
 use som_base::{Arena, PerId};
-use som_lang::{LangFunc, LangStruct, LangTrait};
+use som_lang::{BuiltinFunc, LangFunc, LangStruct, LangTrait};
 use std::collections::{HashMap, HashSet};
 
 /// A definition: anything a name can refer to.
@@ -179,6 +179,7 @@ struct LangItems {
     traits: HashMap<LangTrait, DefId>,
     structs: HashMap<LangStruct, DefId>,
     funcs: HashMap<LangFunc, DefId>,
+    builtins: HashMap<DefId, BuiltinFunc>,
 }
 
 /// A built-in type that can have methods of its own.
@@ -601,6 +602,10 @@ impl Names {
 
     pub(crate) fn set_lang_func(&mut self, lang: LangFunc, def: DefId) {
         self.lang.funcs.insert(lang, def);
+    }
+
+    pub(crate) fn set_builtin(&mut self, def: DefId, builtin: BuiltinFunc) {
+        self.lang.builtins.insert(def, builtin);
     }
 
     pub(crate) fn set_tests(&mut self, tests: Vec<Id<Func>>) {
@@ -1099,6 +1104,11 @@ impl Names {
 
     pub fn lang_func(&self, lang: LangFunc) -> Option<DefId> {
         self.lang.funcs.get(&lang).copied()
+    }
+
+    /// Which of the functions the compiler makes `def` is, if it's one.
+    pub fn builtin(&self, def: DefId) -> Option<BuiltinFunc> {
+        self.lang.builtins.get(&def).copied()
     }
 
     /// Every `@test` function, the standard library's too, in the order they're written.

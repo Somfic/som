@@ -36,6 +36,7 @@ fn help(error: &ResolveError) -> Option<String> {
         | ResolveError::ConstNotKnown { .. }
         | ResolveError::ConstCycle { .. }
         | ResolveError::TestIsMethod { .. }
+        | ResolveError::NotBuiltin { .. }
         | ResolveError::TestCalled { .. }
         | ResolveError::NamedArguments { .. }
         | ResolveError::AttributeMisplaced { .. }

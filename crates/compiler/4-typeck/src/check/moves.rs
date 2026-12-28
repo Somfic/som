@@ -36,6 +36,7 @@ impl Checker<'_> {
             | Expr::Hole
             | Expr::Type(_)
             | Expr::Impossible
+            | Expr::Builtin
             | Expr::Int(_)
             | Expr::Char(_)
             | Expr::Float(_)

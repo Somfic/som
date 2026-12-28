@@ -98,3 +98,6 @@ pub fn attribute_value_name(attribute: &str) -> String {
 pub fn attribute_of_value(name: &str) -> Option<&str> {
     name.strip_prefix(ATTRIBUTE_VALUE)
 }
+/// What asking for a shader that isn't known while compiling fails with.
+pub const SHADER_BY_NAME: &str =
+    "a shader is asked for by its name, `gpu::fragment(wobble)`, or written as a closure";

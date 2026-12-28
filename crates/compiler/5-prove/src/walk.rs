@@ -506,9 +506,10 @@ impl Prover<'_> {
         }
     }
 
-    /// Whether `expr` stops the program: `@impossible`, or a call that never returns, `panic("why")`.
+    /// Whether `expr` stops the program: `@impossible`, or a call that never returns, `panic("why")`. As with
+    /// `@builtin`, there's no value here to prove anything of.
     fn stops(&self, expr: Id<Expr>) -> bool {
-        matches!(self.ast.exprs[expr], Expr::Impossible) || self.typed.never_returns(expr)
+        matches!(self.ast.exprs[expr], Expr::Impossible | Expr::Builtin) || self.typed.never_returns(expr)
     }
 
     pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
@@ -1120,6 +1121,7 @@ impl Prover<'_> {
             | Expr::None
             | Expr::Var(_)
             | Expr::Impossible
+            | Expr::Builtin
             | Expr::Out(_) => {}
             Expr::Array(values) => values.iter().for_each(|&v| self.expr(v)),
             Expr::Interpolated(parts) => {

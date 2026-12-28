@@ -1,5 +1,6 @@
 use som_ast::{Func, Id, Span, Struct};
-use som_lang::{Builtin, LangTrait};
+use som_lang::{Builtin, LangTrait, Stage};
+use som_mir::builtins::{Implementation, implementation};
 use som_mir::*;
 use som_resolve::{DefId, DefKind};
 use som_typeck::traits::{Impls, resolve_assoc};
@@ -221,16 +222,21 @@ impl<'a> Lowerer<'a> {
             variadic: ast_func.variadic,
             prop: ast_func.prop,
         });
-        let each_uniform = self.names.lang_func(som_lang::LangFunc::EachUniform) == Some(def);
-        if let (true, [uniforms, set]) = (each_uniform, &values[..]) {
-            let span = self.ast.funcs.span(func).clone();
-            let body = self.each_uniform_body(*uniforms, *set, span);
-            self.mir.funcs[id].body = Some(body);
-        } else if let Some(intrinsic) = self.memory_intrinsic(def) {
-            let span = self.ast.funcs.span(func).clone();
-            self.mir.funcs[id].body = Some(self.intrinsic_body(id, intrinsic, span));
-        } else if ast_func.body.is_some() {
-            self.queue.push((id, Job::Func(func, type_args.clone())));
+        let made = self.names.builtin(def).map(implementation);
+        match (made, &values[..]) {
+            (Some(Implementation::EachUniform), &[uniforms, set]) => {
+                let span = self.ast.funcs.span(func).clone();
+                let body = self.each_uniform_body(uniforms, set, span);
+                self.mir.funcs[id].body = Some(body);
+            }
+            (Some(Implementation::Intrinsic(intrinsic)), _) => {
+                let span = self.ast.funcs.span(func).clone();
+                self.mir.funcs[id].body = Some(self.intrinsic_body(id, intrinsic, span));
+            }
+            _ if ast_func.body.is_some() => {
+                self.queue.push((id, Job::Func(func, type_args.clone())));
+            }
+            _ => {}
         }
         // WGSL's own functions only exist on the GPU.
         if let DefKind::Func(f) = self.names.def(def).kind
@@ -238,33 +244,13 @@ impl<'a> Lowerer<'a> {
         {
             self.mir.gpu.insert(id);
         }
-        let measure = [
-            (som_lang::LangFunc::SizeOf, Measure::SizeOf),
-            (som_lang::LangFunc::AlignOf, Measure::AlignOf),
-            (som_lang::LangFunc::TypeId, Measure::TypeId),
-            (som_lang::LangFunc::TypeName, Measure::TypeName),
-        ]
-        .into_iter()
-        .find(|&(lang, _)| self.names.lang_func(lang) == Some(def));
-        if let (Some((_, measure)), Some(&ty)) = (measure, values.first()) {
+        if let (Some(Implementation::Measure(measure)), Some(&ty)) = (made, values.first()) {
             self.mir.measures.insert(id, (measure, ty));
         }
-        let is = |lang| self.names.lang_func(lang) == Some(def);
-        use som_lang::{LangFunc, Stage};
-        let asked = [
-            (LangFunc::Vertex, Stage::Vertex, false),
-            (LangFunc::Fragment, Stage::Fragment, false),
-            (LangFunc::Compute, Stage::Compute, false),
-            (LangFunc::VertexWithRayQueries, Stage::Vertex, true),
-            (LangFunc::FragmentWithRayQueries, Stage::Fragment, true),
-            (LangFunc::ComputeWithRayQueries, Stage::Compute, true),
-        ]
-        .into_iter()
-        .find(|&(lang, _, _)| is(lang));
-        if let Some((_, stage, rays)) = asked {
+        if let Some(Implementation::Shader { stage, ray_queries }) = made {
             // The shader as it's compiled for the GPU: its `@if GPU`s take the GPU's branch,
             // and for one with ray queries, its `@if GPU_SUPPORTS_RAY_QUERIES`s too.
-            let side = if rays { Side::GpuRayQueries } else { Side::Gpu };
+            let side = if ray_queries { Side::GpuRayQueries } else { Side::Gpu };
             // A function named where it's asked for, or a closure (or a `&` to one), whose
             // body is the shader, taking its captures: which shader, the request says.
             let mut given = values.first().copied();

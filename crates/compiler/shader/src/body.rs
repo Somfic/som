@@ -2,7 +2,8 @@
 
 use som_base::message::code;
 use som_base::{Message, Span, msg};
-use som_lang::LangStruct;
+use som_lang::{LangStruct, Stage};
+use som_mir::builtins::{GpuValue, Implementation, implementation};
 use som_mir::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -13,6 +14,9 @@ use crate::{Bound, Translator, UniformKind};
 
 /// The name of the variable holding which block runs next.
 const NEXT: &str = "bb";
+/// Said of what only a kernel can ask, called elsewhere.
+const OUTSIDE_KERNEL: &str = " outside a kernel";
+const ONLY_KERNELS: &str = "only a kernel's threads run in groups";
 
 impl Translator<'_> {
     /// Translates `func`, or says why it can't be.
@@ -1329,51 +1333,47 @@ impl Body<'_> {
             }
             return Ok("discard".to_string());
         }
-        // Which pixel this fragment is of.
-        if callee.name == "som::gpu::pixel" {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Fragment) {
+        // What only a shader knows: which pixel, instance or thread it's run for.
+        let made = som_lang::BuiltinFunc::from_name(&callee.name).map(implementation);
+        if let Some(Implementation::Gpu(value)) = made {
+            let (stage, outside, only, given) = match value {
+                GpuValue::Pixel => (
+                    Stage::Fragment,
+                    " outside a fragment shader",
+                    "only a fragment shader is run for each pixel of a draw",
+                    crate::entry::PIXEL,
+                ),
+                GpuValue::Instance => (
+                    Stage::Vertex,
+                    " outside a vertex shader",
+                    "only a vertex shader is run for each instance of a draw",
+                    crate::vertex::INSTANCE,
+                ),
+                GpuValue::Lane => (Stage::Compute, OUTSIDE_KERNEL, ONLY_KERNELS, crate::compute::LANE),
+                GpuValue::Group => (Stage::Compute, OUTSIDE_KERNEL, ONLY_KERNELS, crate::compute::GROUP),
+            };
+            if t.mir.stages.get(&t.entry) != Some(&stage) {
                 return Err(Problem {
-                    message: msg![code("gpu::pixel()"), " outside a fragment shader"],
+                    message: msg![code(format!("gpu::{name}()")), outside],
                     span: self.span.clone(),
                     label: "called here".into(),
-                    hint: Some(msg!["only a fragment shader is run for each pixel of a draw"]),
+                    hint: Some(msg![only]),
                 });
             }
-            return Ok(crate::entry::PIXEL.to_string());
+            return Ok(given.to_string());
         }
-        // Which instance of an instanced draw this vertex is of.
-        if callee.name == "som::gpu::instance" {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Vertex) {
+        // Waiting for the rest of a thread's group.
+        if callee.name == "som::gpu::barrier" {
+            if t.mir.stages.get(&t.entry) != Some(&Stage::Compute) {
                 return Err(Problem {
-                    message: msg![code("gpu::instance()"), " outside a vertex shader"],
+                    message: msg![code("gpu::barrier()"), OUTSIDE_KERNEL],
                     span: self.span.clone(),
                     label: "called here".into(),
-                    hint: Some(msg!["only a vertex shader is run for each instance of a draw"]),
+                    hint: Some(msg![ONLY_KERNELS]),
                 });
             }
-            return Ok(crate::vertex::INSTANCE.to_string());
-        }
-        // A thread's place in its group, its group's, and waiting for the rest of it.
-        if matches!(
-            callee.name.as_str(),
-            "som::gpu::lane" | "som::gpu::group" | "som::gpu::barrier"
-        ) {
-            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Compute) {
-                return Err(Problem {
-                    message: msg![code(format!("gpu::{name}()")), " outside a kernel"],
-                    span: self.span.clone(),
-                    label: "called here".into(),
-                    hint: Some(msg!["only a kernel's threads run in groups"]),
-                });
-            }
-            return Ok(match callee.name.as_str() {
-                "som::gpu::lane" => crate::compute::LANE.to_string(),
-                "som::gpu::group" => crate::compute::GROUP.to_string(),
-                _ => {
-                    t.waits = true;
-                    "workgroupBarrier()".to_string()
-                }
-            });
+            t.waits = true;
+            return Ok("workgroupBarrier()".to_string());
         }
         // `Shared` memory's item read, or set.
         if let Some(method) = callee.name.strip_prefix("som::gpu::Shared::")

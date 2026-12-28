@@ -53,6 +53,8 @@ Each point has its section in `docs/tour.md`.
 - `panic("message")` stops the program, `@panic("message")` stops compiling, and `@impossible` marks a place that can't be reached.
   All stand for a value of whatever type is expected there. A function of your own that never returns says
   `fn stop() -> @impossible`, and a call of it does too.
+- `= @builtin` is the body of a std function the compiler makes, nowhere else. A new one goes in `BuiltinFunc` (`som_lang`), and what
+  the compiler does for it in `som_mir::builtins`, which doesn't compile without it.
 - Plain `+ - *` stop the program when they go past the end of the type. `+% -% *%` wrap and
   `+| -| *|` saturate: say which one you mean.
 - `[i]` compiles only where the index is proven in range. Otherwise use `.get(i) else …`.

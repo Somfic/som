@@ -2,25 +2,11 @@
 //! given what the function is.
 
 use som_ast::Span;
-use som_lang::LangFunc;
 use som_mir::*;
-use som_resolve::DefId;
 
 use super::Lowerer;
 
 impl Lowerer<'_> {
-    /// The intrinsic `def` is, if it's one of those functions.
-    pub(super) fn memory_intrinsic(&self, def: DefId) -> Option<Intrinsic> {
-        let is = |lang| self.names.lang_func(lang) == Some(def);
-        if is(LangFunc::Reallocate) {
-            Some(Intrinsic::Resize)
-        } else if is(LangFunc::SliceAt) || is(LangFunc::SliceAtMut) {
-            Some(Intrinsic::View)
-        } else {
-            None
-        }
-    }
-
     /// The body of `func`: `intrinsic` of its parameters.
     pub(super) fn intrinsic_body(&self, func: FuncId, intrinsic: Intrinsic, span: Span) -> Body {
         let (params, ret) = (&self.mir.funcs[func].params, self.mir.funcs[func].ret);

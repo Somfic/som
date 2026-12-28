@@ -1,0 +1,6 @@
+// expect: error NotBuiltin
+
+/// The compiler makes only the standard library's functions.
+fn size_of<T>() -> usize = @builtin
+
+fn main() -> i32 = size_of<i32>() as i32

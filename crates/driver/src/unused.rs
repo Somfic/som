@@ -261,7 +261,9 @@ fn variables(
                 let in_trait_impl = names
                     .impl_of(func)
                     .is_some_and(|i| names.impls[i].trait_.is_some());
-                if f.body.is_none() || f.in_trait || in_trait_impl {
+                // The compiler uses those of a `@builtin` function.
+                let builtin = names.builtin(names.func(func)).is_some();
+                if f.body.is_none() || f.in_trait || in_trait_impl || builtin {
                     continue;
                 }
                 // `fn embed(path: string) -> [u8; @file_size(path)]`: its types name it too.
@@ -465,7 +467,7 @@ fn list_leaves(ast: &Ast, typed: &Typed, stmts: &[Id<Stmt>]) -> bool {
 
 fn expr_leaves(ast: &Ast, typed: &Typed, expr: Id<Expr>) -> bool {
     match &ast.exprs[expr] {
-        Expr::Raise(_) | Expr::Impossible => true,
+        Expr::Raise(_) | Expr::Impossible | Expr::Builtin => true,
         Expr::Call { .. } | Expr::MethodCall { .. } => typed.never_returns(expr),
         Expr::Block { stmts, value } => {
             list_leaves(ast, typed, stmts) || value.is_some_and(|v| expr_leaves(ast, typed, v))
@@ -766,6 +768,7 @@ fn may_leave(ast: &Ast, typed: &Typed, child: Child) -> bool {
                 ast.exprs[e],
                 Expr::Raise(_)
                     | Expr::Impossible
+                    | Expr::Builtin
                     | Expr::Propagate(_)
                     | Expr::Fallback { .. }
                     | Expr::Recover { .. }

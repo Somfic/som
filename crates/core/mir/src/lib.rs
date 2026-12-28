@@ -1,6 +1,7 @@
 //! Each function as a control-flow graph. Operands say whether they copy or move, so
 //! ownership is explicit; generic functions are monomorphized, so types are concrete.
 
+pub mod builtins;
 pub mod dataflow;
 mod display;
 mod layout;

@@ -2,7 +2,7 @@
 //! code is resolved, so items can be used before they're written.
 
 use som_ast::{Alias, Func, Id, Ident, Impl, Item, ModuleId, Struct, Trait, TypeExpr};
-use som_lang::{LangFunc, LangStruct, LangTrait};
+use som_lang::{BuiltinFunc, LangFunc, LangStruct, LangTrait};
 use std::collections::HashSet;
 
 use crate::names::{DefId, DefKind, ImplDef};
@@ -178,6 +178,15 @@ impl<'a> Resolver<'a> {
         for &lang in LangFunc::ALL {
             if let Some(def) = find(self, lang.name(), |k| matches!(k, DefKind::Func(_))) {
                 self.names.set_lang_func(lang, def);
+            }
+        }
+        for &builtin in BuiltinFunc::ALL {
+            let (module, name) = (builtin.name().rsplit_once("::")).expect("a path");
+            if let Some(&module) = self.modules.by_name.get(module)
+                && let Some(&def) = self.modules.items[module].get(name)
+                && matches!(self.names.def(def).kind, DefKind::Func(_))
+            {
+                self.names.set_builtin(def, builtin);
             }
         }
     }

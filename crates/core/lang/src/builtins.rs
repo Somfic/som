@@ -24,6 +24,9 @@ named_enum! {
         Parallel = "@parallel",
         Task = "@task",
         Variant = "@variant",
+        /// The body of a function the compiler makes, one of [`BuiltinFunc`]: only in the
+        /// standard library.
+        Builtin = "@builtin",
     }
 }
 
@@ -151,8 +154,34 @@ impl Builtin {
                  share it with an `Arc`. Above a function, each call of it is one: \
                  `@task fn load(id: i32) -> Level` gives a `Job<Level>`."
             }
-            Builtin::Requires => return None,
+            Builtin::Requires | Builtin::Builtin => return None,
         })
+    }
+}
+
+named_enum! {
+    /// The standard library's functions whose body is `@builtin`, each by its path. What the
+    /// compiler does for each is in `som_mir::builtins`.
+    pub enum BuiltinFunc {
+        Panic = "som::panic",
+        Reallocate = "som::mem::reallocate",
+        SliceAt = "som::mem::slice_at",
+        SliceAtMut = "som::mem::slice_at_mut",
+        SizeOf = "som::mem::size_of",
+        AlignOf = "som::mem::align_of",
+        TypeId = "som::mem::type_id",
+        TypeName = "som::mem::type_name",
+        Vertex = "som::gpu::vertex",
+        Fragment = "som::gpu::fragment",
+        Compute = "som::gpu::compute",
+        VertexWithRayQueries = "som::gpu::vertex_with_ray_queries",
+        FragmentWithRayQueries = "som::gpu::fragment_with_ray_queries",
+        ComputeWithRayQueries = "som::gpu::compute_with_ray_queries",
+        EachUniform = "som::gpu::each_uniform",
+        Lane = "som::gpu::lane",
+        Group = "som::gpu::group",
+        Pixel = "som::gpu::pixel",
+        Instance = "som::gpu::instance",
     }
 }
 

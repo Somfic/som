@@ -1,6 +1,7 @@
 use som_ast::{BinOp, Expr, Id, Ident, Span, Struct};
+use som_mir::builtins::{Implementation, implementation};
 use som_mir::*;
-use som_lang::{LangFunc, LangStruct};
+use som_lang::{BuiltinFunc, LangStruct};
 use som_resolve::DefKind;
 use som_typeck::Value;
 
@@ -18,7 +19,8 @@ impl FnBuilder<'_, '_> {
     fn never_returning(&mut self, expr: Id<Expr>) -> Rvalue {
         if let Expr::Call { args, .. } = &self.l.ast.exprs[expr]
             && let [message] = args[..]
-            && self.typed.callee(expr, self.l.names) == self.l.names.lang_func(LangFunc::Panic)
+            && (self.typed.callee(expr, self.l.names)).and_then(|def| self.l.names.builtin(def))
+                == Some(BuiltinFunc::Panic)
         {
             return self.failing(expr, Some(message));
         }
@@ -90,6 +92,7 @@ impl FnBuilder<'_, '_> {
             // `~x`: `Not` of an integer flips its bits.
             Expr::BitNot(inner) => Rvalue::Not(self.number(*inner)),
             Expr::Impossible => self.failing(expr, None),
+            Expr::Builtin => self.builtin(expr),
             // Only in a `@contract`, which the prover reads and nothing calls.
             Expr::Each(_) => self.failing(expr, None),
             Expr::Raise(value) => self.raise(expr, *value),
@@ -297,6 +300,38 @@ impl FnBuilder<'_, '_> {
         let span = self.span(expr);
         let message = message.map(|message| self.operand(message));
         self.fail(message, span);
+        let ty = self.expr_ty(expr);
+        Rvalue::Use(self.constant(ConstKind::Zeroed, ty))
+    }
+
+    /// `@builtin`, in the body of a function the compiler makes.
+    fn builtin(&mut self, expr: Id<Expr>) -> Rvalue {
+        let func = self.func.expect("checked: in a function");
+        let made = (self.l.names.builtin(self.l.names.func(func))).expect("checked: one of them");
+        let span = self.span(expr);
+        match implementation(made) {
+            // `panic` taken as a value: a call of it by name fails where it's written.
+            Implementation::Panic => {
+                let why = self.bindings[&self.l.names.params(func)[0]];
+                self.fail(Some(Operand::Move(Place::local(why))), span);
+            }
+            // Run in the program, where there's no shader to be made any more.
+            Implementation::Shader { .. } => {
+                let why = ConstKind::Str(som_lang::SHADER_BY_NAME.into());
+                let ty = self.expr_ty(expr);
+                let why = self.constant(why, ty);
+                self.fail(Some(why), span);
+            }
+            // Never run: compile-time code gives the function its body, or the shader compiler
+            // each call of it its value.
+            Implementation::Measure(_) | Implementation::Gpu(_) => {
+                self.terminate(TerminatorKind::Unreachable, span);
+                self.current = self.new_block();
+            }
+            Implementation::Intrinsic(_) | Implementation::EachUniform => {
+                unreachable!("made with its body")
+            }
+        }
         let ty = self.expr_ty(expr);
         Rvalue::Use(self.constant(ConstKind::Zeroed, ty))
     }

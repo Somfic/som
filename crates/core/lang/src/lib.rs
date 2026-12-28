@@ -8,7 +8,7 @@ mod c_type;
 mod names;
 mod primitives;
 
-pub use builtins::{Builtin, Stage};
+pub use builtins::{Builtin, BuiltinFunc, Stage};
 pub use c_type::{CFunctionType, c_function_type, c_struct_tags};
 pub use items::{FailureField, LangFunc, LangStruct, LangTrait, LocationField};
 pub use names::*;
