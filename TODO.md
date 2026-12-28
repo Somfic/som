@@ -1880,3 +1880,11 @@ False errors (safe, but rejected):
   the module when the names are equal. The same `Place`, bare, was the package's as soon as the game's own moved to a module, with no word that two `use`s give one: that could be the error.
 - [ ] **Nothing moves a file into a module**: each function and constant used from outside gets `module::` in front, and `mod` becomes `pkg`. Done with a script; `som check --fix`
   did the visibility well. A `som move <file> <module>` could do all of it.
+
+### Found giving creatures a rig (2026-12-28)
+
+- [ ] **Of two types with one name, the module that's `use`d first wins, and nothing says so.** `use one` and `use two`, each with a `pub struct Corner`:
+  a bare `Corner` is `one::Corner`, and with the two lines the other way round it's `two::Corner`. So the order of the `use`s says what a type is, and
+  moving a file or sorting them can change it. In `packages/creature` it showed only as "`Corner` has no field `wears`" far away. Expected an error at the bare name that
+  gives both, as for a call that fits two functions; one of the file's own module should still win. Workaround: `bones::Corner`.
+- [ ] **"expected `Chain`, found `Chain`"** where two modules have a `Chain`: when both print the same, the error should write them with their modules.
