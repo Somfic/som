@@ -7,11 +7,11 @@
 Two things, measured against `ssa`, a game that would be ported:
 
 - **A loop over every core, waited for**: baking a grid, a map, a noise volume. `ssa` has about 15.
-- **A job worked on beside the frames, asked after each frame**: a tile of ground, a mesh, a level.
-  `ssa` has about as many, some with hundreds of jobs waiting, many no longer wanted before they start.
+- **A task worked on beside the frames, asked after each frame**: a tile of ground, a mesh, a level.
+  `ssa` has about as many, some with hundreds of tasks waiting, many no longer wanted before they start.
 
 Not for it: locks, channels, or threads a program starts and names itself. Nor waiting on many sockets
-or files at once, which is what `async` and goroutines are for: these jobs compute.
+or files at once, which is what `async` and goroutines are for: these tasks compute.
 
 ## How it's written
 
@@ -25,14 +25,14 @@ use som::task
 // Made in order, whichever core made each.
 let rows: List<Row> = parallel::map(6 * side, (row) => bake(row))
 
-// A job: a call, done beside the program. What it's given is moved in.
-let mut job: Job<Mesh> = @task build_tile(id, ground)
+// A task: a call, done beside the program. What it's given is moved in.
+let mut task: Task<Mesh> = @task build_tile(id, ground)
 
 // Each frame: `none` until it's done, then what it made, once.
-let mesh = job.poll()
+let mesh = task.poll()
 if mesh { … }
-let mesh = job.wait()      // or wait for it
-drop(job)                  // or don't: never started if it hadn't, else it finishes and what it makes is dropped
+let mesh = task.finish()    // or wait for it
+drop(task)                   // or don't: never started if it hadn't, else it finishes and what it makes is dropped
 ```
 
 `@parallel for` is read by the parser as `parallel::for_each(&mut heights, (i, height) => { … })`
@@ -45,10 +45,10 @@ values write to one place. Making a list stays `parallel::map`, as a `for` gives
 given[1]))` (`2-parser/src/task.rs`), a method with what it's called on given too. On the call it's seen where it happens, and any function can be called both ways.
 
 `@task fn load(level: string) -> Level { … }` is for a function that always is one: it gives a
-`Job<Level>`, and its body is what the job does. It can't have a `@require`, `@contract`, `@effect` or
+`Task<Level>`, and its body is what the task does. It can't have a `@require`, `@contract`, `@effect` or
 `@test` beside it: what they say is about the body, which runs elsewhere and later.
 
-A job dropped where it's asked for is an error, as it may never be started.
+A task dropped where it's asked for is an error, as it may never be started.
 
 ## What keeps it safe
 
@@ -60,19 +60,19 @@ A job dropped where it's asked for is an error, as it may never be started.
   so itself, with `@Parallel` above it. That vouches for its own raw pointers and C handles, and nothing
   else: another field that isn't is an error, and so is a `*T` to what isn't.
   `impl Parallel for Pool {}` vouches for all that's in it. In `std` it's said of `Alloc<T>` where `T` is (so `List`, `Map`, `Set` and `Queue` are), `string`,
-  `Arc`, `Job` and `Error`. Not `Rc`, and not `any Shape`, which may hold anything. A type parameter has to say it. The
+  `Arc`, `Task` and `Error`. Not `Rc`, and not `any Shape`, which may hold anything. A type parameter has to say it. The
   error names the field that's the cause: `ground.kids` holds `Rc<i32>`. It's `4-typeck/src/contents.rs`,
   asked last, of types nothing can decide any further.
 - **`parallel`** asks it of what the closure captures and of the items. The loop ends before the call does,
   so lending needs no new rule.
 - **`task::run`** asks it of what's given and what's made, and that what's given is `Owned`, which the
-  compiler says of what holds no reference: the function that started the job may have returned. What's
+  compiler says of what holds no reference: the function that started the task may have returned. What's
   made then can't hold one either, but to a constant. The work is a plain function, `fn(I) -> T`, not a
   closure, because a closure *lends* what it captures and nothing in som moves a value into one.
 
 **Text is shared by counting, and the count has to be right on every core.** A
 program that doesn't use `parallel` (`Mir::threaded`) counts as plainly as with no threads in the language. One
-that does counts atomically only while a loop or a job is running, and looks at each count whether one is
+that does counts atomically only while a loop or a task is running, and looks at each count whether one is
 (`som_threads_busy`): the thread that starts a loop says so before any other is on it, and takes it back
 once all are done. Every thread goes by that, the one that started it too, as a plain count on one thread
 loses an atomic one on another. A `*usize`'s `retain`, `release` and `owners` are how `string` and `Arc`
@@ -81,22 +81,22 @@ count, and codegen picks which. `example/cc`, which makes 800,000 lines of text 
 | | |
 |---|---|
 | no `parallel` in the program | 248 ms |
-| atomic while a loop or a job is running | 295 ms |
+| atomic while a loop or a task is running | 295 ms |
 | always atomic | 468 ms |
 
 `example/lisp` and reading and writing JSON take the same with any. Literals aren't counted.
 
-The thread that starts a job says so too, and the worker takes it back when it won't count again: with
-release and acquire, so whoever sees no one is at it sees the counts they left. While jobs run all the
+The thread that starts a task says so too, and the worker takes it back when it won't count again: with
+release and acquire, so whoever sees no one is at it sees the counts they left. While tasks run all the
 time, text costs what it does when always atomic.
 
 Marking only what crosses to another thread, as Lean does, would have `parallel` walk all it lends first.
 
 **A failure can cross.** A `T!` holds an `any Display`, so `fail` asks that its value is `Parallel`,
-and a `T!` is where `T` is: a job can give a `Mesh!`.
+and a `T!` is where `T` is: a task can give a `Mesh!`.
 
 **`Arc<T>` beside `Rc<T>`**: its count is atomic, and it's `Parallel` where `T` is. `ground` above is
-one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refused.
+one: hundreds of tasks read the same planet. `Rc` stays as it is, plain and refused.
 
 **`panic` on a worker stops the program**, as it does anywhere. Nothing is carried back to the caller.
 
@@ -115,25 +115,25 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
   something unrelated is how a lock held around a loop deadlocks. It can finish its loop alone, so loops
   in loops always end.
 - **`task`**: workers of their own, as many as `parallel`'s, which make way for the frame: macOS' "utility"
-  class, a higher `nice` on Linux, below normal on Windows. Jobs start in the order they were asked
-  for. A `parallel` loop inside a job is shared among the jobs' workers, not the frame's.
-- **Waiting for a job that hasn't started does it there**, so jobs that wait for jobs get there with any
+  class, a higher `nice` on Linux, below normal on Windows. Tasks start in the order they were asked
+  for. A `parallel` loop inside a task is shared among the tasks' workers, not the frame's.
+- **Waiting for a task that hasn't started does it there**, so tasks that wait for tasks get there with any
   number of workers.
 - **Beside 500 tiles** of some 36 ms each, a frame of `parallel` and plain work on an M1 (the middle of
-  three runs; the worst of 477 frames beside "utility" jobs took 18.2 ms, the next worst run's 6.3):
+  three runs; the worst of 477 frames beside "utility" tasks took 18.2 ms, the next worst run's 6.3):
 
   | | median | 99 of 100 | all 500 done in |
   |---|---|---|---|
-  | no jobs | 2.1 ms | 3.1 ms | |
+  | no tasks | 2.1 ms | 3.1 ms | |
   | "utility", as it is | 1.7 ms | 4.4 ms | 2.6 s |
   | the default class | 4.5 ms | 10.6 ms | 2.5 s |
 
   "Background", the lowest, takes 3 times as long over the tiles.
-- **Leaving the program** waits for the jobs running and forgets the rest.
+- **Leaving the program** waits for the tasks running and forgets the rest.
 - **The same result on any number of cores**: `map` keeps the order, and there's no parallel `sum`. Add
   up what `map` gives.
 - **A small C runtime** (`10-codegen/src/threads.c`), put in only where used, as `--profile`'s is:
-  pthreads, Windows' own, and on the web everything on the one thread, a job at its first `poll`.
+  pthreads, Windows' own, and on the web everything on the one thread, a task at its first `poll`.
 - **`--profile`** times each thread's calls apart, adds them up in the report, and gives each a track in
   the trace. A piece of a loop another core ran is at the root of the call tree, not below the loop.
 
@@ -142,13 +142,13 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 1. Counting owners atomically, in a program with threads: built.
 2. `Parallel`, and `fail` asking it of its value: built, its cases in `tests/corpus/parallel`.
 3. The runtime, `parallel::for_each`, `parallel::map` and `Arc`: built, its cases in `tests/corpus/threads`.
-4. `task` and `Owned`: built, its cases in `tests/corpus/jobs`.
-5. `@parallel for`: built, its cases in `tests/corpus/parallel_for`; `@task`: built, with the jobs'.
+4. `task` and `Owned`: built, its cases in `tests/corpus/tasks`.
+5. `@parallel for`: built, its cases in `tests/corpus/parallel_for`; `@task`: built, with the tasks'.
 
 It's done when:
 
 - baking `relief`'s cube grid gives the same bits as on one core, and at least 3 times as fast on an M1
   (one core takes 1.85 ms and every one 0.5; `ssa`'s Rust goes from 1.84 to 0.53 ms);
-- a loop at 60 frames a second, with 500 tiles waiting, never waits for a job;
+- a loop at 60 frames a second, with 500 tiles waiting, never waits for a task;
 - a program that uses neither is as fast as before;
 - the corpus's threaded cases pass under clang's thread sanitizer.

@@ -3,4 +3,4 @@
 @task
 fn build(id: i32) -> i32 = "a tile"
 
-fn main() { let _n = build(1).wait() }
+fn main() { let _n = build(1).finish() }

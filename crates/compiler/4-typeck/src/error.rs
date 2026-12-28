@@ -19,8 +19,8 @@ pub enum Unused {
     Value,
     /// A `T!` that may hold a failure no one looks at.
     Failure,
-    /// `@task save(path);`: a job dropped where it's asked for.
-    Job,
+    /// `@task save(path);`: a task dropped where it's asked for.
+    Task,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -512,7 +512,7 @@ pub enum TypeError {
         found: crate::contents::Unfit,
         span: Span,
     },
-    /// A `&Ground` given to a job, which may outlive what it's a reference to.
+    /// A `&Ground` given to a task, which may outlive what it's a reference to.
     NotOwned {
         ty: Message,
         found: crate::contents::Unfit,

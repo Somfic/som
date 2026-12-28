@@ -365,9 +365,9 @@ impl Checker<'_> {
         }
         if let Some(t) = ty
             && let Ty::Struct(def, _) = self.u.get(t)
-            && self.names.lang_struct(LangStruct::Job) == Some(*def)
+            && self.names.lang_struct(LangStruct::Task) == Some(*def)
         {
-            let kind = Unused::Job;
+            let kind = Unused::Task;
             self.errors.push(TypeError::UnusedValue { kind, span });
             return;
         }

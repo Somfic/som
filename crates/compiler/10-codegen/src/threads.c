@@ -1,7 +1,7 @@
-// What `som::parallel` runs its loops on, and `som::task` its jobs: for each, a worker for each core but
+// What `som::parallel` runs its loops on, and `som::task` its tasks: for each, a worker for each core but
 // one, started by the first, asleep when there's nothing to do. The thread that asks for a loop works
 // on it too, and on nothing else until it's done, so it can always finish it alone: loops inside loops
-// end, however many workers are free. A loop in a job is shared among the jobs' workers.
+// end, however many workers are free. A loop in a task is shared among the tasks' workers.
 //
 // No headers, as the program declares C's functions its own way: what's called is declared under
 // names of its own, bound to the library's symbols.
@@ -21,9 +21,9 @@ typedef struct som_threads_loop {
     struct som_threads_loop* below;
 } som_threads_loop;
 
-// A job of `som::task`: `work(with)`, which leaves what it makes at `made`. `unstarted(with)` drops what
+// A task of `som::task`: `work(with)`, which leaves what it makes at `made`. `unstarted(with)` drops what
 // it was given, and `unwanted(made)` what it made.
-typedef struct som_threads_job {
+typedef struct som_threads_task {
     void (*work)(void*);
     void (*unstarted)(void*);
     void (*unwanted)(void*);
@@ -31,12 +31,12 @@ typedef struct som_threads_job {
     void* made;
     int state;
     // Those waiting before and after it.
-    struct som_threads_job *before, *after;
-} som_threads_job;
+    struct som_threads_task *before, *after;
+} som_threads_task;
 enum { SOM_THREADS_WAITING, SOM_THREADS_RUNNING, SOM_THREADS_LEFT, SOM_THREADS_DONE };
 
-// How many loops are being run, and jobs not done: while it's 0, this is the only thread running the
-// program's code. Only such a thread takes it from 0. A thread takes its job off once it won't count
+// How many loops are being run, and tasks not done: while it's 0, this is the only thread running the
+// program's code. Only such a thread takes it from 0. A thread takes its task off once it won't count
 // owners again, and whoever reads 0 reads the counts it left.
 uintptr_t som_threads_busy;
 
@@ -47,15 +47,15 @@ uintptr_t som_threads_busy;
 extern void* som_threads_calloc(uintptr_t, uintptr_t) SOM_THREADS_SYMBOL("calloc");
 extern void som_threads_free(void*) SOM_THREADS_SYMBOL("free");
 
-static som_threads_job* som_threads_job_new(void* work, void* unstarted, void* unwanted, void* with, void* made) {
-    som_threads_job* job = (som_threads_job*)som_threads_calloc(1, sizeof(som_threads_job));
-    if (!job) __builtin_trap();
-    job->work = (void (*)(void*))work;
-    job->unstarted = (void (*)(void*))unstarted;
-    job->unwanted = (void (*)(void*))unwanted;
-    job->with = with;
-    job->made = made;
-    return job;
+static som_threads_task* som_threads_task_new(void* work, void* unstarted, void* unwanted, void* with, void* made) {
+    som_threads_task* task = (som_threads_task*)som_threads_calloc(1, sizeof(som_threads_task));
+    if (!task) __builtin_trap();
+    task->work = (void (*)(void*))work;
+    task->unstarted = (void (*)(void*))unstarted;
+    task->unwanted = (void (*)(void*))unwanted;
+    task->with = with;
+    task->made = made;
+    return task;
 }
 
 #ifdef __wasm__
@@ -63,21 +63,21 @@ static som_threads_job* som_threads_job_new(void* work, void* unstarted, void* u
 void som_threads_run(uintptr_t len, void* work, void* with) {
     if (len) ((som_threads_work)work)(with, 0, len);
 }
-// A job is done when it's first asked after.
-void* som_threads_job_start(void* work, void* unstarted, void* unwanted, void* with, void* made) {
-    return som_threads_job_new(work, unstarted, unwanted, with, made);
+// A task is done when it's first asked after.
+void* som_threads_task_start(void* work, void* unstarted, void* unwanted, void* with, void* made) {
+    return som_threads_task_new(work, unstarted, unwanted, with, made);
 }
-void som_threads_job_wait(void* asked) {
-    som_threads_job* job = (som_threads_job*)asked;
-    if (job->state == SOM_THREADS_WAITING) job->work(job->with);
-    job->state = SOM_THREADS_DONE;
+void som_threads_task_finish(void* asked) {
+    som_threads_task* task = (som_threads_task*)asked;
+    if (task->state == SOM_THREADS_WAITING) task->work(task->with);
+    task->state = SOM_THREADS_DONE;
 }
-bool som_threads_job_done(void* job) { som_threads_job_wait(job); return true; }
-void som_threads_job_leave(void* asked, bool taken) {
-    som_threads_job* job = (som_threads_job*)asked;
-    if (job->state == SOM_THREADS_WAITING) job->unstarted(job->with);
-    else if (!taken) job->unwanted(job->made);
-    som_threads_free(job);
+bool som_threads_task_done(void* task) { som_threads_task_finish(task); return true; }
+void som_threads_task_leave(void* asked, bool taken) {
+    som_threads_task* task = (som_threads_task*)asked;
+    if (task->state == SOM_THREADS_WAITING) task->unstarted(task->with);
+    else if (!taken) task->unwanted(task->made);
+    som_threads_free(task);
 }
 #else
 
@@ -204,53 +204,53 @@ typedef struct som_threads_pool {
     uintptr_t idle;
     // The loops being run, the latest first.
     som_threads_loop* loops;
-    // The jobs waiting, in the order they were asked for.
-    som_threads_job *first, *last;
+    // The tasks waiting, in the order they were asked for.
+    som_threads_task *first, *last;
 } som_threads_pool;
-static som_threads_pool som_threads_for_loops, som_threads_for_jobs = { .yields = true };
+static som_threads_pool som_threads_for_loops, som_threads_for_tasks = { .yields = true };
 
 // The pool whose worker this thread is. The program's own thread is the loops'.
 static _Thread_local som_threads_pool* som_threads_own;
-// How many jobs are being run, by all threads and, one waited for in another, by this one.
-static uintptr_t som_threads_jobs;
-static _Thread_local uintptr_t som_threads_jobs_here;
-// The program's ending: no worker starts another job.
+// How many tasks are being run, by all threads and, one waited for in another, by this one.
+static uintptr_t som_threads_tasks;
+static _Thread_local uintptr_t som_threads_tasks_here;
+// The program's ending: no worker starts another task.
 static bool som_threads_closing;
 
 #ifndef _WIN32
 static void som_threads_init_signals(void) {
     som_threads_signal_init(&som_threads_for_loops.asked, 0);
-    som_threads_signal_init(&som_threads_for_jobs.asked, 0);
+    som_threads_signal_init(&som_threads_for_tasks.asked, 0);
 }
 #endif
 
-static void som_threads_unlink(som_threads_job* job) {
-    *(job->before ? &job->before->after : &som_threads_for_jobs.first) = job->after;
-    *(job->after ? &job->after->before : &som_threads_for_jobs.last) = job->before;
+static void som_threads_unlink(som_threads_task* task) {
+    *(task->before ? &task->before->after : &som_threads_for_tasks.first) = task->after;
+    *(task->after ? &task->after->before : &som_threads_for_tasks.last) = task->before;
 }
 
-// Runs `job`, which was waiting. Called and left with the lock held.
-static void som_threads_run_job(som_threads_job* job) {
-    som_threads_unlink(job);
-    __atomic_store_n(&job->state, SOM_THREADS_RUNNING, __ATOMIC_RELAXED);
-    som_threads_jobs++;
-    som_threads_jobs_here++;
+// Runs `task`, which was waiting. Called and left with the lock held.
+static void som_threads_run_task(som_threads_task* task) {
+    som_threads_unlink(task);
+    __atomic_store_n(&task->state, SOM_THREADS_RUNNING, __ATOMIC_RELAXED);
+    som_threads_tasks++;
+    som_threads_tasks_here++;
     som_threads_release(&som_threads_held);
-    job->work(job->with);
+    task->work(task->with);
     som_threads_acquire(&som_threads_held);
-    if (job->state == SOM_THREADS_LEFT) {
+    if (task->state == SOM_THREADS_LEFT) {
         som_threads_release(&som_threads_held);
-        job->unwanted(job->made);
-        som_threads_free(job);
+        task->unwanted(task->made);
+        som_threads_free(task);
         som_threads_acquire(&som_threads_held);
         __atomic_fetch_sub(&som_threads_busy, 1, __ATOMIC_RELEASE);
     } else {
         __atomic_fetch_sub(&som_threads_busy, 1, __ATOMIC_RELEASE);
         // Whoever asked for it may free it from here on.
-        __atomic_store_n(&job->state, SOM_THREADS_DONE, __ATOMIC_RELEASE);
+        __atomic_store_n(&task->state, SOM_THREADS_DONE, __ATOMIC_RELEASE);
     }
-    som_threads_jobs_here--;
-    som_threads_jobs--;
+    som_threads_tasks_here--;
+    som_threads_tasks--;
     som_threads_wake_all(&som_threads_done);
 }
 
@@ -268,7 +268,7 @@ static void som_threads_serve(som_threads_pool* pool) {
             som_threads_acquire(&som_threads_held);
             if (--loop->helpers == 0) som_threads_wake_all(&som_threads_done);
         } else if (pool->first && !som_threads_closing) {
-            som_threads_run_job(pool->first);
+            som_threads_run_task(pool->first);
         } else {
             pool->idle++;
             som_threads_wait(&pool->asked);
@@ -295,7 +295,7 @@ static bool som_threads_begin(som_threads_pool* pool) {
 }
 #endif
 
-// With the lock held. `SOM_THREADS=1` runs every loop on the thread that asks for it, and jobs on one
+// With the lock held. `SOM_THREADS=1` runs every loop on the thread that asks for it, and tasks on one
 // of their own.
 static void som_threads_start(som_threads_pool* pool) {
     pool->started = true;
@@ -310,17 +310,17 @@ static void som_threads_start(som_threads_pool* pool) {
     __atomic_store_n(&pool->workers, workers, __ATOMIC_RELAXED);
 }
 
-// Leaving the program waits for the jobs being run, but for those that are what leaves it.
+// Leaving the program waits for the tasks being run, but for those that are what leaves it.
 static void som_threads_close_jobs(void) {
     som_threads_acquire(&som_threads_held);
     som_threads_closing = true;
-    while (som_threads_jobs > som_threads_jobs_here) som_threads_wait(&som_threads_done);
+    while (som_threads_tasks > som_threads_tasks_here) som_threads_wait(&som_threads_done);
     som_threads_release(&som_threads_held);
 }
 
-void* som_threads_job_start(void* work, void* unstarted, void* unwanted, void* with, void* made) {
-    som_threads_job* job = som_threads_job_new(work, unstarted, unwanted, with, made);
-    som_threads_pool* pool = &som_threads_for_jobs;
+void* som_threads_task_start(void* work, void* unstarted, void* unwanted, void* with, void* made) {
+    som_threads_task* task = som_threads_task_new(work, unstarted, unwanted, with, made);
+    som_threads_pool* pool = &som_threads_for_tasks;
     som_threads_prepare();
     __atomic_fetch_add(&som_threads_busy, 1, __ATOMIC_RELAXED);
     som_threads_acquire(&som_threads_held);
@@ -328,51 +328,51 @@ void* som_threads_job_start(void* work, void* unstarted, void* unwanted, void* w
         som_threads_atexit(som_threads_close_jobs);
         som_threads_start(pool);
     }
-    job->before = pool->last;
-    *(pool->last ? &pool->last->after : &pool->first) = job;
-    pool->last = job;
+    task->before = pool->last;
+    *(pool->last ? &pool->last->after : &pool->first) = task;
+    pool->last = task;
     if (pool->idle) {
         pool->idle--;
         som_threads_wake_one(&pool->asked);
     }
     som_threads_release(&som_threads_held);
-    return job;
+    return task;
 }
 
-/// Gives control back once the job is done. One not started yet is done here, so jobs that wait for
+/// Gives control back once the task is done. One not started yet is done here, so tasks that wait for
 /// others get there with any number of workers.
-void som_threads_job_wait(void* asked) {
-    som_threads_job* job = (som_threads_job*)asked;
-    if (__atomic_load_n(&job->state, __ATOMIC_ACQUIRE) == SOM_THREADS_DONE) return;
+void som_threads_task_finish(void* asked) {
+    som_threads_task* task = (som_threads_task*)asked;
+    if (__atomic_load_n(&task->state, __ATOMIC_ACQUIRE) == SOM_THREADS_DONE) return;
     som_threads_acquire(&som_threads_held);
-    if (job->state == SOM_THREADS_WAITING) som_threads_run_job(job);
-    while (job->state != SOM_THREADS_DONE) som_threads_wait(&som_threads_done);
+    if (task->state == SOM_THREADS_WAITING) som_threads_run_task(task);
+    while (task->state != SOM_THREADS_DONE) som_threads_wait(&som_threads_done);
     som_threads_release(&som_threads_held);
 }
 
-bool som_threads_job_done(void* asked) {
-    som_threads_job* job = (som_threads_job*)asked;
+bool som_threads_task_done(void* asked) {
+    som_threads_task* task = (som_threads_task*)asked;
     // No thread could be started: it's done here.
-    if (__atomic_load_n(&som_threads_for_jobs.workers, __ATOMIC_RELAXED) == 0) som_threads_job_wait(job);
-    return __atomic_load_n(&job->state, __ATOMIC_ACQUIRE) == SOM_THREADS_DONE;
+    if (__atomic_load_n(&som_threads_for_tasks.workers, __ATOMIC_RELAXED) == 0) som_threads_task_finish(task);
+    return __atomic_load_n(&task->state, __ATOMIC_ACQUIRE) == SOM_THREADS_DONE;
 }
 
-/// Whoever asked for the job doesn't any more, with what it made `taken` or not.
-void som_threads_job_leave(void* asked, bool taken) {
-    som_threads_job* job = (som_threads_job*)asked;
+/// Whoever asked for the task doesn't any more, with what it made `taken` or not.
+void som_threads_task_leave(void* asked, bool taken) {
+    som_threads_task* task = (som_threads_task*)asked;
     som_threads_acquire(&som_threads_held);
-    int state = job->state;
-    if (state == SOM_THREADS_WAITING) som_threads_unlink(job);
-    if (state == SOM_THREADS_RUNNING) __atomic_store_n(&job->state, SOM_THREADS_LEFT, __ATOMIC_RELAXED);
+    int state = task->state;
+    if (state == SOM_THREADS_WAITING) som_threads_unlink(task);
+    if (state == SOM_THREADS_RUNNING) __atomic_store_n(&task->state, SOM_THREADS_LEFT, __ATOMIC_RELAXED);
     som_threads_release(&som_threads_held);
     if (state == SOM_THREADS_RUNNING) return;
     if (state == SOM_THREADS_WAITING) {
-        job->unstarted(job->with);
+        task->unstarted(task->with);
         __atomic_fetch_sub(&som_threads_busy, 1, __ATOMIC_RELEASE);
     } else if (!taken) {
-        job->unwanted(job->made);
+        task->unwanted(task->made);
     }
-    som_threads_free(job);
+    som_threads_free(task);
 }
 
 // How many pieces a loop is cut into for each core: with more than one, a slow core, or a slow

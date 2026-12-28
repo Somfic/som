@@ -649,22 +649,22 @@ Nothing checks that about the pointer, so it has to be true. The rest of the str
 `@task` before a call does it on another core while the program goes on, as a game that keeps drawing while it builds a tile of ground:
 
 ```som
-let mut job = @task build(3, ground)     // `build` is any function, and gives a `Mesh`
+let mut task = @task build(3, ground)     // `build` is any function, and gives a `Mesh`
 
-let mesh = job.poll()                    // each frame: `none` until it's done, then the mesh, once
+let mesh = task.poll()                    // each frame: `none` until it's done, then the mesh, once
 if mesh { show(mesh) }
 ```
 
-A function that's always worth doing this way says so itself, and each call of it is a job:
+A function that's always worth doing this way says so itself, and each call of it is a task:
 
 ```som
 @task
 fn load(level: string) -> Level { … }
 
-let mut job = load("moon")               // a `Job<Level>`, already asked for
+let mut task = load("moon")               // a `Task<Level>`, already asked for
 ```
 
-`job.wait()` waits for it instead, for a few things done at once. Dropping a job says it isn't wanted any more: one not started yet never is, so a job nothing keeps is an error. What it's given is worked out at the call and moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several jobs use goes in an `Arc`. `som::task` has the type, `Job<Mesh>`, and `task::run(given, function)`, which `@task` is short for.
+`task.finish()` waits for it instead, for a few things done at once. Dropping a task says it isn't wanted any more: one not started yet never is, so a task nothing keeps is an error. What it's given is worked out at the call and moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several tasks use goes in an `Arc`. `som::task` has the type, `Task<Mesh>`, and `task::run(given, function)`, which `@task` is short for.
 
 ## 13. Generics
 

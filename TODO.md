@@ -187,9 +187,9 @@ needed by the `@gpu` work too.
 - [ ] Reductions `parallel::sum`/`map_reduce` with fixed-size chunks combined in a fixed tree order, so results are bit-identical on any core count (replays, lockstep netcode).
 - [ ] Port `example/raytracer` to render rows in parallel; later an n-body/particles example.
 - [ ] **A closure that owns what it captures**, for `task::run(() => build_tile(id, ground))` beside `task::run(Tile { id, ground }, build_tile)`, which needs a struct
-      for each kind of job. A closure lends what it captures, so it can't outlive the function that made it. No keyword such as Rust's `move`: the parameter would say it takes
+      for each kind of task. A closure lends what it captures, so it can't outlive the function that made it. No keyword such as Rust's `move`: the parameter would say it takes
       an owning closure, and what's captured moves in, so using `ground` afterwards is the usual "used after it was consumed". Useful for callbacks and stored closures too.
-      `@task build_tile(id, ground)` needs no struct, so what's left is a job of a few statements, and stored closures.
+      `@task build_tile(id, ground)` needs no struct, so what's left is a task of a few statements, and stored closures.
 - [ ] **`items[index] = item * 2` in a `@parallel for item, index in items`**: safe, as no two values share the place `index`, so that one place could be allowed, read as `*item`. Any
       other place of `items`, `items[index + 1]`, stays refused, to read too: another core may be changing it.
 - [ ] **`--profile` says which loops could run on every core**: a `for` that took long, and whose items don't need each other, with the `@parallel` or

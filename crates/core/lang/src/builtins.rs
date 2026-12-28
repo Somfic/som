@@ -148,11 +148,11 @@ impl Builtin {
                  it's an `if` as any other."
             }
             Builtin::Task => {
-                "A call done beside the program, on another core: `let mut job = @task build(3)`. \
-                 `job.poll()` gives what it made, once it's done, and `none` until then; \
-                 `job.wait()` waits for it. What it's given is moved in and holds no reference; \
+                "A call done beside the program, on another core: `let mut task = @task build(3)`. \
+                 `task.poll()` gives what it made, once it's done, and `none` until then; \
+                 `task.finish()` waits for it. What it's given is moved in and holds no reference; \
                  share it with an `Arc`. Above a function, each call of it is one: \
-                 `@task fn load(id: i32) -> Level` gives a `Job<Level>`."
+                 `@task fn load(id: i32) -> Level` gives a `Task<Level>`."
             }
             Builtin::Requires | Builtin::Builtin => return None,
         })

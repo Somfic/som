@@ -1,8 +1,8 @@
 use som::c
 use som::mem
 
-/// Another program, running beside this one: `git`, a compiler. It's asked after as a `Job` is, with
-/// `poll` or `wait`.
+/// Another program, running beside this one: `git`, a compiler. It's asked after as a `Task` is, with
+/// `poll` or `finish`.
 ///
 /// Dropping it says it isn't wanted any more: it's stopped, if it's still going.
 ///
@@ -86,7 +86,7 @@ impl Process {
     /// Runs `program` as `start` does, and waits until it's done.
     pub fn run(program: string, args: List<string> = default()) -> Output! {
         let process = Process::start(program, args)?
-        process.wait()
+        process.finish()
     }
 
     /// What it did, the first time it's asked after it's done, and `none` before and from then on. It
@@ -94,7 +94,7 @@ impl Process {
     pub fn poll(&mut self) -> Output? = if .taken none else .done(false)
 
     /// What it did, once it's done. Fails the program if `poll` already gave it.
-    pub fn wait(self) -> Output {
+    pub fn finish(self) -> Output {
         let mut process = self
         if process.taken panic("what this process did was already taken")
         process.done(true) else @impossible

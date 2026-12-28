@@ -195,7 +195,7 @@ can write back into the source. In a release build it's a plain constant.
   It's a coroutine, which async/await is too, with something that wakes it once what it waits for is
   ready. So if som gets either, it's one feature with the other on top, and judged by waiting in
   general: a chain such as fetch, decode, upload, above all in the browser, whose main thread can't
-  block. `@task` with `job.poll()` does a single step of that. What a step works on has to be lent to
+  block. `@task` with `task.poll()` does a single step of that. What a step works on has to be lent to
   it anew each time (`go(&mut me)`), or the world would stay borrowed from one frame to the next.
 - **Something new for blending structs.** Adding or mixing two, field by field, is an attribute with
   `@for f in T`, which som has.

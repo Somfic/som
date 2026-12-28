@@ -1,6 +1,6 @@
 // expect: error NotOwned
 
-/// The job may still run once `ground` is gone.
+/// The task may still run once `ground` is gone.
 use som::task
 
 struct Tile { id: i32, ground: &List<i32> }

@@ -29,8 +29,8 @@ pub enum Measure {
 
 /// The C function `som::parallel` runs its loops with, on every core: a program that has it is threaded.
 pub const RUN_LOOP: &str = "som_threads_run";
-/// The C function `som::task` starts a job with: a program that has it is threaded.
-pub const START_JOB: &str = "som_threads_job_start";
+/// The C function `som::task` starts a task with: a program that has it is threaded.
+pub const START_TASK: &str = "som_threads_task_start";
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Mir {
@@ -100,7 +100,7 @@ pub struct Mir {
     /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
     /// Whether more than one thread runs its code, as it has [`RUN_LOOP`] or
-    /// [`START_JOB`]: owners are then counted atomically while they do (`Intrinsic::Retain`).
+    /// [`START_TASK`]: owners are then counted atomically while they do (`Intrinsic::Retain`).
     pub threaded: bool,
     /// Built with `--profile`: shaders count the calls and loops they run too.
     pub profiling: bool,

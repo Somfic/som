@@ -1,4 +1,4 @@
-//! Where a job given a reference is marked: at what's a reference, not at the whole call.
+//! Where a task given a reference is marked: at what's a reference, not at the whole call.
 
 use som_driver::{Options, analyze, program_root};
 

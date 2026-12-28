@@ -117,7 +117,7 @@ strict code as well.
   likely surprise in the whole design: it runs, and gives something else than expected. So a copy that's
   changed while the original is still used is a warning: "this changes a copy of `team`; mark `Team`
   `@Shared` for both to be the same one".
-- **Some things have no copy**: a `File`, `Process`, `Job`, an `any`, a type with a raw pointer. Moving
+- **Some things have no copy**: a `File`, `Process`, `Task`, an `any`, a type with a raw pointer. Moving
   these twice stays an error, with sharing as the hint.
 - **In a loop**, a value moved each time round is copied each time, a list of a million as well. Mojo
   had implicit copies of `List` and took them out for this reason [1]. Here they're only in drafts and

@@ -1,23 +1,23 @@
-//! Jobs worked on beside the program: a tile of ground, a level, a picture to read in. They have
+//! Tasks worked on beside the program: a tile of ground, a level, a picture to read in. They have
 //! threads of their own, which make way for the program's, so it can go on drawing.
 use som::mem
 
 extern {
-    fn som_threads_job_start(work: fn(*), unstarted: fn(*), unwanted: fn(*), with: *, made: *) -> *
-    fn som_threads_job_done(job: *) -> bool
-    fn som_threads_job_wait(job: *)
-    fn som_threads_job_leave(job: *, taken: bool)
+    fn som_threads_task_start(work: fn(*), unstarted: fn(*), unwanted: fn(*), with: *, made: *) -> *
+    fn som_threads_task_done(task: *) -> bool
+    fn som_threads_task_finish(task: *)
+    fn som_threads_task_leave(task: *, taken: bool)
 }
 
-/// A job asked for with [`run`], and what it makes once it's done.
+/// A task asked for with [`run`], and what it makes once it's done.
 ///
 /// Dropping it says it isn't wanted any more: it's never started if it hadn't been, and else it's
 /// finished and what it makes is dropped.
 ///
-/// What it's given and makes is `Parallel`, and only what has the job asks after it.
+/// What it's given and makes is `Parallel`, and only what has the task asks after it.
 @Parallel
-pub struct Job<T> {
-    job: *
+pub struct Task<T> {
+    task: *
     made: *T
     taken: bool
 }
@@ -46,32 +46,32 @@ fn drop_made<T>(at: *) {
     made.free()
 }
 
-/// Has `work(given)` done beside the program, after the jobs asked for before it. `given` is moved
-/// in, and holds no reference: the job may outlive the function that asks for it. What several jobs
+/// Has `work(given)` done beside the program, after the tasks asked for before it. `given` is moved
+/// in, and holds no reference: the task may outlive the function that asks for it. What several tasks
 /// use goes in an `Arc`.
-pub fn run<I is Parallel + Owned, T is Parallel>(given: I, work: fn(I) -> T) -> Job<T> {
+pub fn run<I is Parallel + Owned, T is Parallel>(given: I, work: fn(I) -> T) -> Task<T> {
     let made = mem::alloc<T>()
     let with = mem::alloc<Work<I, T>>()
     with.put(Work { given, work, made })
-    let job = som_threads_job_start(start<I, T>, drop_given<I, T>, drop_made<T>, with as *, made as *)
-    Job { job, made, taken: false }
+    let task = som_threads_task_start(start<I, T>, drop_given<I, T>, drop_made<T>, with as *, made as *)
+    Task { task, made, taken: false }
 }
 
-impl Job {
+impl Task {
     /// What it made, the first time it's asked after it's done, and `none` before and from then on.
     /// It never waits.
     pub fn poll(&mut self) -> T? {
-        if .taken || !som_threads_job_done(.job) return none
+        if .taken || !som_threads_task_done(.task) return none
         .take()
     }
 
     /// What it made, once it's done. One that wasn't started yet is done on this thread. Fails the
     /// program if [`poll`] already gave it.
-    pub fn wait(self) -> T {
-        let mut job = self
-        if job.taken panic("what this job made was already taken")
-        som_threads_job_wait(job.job)
-        job.take()
+    pub fn finish(self) -> T {
+        let mut task = self
+        if task.taken panic("what this task made was already taken")
+        som_threads_task_finish(task.task)
+        task.take()
     }
 
     fn take(&mut self) -> T {
@@ -82,6 +82,6 @@ impl Job {
     }
 }
 
-impl Drop for Job {
-    fn drop(&mut self) = som_threads_job_leave(.job, .taken)
+impl Drop for Task {
+    fn drop(&mut self) = som_threads_task_leave(.task, .taken)
 }

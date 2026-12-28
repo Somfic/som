@@ -148,8 +148,8 @@ named_enum! {
         Rc = "Rc",
         /// An `Rc` more than one thread may use.
         Arc = "Arc",
-        /// A job done beside the program. Dropped before it's started, it never is.
-        Job = "Job",
+        /// A task done beside the program. Dropped before it's started, it never is.
+        Task = "Task",
         String = "string",
         Failure = "Failure",
         Location = "Location",

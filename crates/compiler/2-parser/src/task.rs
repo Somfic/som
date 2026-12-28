@@ -1,9 +1,9 @@
 //! `@task build(id, ground)`, a call done beside the program: read as the one it stands for,
 //! `som::task::run((id, ground), given => build(given[0], given[1]))`. What it's given is worked
-//! out here and moved into the job, and so is what a method is called on.
+//! out here and moved into the task, and so is what a method is called on.
 //!
 //! `@task fn build(id: i32) -> Mesh { … }`, a function each call of which is one: read as
-//! `fn build(id: i32) -> Job<Mesh> = som::task::run(id, given => { let id = given; … })`.
+//! `fn build(id: i32) -> Task<Mesh> = som::task::run(id, given => { let id = given; … })`.
 
 use som_ast::{Expr, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
@@ -15,7 +15,7 @@ use crate::expr::closure_param;
 use crate::grammar::Bp;
 use crate::tuple::MAX_TUPLE;
 
-/// What the job is given, in a variable no code can name.
+/// What the task is given, in a variable no code can name.
 const GIVEN: &str = " given";
 
 impl Parser<'_> {
@@ -72,7 +72,7 @@ impl Parser<'_> {
         Some(call)
     }
 
-    /// A `@task` function gives a `Job`, which only what does the work knows how to make.
+    /// A `@task` function gives a `Task`, which only what does the work knows how to make.
     pub(crate) fn check_task_function(&mut self, task: &Span, prop: bool, more_said: bool) {
         let name = code(Builtin::Task.name());
         let (title, hint) = if prop {
@@ -91,7 +91,7 @@ impl Parser<'_> {
         self.error_at(task.clone(), title, hint);
     }
 
-    /// Makes the function `name` one that starts a job, which does its body, and gives that.
+    /// Makes the function `name` one that starts a task, which does its body, and gives that.
     pub(crate) fn make_task(
         &mut self,
         name: &Ident,
@@ -112,11 +112,11 @@ impl Parser<'_> {
             let given = self.ast.types.alloc(TypeExpr::Infer, made.clone());
             let copy = self.ast.types[gives].clone();
             types = vec![given, self.ast.types.alloc(copy, made.clone())];
-            let job = TypeExpr::Named {
-                path: self.std_path("task", "Job", &made),
+            let task = TypeExpr::Named {
+                path: self.std_path("task", "Task", &made),
                 args: vec![gives],
             };
-            *returns = Some(self.ast.types.alloc(job, made));
+            *returns = Some(self.ast.types.alloc(task, made));
         }
         let Some(work) = *body else { return };
         if self.too_many_given(params.len(), span) {
@@ -182,7 +182,7 @@ impl Parser<'_> {
         count > MAX_TUPLE
     }
 
-    /// What a job is given, as one value: `()`, the only one, or a tuple of them.
+    /// What a task is given, as one value: `()`, the only one, or a tuple of them.
     fn all_given(&mut self, given: Vec<Id<Expr>>, span: &Span) -> Id<Expr> {
         let all = match given[..] {
             [only] => return only,

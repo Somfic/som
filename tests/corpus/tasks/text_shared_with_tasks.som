@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// Text the program and its jobs share is counted right while the program goes on using it.
+/// Text the program and its tasks share is counted right while the program goes on using it.
 use som::task
 
 struct Asked { name: string, from: usize }
@@ -14,12 +14,12 @@ fn copies(asked: Asked) -> List<string> {
 fn main() {
     let name = "ground {41 + 1}"
     for _ in 0..20 {
-        let mut jobs: List<Job<List<string>>> = []
-        for from in 0..16 { jobs.push(task::run(Asked { name, from }, copies)) }
+        let mut tasks: List<Task<List<string>>> = []
+        for from in 0..16 { tasks.push(task::run(Asked { name, from }, copies)) }
         let mut own: List<string> = []
         for _ in 0..2000 { own.push(name) }
-        for job in jobs {
-            let made = job.wait()
+        for task in tasks {
+            let made = task.finish()
             assert_eq(made.len, 500)
             for text in made.iter() { assert(text.starts_with(&"ground 42")) }
         }

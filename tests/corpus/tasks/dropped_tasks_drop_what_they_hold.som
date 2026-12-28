@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// Each value given to a job and made by one is dropped once, whether the job was waited for, or
+/// Each value given to a task and made by one is dropped once, whether the task was waited for, or
 /// dropped before it started, while it ran or after.
 use som::mem
 use som::task
@@ -18,12 +18,12 @@ fn work(held: Held) -> Made {
 fn main() {
     let live = Arc::new(0)
     for round in 0..40 {
-        let mut jobs: List<Job<Made>> = []
-        for _ in 0..50 { jobs.push(task::run(Held { live }, work)) }
+        let mut tasks: List<Task<Made>> = []
+        for _ in 0..50 { tasks.push(task::run(Held { live }, work)) }
         if round % 3 == 0 {
-            for job in jobs { assert(job.wait().sum > 0) }
+            for task in tasks { assert(task.finish().sum > 0) }
         } else if round % 3 == 1 {
-            for job in jobs.iter_mut() { let _made = job.poll() }
+            for task in tasks.iter_mut() { let _made = task.poll() }
         }
     }
     // Those still running let go of theirs as they end.

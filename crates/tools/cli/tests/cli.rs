@@ -91,7 +91,7 @@ fn a_deep_stack_is_cut_short_and_a_threads_is_its_own() {
     let threads = "use som::io\nuse som::meta\n\n\
                    fn depth() -> usize = meta::stack().len\n\n\
                    fn main() {\n    let mut total: usize = 0\n    \
-                   for i in 0..50 {\n        let mut job = @task depth()\n        total = total +| job.wait()\n    }\n    \
+                   for i in 0..50 {\n        let mut task = @task depth()\n        total = total +| task.finish()\n    }\n    \
                    io::println(\"{total >= 50} {depth()}\")\n}\n";
     std::fs::write(dir.path().join("main.som"), threads).unwrap();
     let printed = stdout(&som(dir.path(), &["run", "--stack", "main.som"]));

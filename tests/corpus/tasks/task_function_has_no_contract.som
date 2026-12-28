@@ -4,4 +4,4 @@
 @task
 fn size(n: i32) -> i32 = n
 
-fn main() { let _n = size(1).wait() }
+fn main() { let _n = size(1).finish() }
