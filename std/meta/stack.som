@@ -60,8 +60,6 @@ fn location(frame: *) = Location {
     function: som_stack_function(frame)
 }
 
-fn is_at(frame: *, at: &Location) -> bool {
-    som_stack_line(frame) == at.line
-        && som_stack_column(frame) == at.column
-        && c::strcmp(som_stack_file(frame), at.file) == 0
-}
+fn is_at(frame: *, at: &Location) -> bool = som_stack_line(frame) == at.line
+    && som_stack_column(frame) == at.column
+    && c::strcmp(som_stack_file(frame), at.file) == 0
