@@ -33,6 +33,15 @@ const PRELUDE: &[&str] = &[
     "uint8_t* som_arg(int32_t index) { return (uint8_t*)som_argv[index]; }",
 ];
 
+/// What `meta::warn` and the like call, if `mir` has them: as the program runs there's no compiler to
+/// say it.
+pub(crate) fn compiler(mir: &som_mir::Mir) -> &'static str {
+    match mir.funcs.iter().any(|f| f.link_name.as_deref() == Some("som_compiler_say")) {
+        true => "void som_compiler_say(int32_t level, uint8_t* message) { (void)level; (void)message; }\n",
+        false => "",
+    }
+}
+
 impl Emitter<'_> {
     pub(crate) fn prelude(&mut self) {
         for line in PRELUDE {

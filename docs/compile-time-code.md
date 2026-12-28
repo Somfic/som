@@ -840,6 +840,14 @@ returns, `-> @impossible`. When the program runs, it says what failed and where,
 `@panic("why")`, it's an error while compiling (`ConstFailed`), as in
 `@if N > 4 { @panic("no room for {N}") }`. A call of it stands for a value of any type.
 
+`som::meta` has what else a check can have the compiler say: `@meta::warn("…")`, `@meta::hint("…")` and
+`@meta::error("…")`, which stops the program compiling but not what's running, so several things wrong
+are said at once. They're shown as the compiler's own are, in an editor too. What a package says points at
+the program's code that calls it, or uses the generic function it's in, with the package's line beside
+it: the uses are followed out through the package's other generic functions (`8-comptime/src/uses.rs`).
+What a package says of its own code is only shown when the package itself is checked. As the program runs
+they do nothing.
+
 `assert(ok, "why")` is an ordinary function of the standard library too,
 built on `panic`. Called when the program runs, it checks then; called with `@`
 (`@assert(SIZE % 8 == 0, "…")`, which can stand on its own at the top level), it checks

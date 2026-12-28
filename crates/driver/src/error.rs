@@ -87,6 +87,8 @@ pub enum Warning {
     /// `fib(20)`, which could be worked out while compiling: `@fib(20)`. A hint, not a
     /// warning: nothing's wrong with it.
     CouldBeConst(som_comptime::CouldBeConst),
+    /// `@meta::warn("…")` or `@meta::hint("…")`, of the program or a package it uses.
+    Reported(som_comptime::Said),
     /// What only stops it running on some other system than the one it's compiled for.
     Unavailable(crate::targets::Unavailable),
     CantRun(crate::targets::CantRun),
@@ -151,6 +153,7 @@ impl Warning {
         let debug = match self {
             Warning::Library(w) => format!("{w:?}"),
             Warning::CouldBeConst(w) => format!("{w:?}"),
+            Warning::Reported(_) => "Reported".to_string(),
             Warning::Unavailable(w) => format!("{w:?}"),
             Warning::CantRun(w) => format!("{w:?}"),
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
@@ -177,6 +180,7 @@ impl Warning {
         match self {
             Warning::Library(w) => w.to_diagnostic(),
             Warning::CouldBeConst(w) => could_be_const_diagnostic(w),
+            Warning::Reported(said) => said.to_diagnostic(),
             Warning::Unavailable(w) => as_warning(w.to_diagnostic()),
             Warning::CantRun(w) => as_warning(w.to_diagnostic()),
             Warning::NeedlessCast(span) => Diagnostic::hint("this conversion isn't needed")

@@ -142,6 +142,7 @@ fn warnings(main: &Path) -> Vec<String> {
                 format!("{} {name} as {imported}", w.kind())
             }
             Warning::CouldBeConst(_)
+            | Warning::Reported(_)
             | Warning::Unavailable(_)
             | Warning::CantRun(_)
             | Warning::NeedlessCast(_)

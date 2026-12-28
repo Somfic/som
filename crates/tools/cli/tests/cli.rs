@@ -56,13 +56,13 @@ fn a_failure_in_a_closure_names_the_function_its_written_in() {
     );
 }
 
-/// With `--stack`, a failure says how the program got there, and `stack::here()` gives the same.
+/// With `--stack`, a failure says how the program got there, and `meta::stack()` gives the same.
 #[test]
 fn a_stack_is_known_only_with_the_flag() {
     let dir = tempfile::tempdir().unwrap();
-    let source = "use som::io\nuse som::stack\n\n\
+    let source = "use som::io\nuse som::meta\n\n\
                   struct Noisy {}\n\
-                  impl Drop for Noisy {\n    fn drop(&mut self) = io::println(\"{stack::here().len} deep\")\n}\n\
+                  impl Drop for Noisy {\n    fn drop(&mut self) = io::println(\"{meta::stack().len} deep\")\n}\n\
                   fn check(n: i32) {\n    let _noisy = Noisy {}\n    assert(n < 3, \"too much\")\n}\n\
                   fn each<T>(all: &[T], f: fn(&T)) {\n    for x in all { f(x) }\n}\n\
                   fn main() {\n    each(&[1, 5], x => check(*x))\n}\n";
@@ -88,8 +88,8 @@ fn a_deep_stack_is_cut_short_and_a_threads_is_its_own() {
     assert_eq!(printed.lines().count(), 52, "{printed}");
     assert!(printed.ends_with("  and 51 more\n"), "{printed}");
 
-    let threads = "use som::io\nuse som::stack\n\n\
-                   fn depth() -> usize = stack::here().len\n\n\
+    let threads = "use som::io\nuse som::meta\n\n\
+                   fn depth() -> usize = meta::stack().len\n\n\
                    fn main() {\n    let mut total: usize = 0\n    \
                    for i in 0..50 {\n        let mut job = @task depth()\n        total = total +| job.wait()\n    }\n    \
                    io::println(\"{total >= 50} {depth()}\")\n}\n";

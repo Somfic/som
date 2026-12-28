@@ -880,4 +880,21 @@ mod published {
         assert_eq!(hint.message, "checked as the program runs: it isn't known to be inside");
         assert_eq!((hint.range.start.line, hint.range.start.character), (1, 44));
     }
+
+    /// `@meta::warn("…")`, with where what says it is called from beside it.
+    #[test]
+    fn what_code_has_the_compiler_say_is_shown() {
+        let (_dir, _, analysis) = crate::test_support::analyzed(
+            "use som::meta\n\nfn check(n: i32) { if n > 4 { meta::warn(\"{n} is a lot\") } }\n\n@check(7)\n\nfn main() {}\n",
+        );
+        let said: Vec<Diagnostic> =
+            diagnostics_by_file(&analysis, &HashSet::new(), "main.som").into_values().flatten().collect();
+        let warning = said.iter().find(|d| d.severity == Some(DiagnosticSeverity::WARNING)).expect("a warning");
+        assert!(warning.message.starts_with("7 is a lot"), "{warning:?}");
+        assert_eq!(warning.range.start.line, 2);
+        // Itself, then the call.
+        let places = warning.related_information.as_ref().expect("where it's called");
+        let lines: Vec<u32> = places.iter().map(|p| p.location.range.start.line).collect();
+        assert_eq!(lines, [2, 4]);
+    }
 }

@@ -356,7 +356,7 @@ struct CheckArgs {
     profile: Option<String>,
 
     /// Keep track of the calls going on, so a failure prints how the program got there, and
-    /// `stack::here()` gives them. It takes time: code that's mostly calls is up to about twice as slow
+    /// `meta::stack()` gives them. It takes time: code that's mostly calls is up to about twice as slow
     #[arg(long)]
     stack: bool,
 

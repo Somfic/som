@@ -1,0 +1,13 @@
+// expect: exit 7
+use som::meta
+
+/// Called as the program runs, there's no compiler to say it: nothing happens.
+fn check(n: i32) -> i32 {
+    if n > 4 { meta::warn("{n} is a lot") }
+    if n > 5 { meta::error("{n} is too much") }
+    n
+}
+
+@const FINE = check(3)
+
+fn main() -> i32 = check(FINE + 4)

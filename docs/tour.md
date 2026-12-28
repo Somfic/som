@@ -549,7 +549,7 @@ failed at main.som:10:5 in check: too much
   from main.som:16:5 in main
 ```
 
-`stack::here()`, of `som::stack`, gives the same calls as a `List<Location>`, to log them, say. Keeping track of them makes code that's mostly calls up to about twice as slow, so without `--stack` nothing does, and the list is empty.
+`meta::stack()`, of `som::meta`, gives the same calls as a `List<Location>`, to log them, say. Keeping track of them makes code that's mostly calls up to about twice as slow, so without `--stack` nothing does, and the list is empty.
 
 ## 11. Ownership and references
 

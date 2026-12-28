@@ -1835,6 +1835,19 @@ False errors (safe, but rejected):
 - [x] **A `@const` or `@f()` in a branch left out for this system crashes the compiler.** `fn main() { @if WINDOWS { let a = @const f() } }`, on a Mac: `names.rs`, "every constant is defined". So does `@if MACOS { } else { @panic("only mac") }`. Expected: the branch is skipped, as without the `@const`.
 - [ ] **A constant of a function isn't found as an array's length.** `@const A = f()` in `main`, then `[0; A]`: "cannot find type `A`". At the top level it works. Workaround: put the constant there.
 - [ ] **`@const` before what isn't a call is refused at the top level**: "a constant needs a name", though `@const f(x)` in a function is a value.
-- [ ] **An error while compiling in a generic function doesn't say which call asked for it.** `@if N > 4 { @panic("no room for {N}") }` in `size<N>` points inside `size`, not at the program's `size<9>()`. Expected: both, first the call.
+- [x] **An error while compiling in a generic function doesn't say which call asked for it.** `@if N > 4 { @panic("no room for {N}") }` in `size<N>` points inside `size`, not at the program's `size<9>()`. Expected: both, first the call.
 - [ ] **What failed is printed to the program's output**, by `print_failure`'s `printf`, not to its errors (stderr).
 - [ ] The packages (`wgpu`, `image`, `ecs`, …) and `~/tria` still write `@fail`: `panic(…)`.
+
+### Found adding `som::meta` (2026-12-28)
+
+- [ ] **What a call in a type or an `@for`'s list warns of isn't said.** `[u8; @len(3)]`, where `len` calls `meta::warn`: nothing is shown, as those are worked out before the program is checked, apart from the rest. Its errors are. Expected: said once, with the others.
+- [ ] **An error in a call in a type points at the function's own first line as what's being worked out**, "while working out `len`" at `fn len(…)`, not at the `@len(12)` in the type.
+- [ ] `meta`: where the call being worked out is, `Location::caller()`, for a check to say something of an argument; a type's fields and attributes as values; `@deprecated("use …")` above a function, said where it's called; a fix with a message, which an editor can apply.
+- [ ] `--stack` builds the program whole, so with packages it isn't built incrementally: frames over several C files would let `som run` have it on by default at `-O0` and `-O1`. What it costs as it runs: 1.0 to 1.7 times.
+
+### Packages (2026-12-28)
+
+- [ ] **`@prelude.som`: what a package gives every file of a program that uses it, with no `use`.** Beside `@package.som`, written as `std/prelude.som` is: `pub use grid::Grid`, `pub use grid::cell`. With `package("grid", "0.1")` in a program's `@package.som`, `Grid` and `cell(…)` are then named alone in each of its files, as the standard library's prelude is.
+  To decide: two packages giving the same name (an error where it's used, naming both, rather than the order they're listed in deciding); a program's own name or `use` goes before a package's, and the standard library's prelude can't be replaced; only for the packages a program names itself, not those its packages use; whether a program can leave one out, `package("grid", "0.1", prelude: false)` or so; whether a program's own `@prelude.som` is for its own files too.
+  Also: `som api` counts it, as adding a name to it can clash in a program; hover and go to definition say which package a name is from; and the unused-`use` hint says `use grid::Grid` isn't needed.

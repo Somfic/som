@@ -1,4 +1,4 @@
-//! `--stack`: which calls are going on, for `som::stack` and what a failure prints. Each function that
+//! `--stack`: which calls are going on, for `meta::stack` and what a failure prints. Each function that
 //! calls something has a frame, a local of its C function, linked to its caller's while it runs, and
 //! writes where each call is in it before making it. A thread has its own.
 //!
@@ -13,7 +13,7 @@ use som_mir::{Body, Function, Mir, Rvalue, StatementKind};
 
 const RUNTIME: &str = include_str!("stack.c");
 
-/// What `som::stack` asks in a program built without `--stack`: there are no frames.
+/// What `meta::stack` asks in a program built without `--stack`: there are no frames.
 const NONE: &str = "void* som_stack_up(void* frame) { (void)frame; return 0; }
 uint8_t* som_stack_file(void* frame) { (void)frame; return 0; }
 uint8_t* som_stack_function(void* frame) { (void)frame; return 0; }

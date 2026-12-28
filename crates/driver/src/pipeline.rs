@@ -57,6 +57,8 @@ pub(crate) struct Passes<'a> {
     pub apart: Option<Apart>,
     /// The base's shaders, for a program after one.
     pub shaded: &'a [(som_mir::FuncId, crate::Shader)],
+    /// What the base has the compiler say.
+    pub said: &'a [som_comptime::Said],
     /// The function each shader made was made of, in their order.
     pub entries: Vec<som_mir::FuncId>,
 }
@@ -109,6 +111,7 @@ impl<'a> Passes<'a> {
             part: None,
             apart: None,
             shaded: &[],
+            said: &[],
             entries: Vec::new(),
         }
     }
@@ -344,8 +347,17 @@ impl<'a> Passes<'a> {
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
         if self.errors.is_empty() {
-            let ran = time("comptime", || som_comptime::run(&mut mir));
-            self.report(ran.into_iter().map(Error::Comptime))?;
+            // Said of the program, where it says it or uses what does: a package's of itself is its
+            // author's to see.
+            let programs = program_files(ast);
+            let own = |span: &som_base::Span| programs.contains(span.source.identifier());
+            let ran = time("comptime", || som_comptime::run(&mut mir, &own));
+            let said = som_comptime::of_program(&mir, self.said.iter().cloned().chain(ran.said), &own);
+            self.warnings.extend(said.into_iter().map(Warning::Reported));
+            self.report(ran.errors.into_iter().map(|mut e| {
+                e.point_into(own);
+                Error::Comptime(e)
+            }))?;
         }
         if self.errors.is_empty() {
             self.warnings.extend(
@@ -1061,7 +1073,7 @@ pub(crate) fn check_bodies(
     // What's worked out while compiling, `@assert(…)` among it.
     if errors.is_empty() {
         mir.pointer_bytes = pointer_bytes;
-        errors.extend(som_comptime::run(&mut mir).into_iter().map(Error::Comptime));
+        errors.extend(som_comptime::run(&mut mir, &|_| false).errors.into_iter().map(Error::Comptime));
     }
     match errors.is_empty() {
         true => Ok(own.unwrap_or_default()),
@@ -1091,6 +1103,18 @@ fn own_files(ast: &som_ast::Ast) -> std::collections::HashSet<&str> {
         .collect();
     (ast.modules.iter())
         .filter(|module| own.contains(&*module.unit))
+        .flat_map(|module| module.files.iter().map(|f| f.identifier()))
+        .collect()
+}
+
+/// The files of the program itself, or of the package that's checked: not of the packages it uses, which
+/// [`own_files`] has too where they're checked with it.
+fn program_files(ast: &som_ast::Ast) -> std::collections::HashSet<&str> {
+    let Some(root) = ast.modules.iter().find(|module| module.name.is_empty()) else {
+        return own_files(ast);
+    };
+    (ast.modules.iter())
+        .filter(|module| module.unit == root.unit)
         .flat_map(|module| module.files.iter().map(|f| f.identifier()))
         .collect()
 }

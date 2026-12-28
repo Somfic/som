@@ -14,7 +14,7 @@ extern {
 
 /// Where each call going on is, from the one of this function out to `main`'s. None without
 /// `--stack`.
-pub fn here() -> List<Location> {
+pub fn stack() -> List<Location> {
     let mut found: List<Location> = List::empty()
     // This function's own is the first.
     let mut frame = som_stack_up(mem::null())
@@ -27,11 +27,11 @@ pub fn here() -> List<Location> {
     found
 }
 
-/// How many calls `print_from` prints of a stack that's deeper: a recursion that doesn't end.
+/// How many calls `print_stack_from` prints of a stack that's deeper: a recursion that doesn't end.
 @const PRINTED: u32 = 50
 
 /// Prints the calls that led to what's at `at`, each with where it is, if they're known.
-pkg fn print_from(at: &Location) {
+pkg fn print_stack_from(at: &Location) {
     let mut frame = som_stack_up(mem::null())
     // Those made since, to say so.
     while frame != mem::null() && !is_at(frame, at) { frame = som_stack_up(frame) }

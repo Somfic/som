@@ -1,0 +1,10 @@
+// expect: error Reported
+use som::meta
+
+fn check(n: i32) {
+    if n < 0 { meta::error("{n} is negative") }
+}
+
+@check(-1)
+
+fn main() {}

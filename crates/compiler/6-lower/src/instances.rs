@@ -342,6 +342,7 @@ impl<'a> Lowerer<'a> {
             return id;
         }
         let (_, owner) = &key;
+        let instance = owner.as_ref().and_then(|key| self.instances.get(key)).copied();
         let constant = &self.ast.consts[c];
         let def = self.names.const_def(c);
         let subst = self.owner_subst(owner);
@@ -359,6 +360,9 @@ impl<'a> Lowerer<'a> {
         let span = self.ast.consts.span(c).clone();
         let id = (self.mir.funcs).alloc(internal_function(name, Vec::new(), ret, span));
         self.queue.push((id, Job::Init(c, owner.clone())));
+        if let Some(instance) = instance {
+            self.mir.inits_in.insert(id, instance);
+        }
         self.inits.insert(key, id);
         // Even if nothing uses its value: `@assert(…);` in a function.
         self.mir.checks.push(id);

@@ -112,6 +112,8 @@ pub struct Mir {
     /// Those of a base the program runs that aren't, as nothing did when the base was compiled:
     /// they're compiled with the program.
     pub also: HashSet<FuncId>,
+    /// The initializers in a generic function's instances: which instance, `size<9>`.
+    pub inits_in: HashMap<FuncId, FuncId>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -156,6 +158,7 @@ impl Mir {
             profile_only: None,
             compiled: Arc::default(),
             also: HashSet::new(),
+            inits_in: HashMap::new(),
             struct_index: HashMap::new(),
         }
     }

@@ -1,15 +1,95 @@
 use crate::limits::{DEPTH_LIMIT, STEP_LIMIT};
 use som_base::message::code;
+use som_mir::FuncId;
 use som_base::{Diagnostic, Fix, Label, Span, msg};
 
 /// One step of the code running while compiling, from the innermost out: a call, at `span`,
-/// working out `name`; last, the `@const` being worked out, at its declaration.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// working out `name`; then the `@const` being worked out, at its declaration; last, where the generic
+/// function it's in is used.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Working {
     pub name: String,
     pub span: Span,
-    /// A call of function `name`, rather than the constant `name`.
-    pub call: bool,
+    pub step: Step,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Step {
+    /// A call of function `name`.
+    Call,
+    /// The constant `name`.
+    Constant,
+    /// A use of the generic function `name`, `size<9>`, for which it's worked out.
+    Instance,
+}
+
+/// What code running while compiling has the compiler say: `@meta::warn("…")`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Said {
+    pub level: Level,
+    pub message: String,
+    pub span: Span,
+    pub trace: Vec<Working>,
+    /// The generic function's instance it's in, if it is in one.
+    pub instance: Option<FuncId>,
+    /// Where to point instead of `span`: see [`ComptimeError::point_into`].
+    pub at: Option<Span>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Level {
+    Error,
+    Warning,
+    Hint,
+}
+
+impl Said {
+    /// Points at the innermost place that's `own`, the program's rather than a package's: `false` if
+    /// there's none.
+    pub fn point_into(&mut self, own: impl Fn(&Span) -> bool) -> bool {
+        let found = innermost(&self.span, &self.trace, own);
+        self.at = found.clone().filter(|at| *at != self.span);
+        found.is_some()
+    }
+
+    /// What to order several by: where each points, and for one said of several uses of what it's in,
+    /// theirs.
+    pub fn place(&self) -> Vec<(String, usize)> {
+        let at = self.at.as_ref().unwrap_or(&self.span);
+        std::iter::once(at)
+            .chain(self.trace.iter().map(|w| &w.span))
+            .map(|span| (span.source.identifier().to_string(), span.start_offset))
+            .collect()
+    }
+
+    pub fn to_diagnostic(&self) -> Diagnostic {
+        let message = self.message.as_str();
+        let d = match self.level {
+            Level::Error => Diagnostic::error(message),
+            Level::Warning => Diagnostic::warning(message),
+            Level::Hint => Diagnostic::hint(message),
+        };
+        let d = d.with_label(Label::primary(self.span.clone(), "said here, while compiling"));
+        point_at(with_trace(d, &self.span, &self.trace, true), self.at.as_ref())
+    }
+}
+
+fn innermost(span: &Span, trace: &[Working], own: impl Fn(&Span) -> bool) -> Option<Span> {
+    std::iter::once(span).chain(trace.iter().map(|w| &w.span)).find(|s| own(s)).cloned()
+}
+
+/// `d` with its label at `at` as the one it's about, and first.
+fn point_at(mut d: Diagnostic, at: Option<&Span>) -> Diagnostic {
+    if let Some(at) = at
+        && let Some(i) = d.labels.iter().position(|l| l.span == *at)
+    {
+        for (k, label) in d.labels.iter_mut().enumerate() {
+            label.is_primary = k == i;
+        }
+        let label = d.labels.remove(i);
+        d.labels.insert(0, label);
+    }
+    d
 }
 
 /// Why a `@const`'s value couldn't be worked out. `span` is where running stopped; `trace`
@@ -81,7 +161,11 @@ pub enum ComptimeError {
         message: String,
         span: Span,
         trace: Vec<Working>,
+        /// Where to point instead of `span`: see [`ComptimeError::point_into`].
+        at: Option<Span>,
     },
+    /// `@meta::error("…")`.
+    Reported(Said),
     ConstNotSupported {
         what: &'static str,
         span: Span,
@@ -101,8 +185,23 @@ pub enum ComptimeError {
 }
 
 impl ComptimeError {
+    /// What a check says, `@panic("…")` or `@meta::error("…")`, points at the innermost place that's
+    /// `own`, the program's: one in a package is about the code using it.
+    pub fn point_into(&mut self, own: impl Fn(&Span) -> bool) {
+        match self {
+            ComptimeError::Reported(said) => {
+                said.point_into(own);
+            }
+            ComptimeError::ConstFailed { span, trace, at, .. } => {
+                *at = innermost(span, trace, own).filter(|at| at != span);
+            }
+            _ => {}
+        }
+    }
+
     pub fn to_diagnostic(&self) -> Diagnostic {
         let (d, span, label, trace) = match self {
+            ComptimeError::Reported(said) => return said.to_diagnostic(),
             ComptimeError::Shader(e) => return e.to_diagnostic(),
             ComptimeError::ConstCallsExtern {
                 function,
@@ -235,6 +334,7 @@ impl ComptimeError {
                 message,
                 span,
                 trace,
+                ..
             } => (
                 Diagnostic::error(message.as_str()),
                 span,
@@ -269,35 +369,44 @@ impl ComptimeError {
                 );
             }
         };
-        let mut d = d.with_label(Label::primary(span.clone(), label));
-        // Each place once: recursion calls from the same few places, many times over.
-        let mut shown: Vec<&Working> = Vec::new();
-        for working in trace {
-            // Where it stopped is labelled already.
-            if working.span == *span {
-                continue;
-            }
-            if !shown
-                .iter()
-                .any(|w| w.span == working.span && w.call == working.call)
-            {
-                shown.push(working);
-            }
+        let d = d.with_label(Label::primary(span.clone(), label));
+        let d = with_trace(d, span, trace, !matches!(self, ComptimeError::ConstTooDeep { .. }));
+        match self {
+            ComptimeError::ConstFailed { at, .. } => point_at(d, at.as_ref()),
+            _ => d,
         }
-        for working in &shown {
-            let label = match working.call {
-                true => msg![code(format!("{}(…)", working.name)), " is called here"],
-                false => msg!["while working out ", code(&working.name)],
-            };
-            d = d.with_label(Label::secondary(working.span.clone(), label));
-        }
-        let calls = trace.iter().filter(|w| w.call).count();
-        let shown_calls = shown.iter().filter(|w| w.call).count();
-        if calls > shown_calls && !matches!(self, ComptimeError::ConstTooDeep { .. }) {
-            d = d.with_hint(format!("it was {calls} calls deep"));
-        }
-        d
     }
+}
+
+/// `d`, of what's at `span`, with how running got there, and with `depth`, how deep it was if not
+/// each call is shown.
+fn with_trace(mut d: Diagnostic, span: &Span, trace: &[Working], depth: bool) -> Diagnostic {
+    // Each place once: recursion calls from the same few places, many times over.
+    let mut shown: Vec<&Working> = Vec::new();
+    for working in trace {
+        // Where it stopped is labelled already.
+        if working.span == *span {
+            continue;
+        }
+        if !shown.iter().any(|w| w.span == working.span && w.step == working.step) {
+            shown.push(working);
+        }
+    }
+    for working in &shown {
+        let label = match working.step {
+            Step::Call => msg![code(format!("{}(…)", working.name)), " is called here"],
+            Step::Constant => msg!["while working out ", code(&working.name)],
+            Step::Instance => msg![code(&working.name), " is used here"],
+        };
+        d = d.with_label(Label::secondary(working.span.clone(), label));
+    }
+    let is_call = |w: &&Working| w.step == Step::Call;
+    let calls = trace.iter().filter(is_call).count();
+    let shown_calls = shown.iter().filter(|w| is_call(w)).count();
+    if depth && calls > shown_calls {
+        d = d.with_hint(format!("it was {calls} calls deep"));
+    }
+    d
 }
 
 /// Where `op` is in `lhs op rhs` at `span`: the last one outside brackets and quotes, with

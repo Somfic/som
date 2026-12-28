@@ -1,4 +1,4 @@
-// The calls going on, for `som::stack`: with `--stack`, each function links a frame of its own in
+// The calls going on, for `meta::stack`: with `--stack`, each function links a frame of its own in
 // while it runs, and says in it where the call it's making is.
 
 typedef struct som_stack_frame {

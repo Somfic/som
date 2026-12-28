@@ -55,6 +55,8 @@ pub(crate) struct Base {
     pub(crate) mir: Mir,
     pub(crate) kept: Kept,
     pub(crate) shaders: Vec<(FuncId, Shader)>,
+    /// What its generic functions have the compiler say, each for the types it was made with.
+    pub(crate) said: Vec<som_comptime::Said>,
     /// Not of one that's only checked after ([`Incremental::check`]).
     pub(crate) compiled: Option<Compiled>,
 }
@@ -320,7 +322,11 @@ impl Base {
         let borrows = time_in(named, "borrowcheck", || {
             pipeline::borrow_errors(&front.ast, &mir, Vec::new())
         });
-        if !borrows.is_empty() || !time_in(named, "comptime", || som_comptime::run(&mut mir)).is_empty() {
+        if !borrows.is_empty() {
+            return Ok(None);
+        }
+        let ran = time_in(named, "comptime", || som_comptime::run(&mut mir, &|_| false));
+        if !ran.errors.is_empty() {
             return Ok(None);
         }
         // The C is of the functions as they're optimized, and the shaders of them as they were lowered.
@@ -345,7 +351,7 @@ impl Base {
         };
         let mut session = session.clone();
         *session.typeck.table_mut() = mir.types.unerased();
-        Ok(Some(Base { session, mir, kept: apart.kept, shaders, compiled }))
+        Ok(Some(Base { session, mir, kept: apart.kept, shaders, said: ran.said, compiled }))
     }
 
     /// The program at `path` checked after it. `None` if it can't be gone on from.
@@ -354,6 +360,7 @@ impl Base {
         passes.library = Some(&self.session);
         passes.part = Some(Part::After(som_lower::Base { kept: &self.kept, mir: &self.mir }));
         passes.shaded = &self.shaders;
+        passes.said = &self.said;
         let checked = checked(path, options, &self.session, &mut passes);
         if passes.apart.as_ref().is_some_and(|apart| apart.stale) {
             return Ok(None);

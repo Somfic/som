@@ -1,5 +1,5 @@
 // expect: exit 0
-use som::stack
+use som::meta
 
 /// Without `--stack` nothing keeps track of the calls: there are none to give.
-fn main() -> i32 = stack::here().len as i32
+fn main() -> i32 = meta::stack().len as i32

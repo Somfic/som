@@ -1,0 +1,17 @@
+//! What a program or package has the compiler say of the code using it, in the terminal and in an
+//! editor: called while compiling, `@meta::warn("…")`. Where a package says it, it's shown where
+//! the program calls or uses what does. Called as the program runs, these do nothing.
+
+extern {
+    fn som_compiler_say(level: i32, message: cstr)
+}
+
+/// An error: the program doesn't compile. What's after it is still run, so that everything wrong can be
+/// said at once; `@panic("…")` stops there.
+pub fn error(message: string) = som_compiler_say(0, message.c_str)
+
+/// A warning: the program compiles, but very likely isn't what was meant.
+pub fn warn(message: string) = som_compiler_say(1, message.c_str)
+
+/// A hint: nothing's wrong, but something could be better. An editor shows it, and `som check --hints`.
+pub fn hint(message: string) = som_compiler_say(2, message.c_str)

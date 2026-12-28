@@ -70,7 +70,7 @@ enum Piece {
     Mir(Mir),
     Functions(Vec<Option<Function>>),
     Kept(som_lower::Kept),
-    Shaders(Vec<(FuncId, Shader)>),
+    Shaders((Vec<(FuncId, Shader)>, Vec<som_comptime::Said>)),
     Code(som_codegen::Base),
     Symbols(SymbolsRead),
 }
@@ -149,7 +149,7 @@ pub(crate) fn write(path: &Path, key: &str, files: &Files, mut begun: Begun, bas
         codec().serialize(&rest)
     })));
     puts.push((Kind::Kept, Box::new(|| codec().serialize(&base.kept))));
-    puts.push((Kind::Shaders, Box::new(|| codec().serialize(&base.shaders))));
+    puts.push((Kind::Shaders, Box::new(|| codec().serialize(&(&base.shaders, &base.said)))));
     puts.push((Kind::Code, Box::new(|| codec().serialize(&compiled.code))));
     puts.push((Kind::Symbols, Box::new(|| codec().serialize(&libraries::symbols_read()))));
     let rest = begun.put(&puts).map_err(std::io::Error::other)?;
@@ -289,6 +289,7 @@ fn assemble(head: Head, pieces: impl Iterator<Item = Piece>, options: &Options) 
     units.push(functions);
     let session = Session::of(ast, resolved?, typeck, options.toolchain.clone(), (head.units, head.std_types), lowered, head.files.opened.clone());
     let mut mir: Mir = mir?;
+    let (shaders, said) = shaders?;
     mir.funcs = Arena::from_slots(units);
-    Some((head.files, Base { session, mir, kept: kept?, shaders: shaders?, compiled: Some(Compiled { code: code?, objects: head.objects }) }))
+    Some((head.files, Base { session, mir, kept: kept?, shaders, said, compiled: Some(Compiled { code: code?, objects: head.objects }) }))
 }

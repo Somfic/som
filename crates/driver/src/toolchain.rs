@@ -134,7 +134,7 @@ pub struct Toolchain {
     /// `--profile=<pattern>`: only the functions whose name holds `pattern` are timed (the frames
     /// and the GPU's passes still are). All of them with none.
     pub profile_only: Option<String>,
-    /// `--stack`: each function keeps track of the calls it makes, for `som::stack` and what a failure
+    /// `--stack`: each function keeps track of the calls it makes, for `meta::stack` and what a failure
     /// prints. Only code generation looks at it.
     pub stack: bool,
     /// `--check-proofs`: what the prover showed is checked again as the program runs, and it

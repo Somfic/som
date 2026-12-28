@@ -4,7 +4,7 @@
 
 use crate::machine::Machine;
 use crate::memory::Byte;
-use crate::{Loc, Stop, Value, count, out_of_bounds, pointer, printf, unsupported};
+use crate::{ComptimeError, Level, Loc, Said, Stop, Value, count, out_of_bounds, pointer, printf, unsupported};
 use som_base::Span;
 
 type Native = fn(&mut Machine<'_, '_>, &[Value], &Span) -> Result<Value, Stop>;
@@ -20,6 +20,7 @@ const NATIVES: &[(&str, Native)] = &[
     ("puts", puts),
     ("putchar", putchar),
     ("getchar", getchar),
+    ("som_compiler_say", say),
 ];
 
 /// Whether what's printed while compiling is shown: not in an editor, whose stdout and
@@ -46,7 +47,7 @@ pub(crate) fn is_native(name: &str) -> bool {
 /// Whether C function `name` is done here and changes nothing: not one that prints or
 /// reads, which done while compiling is done then and not when the program runs.
 pub(crate) fn changes_nothing(name: &str) -> bool {
-    is_native(name) && !["printf", "puts", "putchar", "getchar"].contains(&name)
+    is_native(name) && !["printf", "puts", "putchar", "getchar", "som_compiler_say"].contains(&name)
 }
 
 impl Machine<'_, '_> {
@@ -148,6 +149,37 @@ fn putchar(_: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> 
     let c = count(&args[0], span)?;
     print(&[c as u8]);
     Ok(Value::Int(c as i128))
+}
+
+/// `meta::error("…")`, `warn` and `hint`: kept, to be said where the program calls it.
+fn say(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
+    let level = match args[0] {
+        Value::Int(0) => Level::Error,
+        Value::Int(1) => Level::Warning,
+        _ => Level::Hint,
+    };
+    let message = m.c_text(&target(&args[1], span)?, span)?;
+    let trace = m.trace();
+    let said = Said {
+        level,
+        message: String::from_utf8_lossy(&message).into_owned(),
+        span: m.blame(span.clone()),
+        trace: trace[m.std_frames().min(trace.len())..].to_vec(),
+        instance: m.frames.first().and_then(|f| m.mir().inits_in.get(&f.func)).copied(),
+        at: None,
+    };
+    match level {
+        Level::Error => {
+            let mut said = said;
+            if let Some(instance) = said.instance {
+                said.trace.extend(m.state.uses.of(m.state.mir, instance));
+            }
+            m.state.errors.push(ComptimeError::Reported(said));
+        }
+        _ if m.state.said.contains(&said) => {}
+        _ => m.state.said.push(said),
+    }
+    Ok(Value::Unit)
 }
 
 /// The end of the input: while compiling there's none.

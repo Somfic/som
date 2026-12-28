@@ -16,7 +16,7 @@ impl Machine<'_, '_> {
             .map(|frame| Working {
                 name: self.mir().funcs[frame.func].name.clone(),
                 span: frame.call_span.clone(),
-                call: true,
+                step: Step::Call,
             })
             .collect();
         // One with no name is the line it's on: nothing to add.
@@ -26,7 +26,7 @@ impl Machine<'_, '_> {
             trace.push(Working {
                 name: const_name(self.mir(), first.func),
                 span: first.call_span.clone(),
-                call: false,
+                step: Step::Constant,
             });
         }
         trace

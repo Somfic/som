@@ -19,13 +19,15 @@ mod natives;
 mod numbers;
 mod printf;
 mod suggest;
+mod uses;
 
-pub use error::{ComptimeError, Working};
+pub use error::{ComptimeError, Level, Said, Step, Working};
 pub use foreign::{opened, opened_since, times_opened};
 pub use limits::STEP_LIMIT;
 pub use memory::struct_layouts;
 pub use natives::hide_printing;
 pub use suggest::{CouldBeConst, could_be_const};
+pub use uses::of_program;
 
 use machine::Machine;
 use som_base::Span;
@@ -52,6 +54,9 @@ pub fn list(mir: &Mir, init: FuncId) -> Result<Option<Vec<Const>>, Vec<ComptimeE
     let result = machine.run(init);
     let trace = machine.trace();
     let result = result.and_then(|value| machine.items(&value, mir.funcs[init].ret, &span));
+    if result.is_ok() && !machine.state.errors.is_empty() {
+        return Err(deduplicated(state.errors));
+    }
     match result {
         Ok(None) => Ok(None),
         Ok(Some((element, values))) => {
@@ -158,7 +163,8 @@ fn measures(mir: &mut Mir) {
 
 /// Works out every initializer the program uses, and puts their values in its place. If
 /// one can't be worked out, says why, and leaves the program as it was.
-pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
+/// What's in a generic function is said with where it's used, by code that's `own`, the program's, if any is.
+pub fn run(mir: &mut Mir, own: &dyn Fn(&Span) -> bool) -> Ran {
     measures(mir);
     // `@const assert(…);`, each run for what it checks; then each constant something uses.
     let mut wanted = mir.checks.clone();
@@ -176,15 +182,16 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
         }
     }
     let mut state = State::new(mir);
+    state.uses = uses::Uses::by(own);
     for init in wanted {
         let _ = state.init(init);
     }
     let State {
-        results, errors, ..
+        results, errors, said, ..
     } = state;
     let errors = deduplicated(errors);
     if !errors.is_empty() {
-        return errors;
+        return Ran { errors, said };
     }
     let mut consts: Vec<(FuncId, ConstKind)> = (results.iter())
         .filter_map(|(&init, value)| Some((init, value.clone()?)))
@@ -205,7 +212,14 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
             }
         }
     }
-    errors
+    Ran { errors, said }
+}
+
+/// What [`run`] finds.
+pub struct Ran {
+    pub errors: Vec<ComptimeError>,
+    /// The warnings and hints the program or its packages have the compiler say, for [`of_program`].
+    pub said: Vec<Said>,
 }
 
 /// The same error, said the same way, once: copies of an `@for` around items share where
@@ -227,6 +241,10 @@ struct State<'m> {
     /// The initializers being worked out, outermost first.
     running: Vec<FuncId>,
     errors: Vec<ComptimeError>,
+    /// What it had the compiler say that isn't an error.
+    said: Vec<Said>,
+    /// Where generic functions are used.
+    uses: uses::Uses<'m>,
     /// The file a relative path is from, when it isn't the one whose code is worked out: a
     /// call in a type, `[u8; @File::size("a.ch8")]`, is from where it's needed.
     origin: Option<std::path::PathBuf>,
@@ -239,6 +257,8 @@ impl<'m> State<'m> {
             results: HashMap::new(),
             running: Vec::new(),
             errors: Vec::new(),
+            said: Vec::new(),
+            uses: uses::Uses::by(&|_| false),
             origin: None,
         }
     }
@@ -305,6 +325,10 @@ impl<'m> State<'m> {
                 None
             }
             Err(Stop::Report(fault, span)) => {
+                let mut trace = trace;
+                if let Some(&instance) = mir.inits_in.get(&init) {
+                    trace.extend(self.uses.of(mir, instance));
+                }
                 self.errors.push(fault.into_error(span, trace));
                 None
             }
@@ -336,7 +360,7 @@ impl State<'_> {
         trace.push(Working {
             name: call.to_string(),
             span: span.clone(),
-            call: false,
+            step: Step::Constant,
         });
         let result = result.map(|value| machine.bake(&value, mir.funcs[func].ret));
         match result {
@@ -514,6 +538,7 @@ impl Fault {
                 message,
                 span,
                 trace,
+                at: None,
             },
         }
     }

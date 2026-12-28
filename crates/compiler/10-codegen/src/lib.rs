@@ -88,6 +88,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool, stack: bool) -> Result<String, Co
     c.line(hot::runtime(mir));
     c.line(clock::runtime(mir, profiling));
     c.line(stack::runtime(mir, stack));
+    c.line(runtime::compiler(mir));
     if profiling {
         c.profile_runtime();
     }
