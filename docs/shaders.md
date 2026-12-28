@@ -244,6 +244,32 @@ sprites.draw_counted(&mut gpu, &mut target, &square, Sprites { alive: pool.alive
 its range of indices is written with the uniforms, and the GPU copies the count in, before the
 draw's pass.
 
+### Many meshes in one draw
+
+Meshes of one corner struct are all in one buffer on the GPU, and the indices of every mesh in another, so a list of
+them is drawn by one call. `push` gives the number of the mesh's first instance, by which the vertex shader finds what's
+of its own, in a buffer with an item for each:
+
+```som
+let mut draws: wgpu::Draws<Corner> = gpu.draws()
+for thing in &things {
+    let _at = draws.push(&thing.mesh, 1)
+    placed.push(thing.place)
+}
+let places = gpu.upload(placed.as_slice())
+gpu.choose(&mut draws, (i) => if seen(camera, places.clamped(i)) { 1 } else { 0 })   // if some are out of sight
+lit.draw_all(&mut gpu, wgpu::SCREEN, &mut draws, Scene { camera, places })
+```
+
+Drawing 10000 meshes so takes the CPU 0.3 ms, and one by one 5 ms. `choose` runs a kernel that says how often each is
+drawn, so what's out of sight is left out by the GPU itself. With textures found in the list of them by what's in a buffer,
+the meshes can each have a material of their own.
+
+- A list has where its meshes are and doesn't keep them: a mesh dropped while a list has it is drawn as whatever is there next.
+- A `moving_mesh` has a buffer of its own, and is drawn on its own.
+- A browser has no call for many draws at once, so they're recorded one by one there, still as the GPU chose them. Where
+  `gpu.chooses_draws` is false, `choose` does nothing and all are drawn.
+
 What still fails when it's drawn: the same material to two kinds of texture (a `blank` one
 and a `Layer`, or ones of different formats or samples), and a texture drawn to and read by
 the same draw.
@@ -836,8 +862,8 @@ The translation is MIR → WGSL, function by function:
 
 - A vertex shader without a fragment shader written as a closure; `gpu::Shaders` drawn to
   depths.
-- Index buffers of `u16`s, more than one vertex buffer, culling; counted draws of a range of
-  indices or meshes chosen on the GPU (`multi_draw_indirect`).
+- Index buffers of `u16`s, more than one vertex buffer; a number of draws the GPU counts, in place of leaving some
+  of a list's out (`choose`).
 - The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).
 
 ## Next
