@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "som-cli"
-version = "0.1.0"
+version = "0.52.8"
 dependencies = [
  "clap",
  "inferno",
