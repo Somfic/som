@@ -640,3 +640,44 @@ jobs:
       - run: gh release upload "$TAG" som-*.tar.gz som-*.zip --clobber
 
       - run: gh release edit "$TAG" --draft=false
+
+  # The Nix package, in the binary cache, so `nix run github:Somfic/som` downloads som instead of building it. Of the
+  # release, and of main as it was released, whose version is 0.1.0: what changes main's package makes a release, so
+  # main's is there too. After `publish`, so one that doesn't build holds up no release.
+  # Only where the repository's variable CACHIX_CACHE names a cache, which the secret CACHIX_AUTH_TOKEN may write to.
+  nix:
+    name: nix (${{ matrix.os }})
+    needs: [release, publish]
+    if: needs.release.outputs.released == 'true' && vars.CACHIX_CACHE != ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.ref }}
+          fetch-depth: 2 # the version's commit, and main's before it
+
+      - uses: cachix/install-nix-action@v32
+
+      # Only som is pushed, below: not each crate it's built from.
+      - uses: cachix/cachix-action@v18
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Build and push
+        env:
+          CACHE: ${{ vars.CACHIX_CACHE }}
+        run: |
+          nix build -L .#som -o release
+          cachix push "$CACHE" ./release
+          git checkout --quiet HEAD^
+          nix build -L .#som -o main
+          cachix push "$CACHE" ./main

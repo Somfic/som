@@ -6,16 +6,15 @@
   makeWrapper,
   zig,
   gitMinimal,
-  # What's added to the version for source that isn't a release's, whose Cargo.toml says 0.1.0 (`.github/set-version.sh`).
-  versionSuffix ? "",
 }:
 let
   root = ../.;
-  released = (lib.importTOML (root + "/crates/tools/cli/Cargo.toml")).package.version;
 in
 rustPlatform.buildRustPackage {
   pname = "som";
-  version = released + lib.optionalString (released == "0.1.0") versionSuffix;
+  # A release's, or 0.1.0 on main (`.github/set-version.sh`). Not which commit it is: each would be a package of its own,
+  # and none in the binary cache.
+  version = (lib.importTOML (root + "/crates/tools/cli/Cargo.toml")).package.version;
 
   src = lib.fileset.toSource {
     inherit root;
@@ -25,11 +24,16 @@ rustPlatform.buildRustPackage {
       (root + "/crates")
       (root + "/std")
       (root + "/.github/hello")
-      # In the workspace, so cargo reads its manifest. Its programs aren't needed.
+      # In the workspace, so cargo reads its manifest.
       (root + "/tests/Cargo.toml")
-      (root + "/tests/src")
     ];
   };
+
+  # The corpus isn't built, but cargo wants it to have a file: an empty one, so a changed test isn't a changed som.
+  postPatch = ''
+    mkdir -p tests/src
+    touch tests/src/lib.rs
+  '';
 
   cargoLock.lockFile = root + "/Cargo.lock";
   cargoBuildFlags = [ "-p" "som-cli" ];

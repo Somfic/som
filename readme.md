@@ -184,8 +184,10 @@ raylib::close_window()
 
 ## Getting started
 
-With [Nix](https://nixos.org/), `nix run github:Somfic/som -- run hello` builds som and runs it, and
-`nix profile install github:Somfic/som` installs it. Each [release](https://github.com/Somfic/som/releases) has it built for Linux,
+With [Nix](https://nixos.org/), `nix run github:Somfic/som -- run hello` runs som, and
+`nix profile install github:Somfic/som` installs it. Nix asks whether to use som's binary cache: say yes, or it
+builds som itself, which takes a few minutes. If it says you aren't a trusted user, run
+`cachix use som` first. Each [release](https://github.com/Somfic/som/releases) has it built for Linux,
 macOS and Windows.
 
 Build the compiler with `cargo build --release`. That gives `target/release/som`, which needs a C

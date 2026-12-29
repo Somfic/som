@@ -1,6 +1,12 @@
 {
   description = "The som programming language";
 
+  # som already built, by CI (`nix` in ci.yaml). Nix asks before it uses it.
+  nixConfig = {
+    extra-substituters = [ "https://som.cachix.org" ];
+    extra-trusted-public-keys = [ "som.cachix.org-1:ddzZ+rqeUMWrhff5MljC0I50wvAm98zhTr/n5JZIVoo=" ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     rust-overlay = {
@@ -38,9 +44,7 @@
             hash = "sha256-EqCfKYOPPPlxO6SxDswmlY6T1+D3kppL/y1vWIdDpKQ=";
           };
         });
-        som = pkgs.callPackage ./nix/package.nix {
-          versionSuffix = "+" + (self.shortRev or self.dirtyShortRev or "dirty");
-        };
+        som = pkgs.callPackage ./nix/package.nix { };
       in {
         # `nix run github:Somfic/som`, or a release: `nix run github:Somfic/som/v1.2.0`.
         packages = {
