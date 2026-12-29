@@ -1312,6 +1312,7 @@ dependencies = [
 name = "som_lsp"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde_json",
  "som_ast",
  "som_base",

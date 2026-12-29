@@ -18,6 +18,10 @@ mod types;
 use server::SomLanguageServer;
 use tower_lsp::{LspService, Server};
 
+/// How many messages are handled at once. More than ever wait for an analysis: a change or a
+/// cancellation that had to wait for them would come too late to spare any.
+const AT_ONCE: usize = 64;
+
 /// Serves one editor session over stdin and stdout, returning when it ends.
 pub fn serve() {
     // What a constant prints as it's worked out would go into what's sent to the editor.
@@ -26,6 +30,7 @@ pub fn serve() {
     runtime.block_on(async {
         let (service, socket) = LspService::new(SomLanguageServer::new);
         Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
+            .concurrency_level(AT_ONCE)
             .serve(service)
             .await;
     });

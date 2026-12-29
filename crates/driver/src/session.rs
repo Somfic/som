@@ -15,6 +15,7 @@ use som_base::parallel::{beside, joined};
 use som_base::renumbering::{self, Renumbering};
 use som_base::sources;
 use som_base::units::Units;
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,17 @@ pub struct Session {
     /// What compile-time code of its packages opened, as it was: a package that opened one that
     /// changed since is checked again, and so are those that use it.
     pub(crate) opened: Vec<Opened>,
+}
+
+/// The sessions [`Session::shared`] keeps.
+static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+
+/// A session in memory, with what it was made of, and the programs that were last checked after
+/// it: it's kept as long as there are any.
+struct Shared {
+    stamp: String,
+    session: Arc<Session>,
+    programs: HashSet<PathBuf>,
 }
 
 /// What's written of the standard library's [`Session`]: all but what's made again for the
@@ -316,24 +328,50 @@ impl Session {
     /// What the program at `path` is checked after, kept in memory for whatever else this
     /// process checks (an editor's), as long as their files and the compiler stay as they are:
     /// read or checked again when they don't. `None` if the standard library can't be found,
-    /// or has errors.
+    /// or has errors. One no program is checked after any more is let go of: each has hundreds of
+    /// megabytes.
     pub fn shared(path: &Path, options: &Options) -> Option<Arc<Session>> {
-        static SHARED: Mutex<Vec<(String, Arc<Session>)>> = Mutex::new(Vec::new());
         let chain = Chain::of(path, options)?;
         let stamp = chain.stamp(options);
         let mut shared = SHARED.lock().ok()?;
-        if let Some((_, library)) = shared.iter().find(|(s, l)| *s == stamp && l.opened.iter().all(Opened::unchanged)) {
-            return Some(library.clone());
+        // It may have been checked after others until now, before it used what it uses.
+        let target = format!("{:?}", options.toolchain.target);
+        let leave = |shared: &mut Vec<Shared>| {
+            shared.retain_mut(|s| {
+                let left = format!("{:?}", s.session.toolchain.target) == target && s.programs.remove(path);
+                !(left && s.programs.is_empty())
+            });
+        };
+        let current = |s: &Shared| s.stamp == stamp && s.session.opened.iter().all(Opened::unchanged);
+        if let Some(at) = shared.iter().position(current) {
+            let session = shared[at].session.clone();
+            if !shared[at].programs.contains(path) {
+                shared[at].programs.insert(path.to_path_buf());
+                let kept = shared.swap_remove(at);
+                leave(&mut shared);
+                shared.push(kept);
+            }
+            return Some(session);
         }
         let library = Arc::new(chain.saved_or_check(options)?);
+        leave(&mut shared);
         // One per system and libraries: an older one of the same is out of date.
         let same = |l: &Session| {
-            format!("{:?}", l.toolchain.target) == format!("{:?}", library.toolchain.target)
-                && l.units == library.units
+            format!("{:?}", l.toolchain.target) == target && l.units == library.units
         };
-        shared.retain(|(_, l)| !same(l));
-        shared.push((stamp, library.clone()));
+        let mut programs = HashSet::from([path.to_path_buf()]);
+        for old in shared.extract_if(.., |s| same(&s.session)) {
+            programs.extend(old.programs);
+        }
+        shared.push(Shared { stamp, session: library.clone(), programs });
         Some(library)
+    }
+
+    /// Lets go of what [`Session::shared`] keeps for the program at `path` alone, once it isn't
+    /// checked any more.
+    pub fn let_go(path: &Path) {
+        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        shared.retain_mut(|s| !(s.programs.remove(path) && s.programs.is_empty()));
     }
 
     /// What the program at `path` is checked after: the standard library, and each library it
@@ -893,4 +931,31 @@ fn write_part(path: &Path, stamp: &str, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes)?;
     drop(file);
     std::fs::rename(&temp, path)
+}
+
+#[cfg(test)]
+mod shared {
+    use super::*;
+
+    /// Whether a session is kept for the program at `path`.
+    fn kept(path: &Path) -> bool {
+        SHARED.lock().unwrap().iter().any(|s| s.programs.contains(path))
+    }
+
+    #[test]
+    fn a_session_is_kept_for_the_programs_checked_after_it() {
+        let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let [a, b] = dirs.each_ref().map(|dir| dir.path());
+        for path in [a, b] {
+            std::fs::write(path.join("main.som"), "fn main() {}\n").unwrap();
+        }
+        let options = Options::default();
+        let first = Session::shared(a, &options).unwrap();
+        assert!(Arc::ptr_eq(&first, &Session::shared(b, &options).unwrap()));
+        Session::let_go(a);
+        assert!(!kept(a) && kept(b));
+        assert!(Arc::ptr_eq(&first, &Session::shared(b, &options).unwrap()));
+        Session::let_go(b);
+        assert!(!kept(b));
+    }
 }

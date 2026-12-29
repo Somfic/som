@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use som_base::Source;
 use som_driver::Analysis;
-use tokio::sync::RwLock;
+use tokio::sync::{OwnedMutexGuard, RwLock};
 use tower_lsp::jsonrpc::{Error, Result};
 use tower_lsp::lsp_types::request::{
     GotoDeclarationParams, GotoDeclarationResponse, GotoImplementationParams,
@@ -58,9 +58,10 @@ struct State {
     projects: RwLock<HashMap<PathBuf, Project>>,
     /// The open files' text, which may not be saved, by path; and its version.
     documents: RwLock<HashMap<String, (i32, String)>>,
-    /// Held while analyzing, so analyses finish in the order they started: an older one
-    /// never replaces a newer one's results.
-    analyzing: tokio::sync::Mutex<()>,
+    /// Held while analyzing, for whatever it's for: an analysis takes hundreds of megabytes, so
+    /// there's one at a time, and an older one never replaces a newer one's results. Waited for
+    /// before `projects`, never while holding it.
+    analyzing: Arc<tokio::sync::Mutex<()>>,
     /// Whether the editor can be asked to refresh inlay hints and code lenses.
     refresh: AtomicBool,
     /// Whether a program's tests run by themselves, when a file of it is opened or saved.
@@ -81,6 +82,36 @@ impl State {
             .map(|(file, (_, text))| (PathBuf::from(file), text.clone()))
             .collect()
     }
+
+    /// Whether `file` is open with `text` in it, still.
+    async fn is_now(&self, file: &str, text: &str) -> bool {
+        (self.documents.read().await.get(file)).is_none_or(|(_, now)| now == text)
+    }
+
+    /// The programs the open files are in, by their roots.
+    async fn open_roots(&self) -> HashSet<PathBuf> {
+        (self.documents.read().await.keys()).map(|file| root_of(Path::new(file))).collect()
+    }
+}
+
+/// Runs `work`, an analysis, whose `turn` it is. The turn goes with it: what asked for it may be
+/// cancelled, which doesn't stop it, and the next one still waits until it's done.
+async fn in_turn<R: Send + 'static>(
+    turn: OwnedMutexGuard<()>,
+    work: impl FnOnce() -> R + Send + 'static,
+) -> Option<(R, OwnedMutexGuard<()>)> {
+    tokio::task::spawn_blocking(move || (work(), turn)).await.ok()
+}
+
+/// Gives the memory of analyses that were let go of back to the system, on the side. glibc keeps
+/// what's freed for the thread that allocated it, and each analysis runs on many, not the same
+/// ones each time: left alone, they come to hold several analyses' worth.
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    tokio::task::spawn_blocking(|| {
+        // SAFETY: it only takes the allocator's own locks.
+        unsafe { libc::malloc_trim(0) }
+    });
 }
 
 /// The standard library's root, if `path` is in it: its files are one program.
@@ -186,7 +217,12 @@ impl SomLanguageServer {
 
     /// An analysis of the program `file` is in, with `text` in place of its own: for an
     /// answer that can't wait for the next one. Its diagnostics aren't published.
-    async fn analyze_with(&self, file: &str, text: String) -> Option<Analysis> {
+    async fn analyze_with(
+        &self,
+        turn: OwnedMutexGuard<()>,
+        file: &str,
+        text: String,
+    ) -> Option<(Analysis, OwnedMutexGuard<()>)> {
         let path = PathBuf::from(file);
         let root = root_of(&path);
         let mut overlay = self.state.overlay().await;
@@ -198,9 +234,7 @@ impl SomLanguageServer {
             knowledge: true,
             ..Default::default()
         };
-        tokio::task::spawn_blocking(move || som_driver::analyze(&root, &options))
-            .await
-            .ok()
+        in_turn(turn, move || som_driver::analyze(&root, &options)).await
     }
 
     /// Analyzes again once typing pauses: unless another change comes first.
@@ -241,9 +275,15 @@ async fn analyze(client: &Client, state: &State, uri: &Url) {
 }
 
 /// Analyzes the program at `root` and publishes its diagnostics; `opened` is the file the
-/// editor asked about, which gets the errors that have no place of their own.
+/// editor asked about, which gets the errors that have no place of their own. If none of its
+/// files are open any more, it's let go of instead.
 async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: String) {
-    let _one_at_a_time = state.analyzing.lock().await;
+    let turn = state.analyzing.clone().lock_owned().await;
+    let open = state.open_roots().await;
+    close_all_but(client, state, &open).await;
+    if !open.contains(&root) {
+        return;
+    }
 
     let options = som_driver::Options {
         overlay: state.overlay().await,
@@ -254,12 +294,11 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
     };
     let analyzed_text = options.overlay.clone();
     let analyzed_root = root.clone();
-    let Ok((analysis, importable)) = tokio::task::spawn_blocking(move || {
+    let analyzed = in_turn(turn, move || {
         let importable = som_driver::importable(&analyzed_root, &options);
         (som_driver::analyze(&analyzed_root, &options), importable)
-    })
-    .await
-    else {
+    });
+    let Some(((analysis, importable), _turn)) = analyzed.await else {
         return;
     };
 
@@ -283,7 +322,7 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
         by_file.keys().chain(failed.keys()),
     )
     .await;
-    projects.insert(
+    let before = projects.insert(
         root,
         Project {
             analysis,
@@ -294,9 +333,45 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
         },
     );
     drop(projects);
+    drop(before);
+    give_back_memory();
 
     // Hints and lenses asked for before this analysis finished are out of date.
     refresh(client, state, true);
+}
+
+/// Lets go of the programs that aren't `open`, with the libraries only they used, and clears
+/// their diagnostics: nothing would bring those up to date.
+async fn close_all_but(client: &Client, state: &State, open: &HashSet<PathBuf>) {
+    let mut projects = state.projects.write().await;
+    let closed: Vec<(PathBuf, Project)> =
+        projects.extract_if(|root, _| !open.contains(root)).collect();
+    if closed.is_empty() {
+        return;
+    }
+    let mut tests = state.tests.write().await;
+    let mut files = HashSet::new();
+    let mut roots = Vec::new();
+    for (root, project) in closed {
+        if let Some(status) = tests.remove(&root) {
+            files.extend(tests::diagnostics(&project.analysis, &status).into_keys());
+        }
+        files.extend(project.files);
+        files.extend(project.diagnostics.into_keys());
+        roots.push(root);
+    }
+    drop(tests);
+    // A file another program has too, like the standard library's, is that one's to say.
+    files.retain(|file| !projects.values().any(|p| p.files.contains(file)));
+    drop(projects);
+    publish(client, &HashMap::new(), &HashMap::new(), files.iter()).await;
+    let _ = tokio::task::spawn_blocking(move || {
+        for root in roots {
+            som_driver::Session::let_go(&root);
+        }
+    })
+    .await;
+    give_back_memory();
 }
 
 /// Publishes each of `files`' diagnostics: the analysis's, and the tests' failures.
@@ -395,6 +470,9 @@ async fn run_tests(client: &Client, state: &State, root: PathBuf) {
         };
         let files = failed.keys().chain(gone.keys());
         publish(client, &project.diagnostics, &failed, files).await;
+    } else {
+        // It was closed while they ran.
+        state.tests.write().await.remove(&root);
     }
     refresh(client, state, false);
 }
@@ -567,7 +645,8 @@ impl LanguageServer for SomLanguageServer {
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        // From now on it's read from disk; if it wasn't saved, it's analyzed as it is there.
+        // From now on it's read from disk; if it wasn't saved, it's analyzed as it is there. If it
+        // was the last of its program's, that's let go of.
         if let Some(file) = file_of(&params.text_document.uri) {
             self.state.documents.write().await.remove(&file);
         }
@@ -826,29 +905,41 @@ impl LanguageServer for SomLanguageServer {
         let Some(cursor) = self.cursor(at).await else {
             return Ok(None);
         };
-        let projects = self.state.projects.read().await;
-        let Some(project) = project_of(&projects, &cursor.file) else {
-            return Ok(None);
-        };
         // The last analysis may be from before the latest typing, since it's only redone once
         // typing pauses: then the cursor can be past the end of what it parsed, and the
         // variables just declared aren't found. Then it's done now. Right after a dot, of the
         // text without the dot and what's typed after it, so what's before it still parses.
-        let stale = project.analyzed_text.get(Path::new(&cursor.file)) != Some(&cursor.text);
-        let fresh = match dot_before_word(&cursor.text, cursor.offset) {
-            Some(dot)
-                if receiver_before(&project.analysis, &cursor.file, &cursor.text, dot)
-                    .is_none() =>
-            {
-                let text = format!("{}{}", &cursor.text[..dot], &cursor.text[cursor.offset..]);
-                self.analyze_with(&cursor.file, text).await
+        let missing = |project: &Project| match dot_before_word(&cursor.text, cursor.offset) {
+            Some(dot) => receiver_before(&project.analysis, &cursor.file, &cursor.text, dot)
+                .is_none()
+                .then(|| format!("{}{}", &cursor.text[..dot], &cursor.text[cursor.offset..])),
+            None => (project.analyzed_text.get(Path::new(&cursor.file)) != Some(&cursor.text))
+                .then(|| cursor.text.clone()),
+        };
+        let mut projects = self.state.projects.read().await;
+        let mut fresh = None;
+        if project_of(&projects, &cursor.file).is_some_and(|p| missing(p).is_some()) {
+            // Not held while waiting: the analysis waited for replaces a program.
+            drop(projects);
+            let turn = self.state.analyzing.clone().lock_owned().await;
+            // More was typed meanwhile: that's asked about on its own.
+            if !self.state.is_now(&cursor.file, &cursor.text).await {
+                return Err(Error::content_modified());
             }
-            Some(_) => None,
-            None if stale => self.analyze_with(&cursor.file, cursor.text.clone()).await,
-            None => None,
+            projects = self.state.projects.read().await;
+            // The analysis waited for may have been of this text.
+            let text = project_of(&projects, &cursor.file).and_then(missing);
+            if let Some(text) = text {
+                drop(projects);
+                fresh = self.analyze_with(turn, &cursor.file, text).await;
+                projects = self.state.projects.read().await;
+            }
+        }
+        let Some(project) = project_of(&projects, &cursor.file) else {
+            return Ok(None);
         };
         let request = Request::new(
-            fresh.as_ref().unwrap_or(&project.analysis),
+            fresh.as_ref().map_or(&project.analysis, |(analysis, _)| analysis),
             &project.importable,
             &cursor.file,
             &cursor.text,
@@ -856,7 +947,12 @@ impl LanguageServer for SomLanguageServer {
             at.position,
         );
         let trigger = params.context.and_then(|c| c.trigger_character);
-        Ok(completion::complete(&request, trigger.as_deref()).map(CompletionResponse::Array))
+        let found = completion::complete(&request, trigger.as_deref());
+        drop(projects);
+        if fresh.take().is_some() {
+            give_back_memory();
+        }
+        Ok(found.map(CompletionResponse::Array))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
@@ -869,6 +965,76 @@ impl LanguageServer for SomLanguageServer {
     async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
         let at = &params.text_document_position_params;
         Ok(self.at_cursor(at, signature_help::signature_help).await)
+    }
+}
+
+#[cfg(test)]
+mod memory {
+    use super::*;
+    use tower_lsp::LspService;
+
+    fn uri(file: &Path) -> Url {
+        Url::from_file_path(file).unwrap()
+    }
+
+    async fn open(server: &SomLanguageServer, file: &Path, text: &str) {
+        std::fs::write(file, text).unwrap();
+        let text_document = TextDocumentItem::new(uri(file), "som".into(), 1, text.into());
+        server.did_open(DidOpenTextDocumentParams { text_document }).await;
+    }
+
+    async fn close(server: &SomLanguageServer, file: &Path) {
+        let text_document = TextDocumentIdentifier::new(uri(file));
+        server.did_close(DidCloseTextDocumentParams { text_document }).await;
+    }
+
+    /// A program is kept while any of its files is open, and no longer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_is_let_go_of_with_its_last_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, other) = (dir.path().join("main.som"), dir.path().join("other.som"));
+        let (service, _socket) = LspService::new(SomLanguageServer::new);
+        let server = service.inner();
+        open(server, &main, "fn main() {}\n").await;
+        open(server, &other, "fn other() {}\n").await;
+        close(server, &main).await;
+        assert!(server.state.projects.read().await.contains_key(dir.path()));
+        close(server, &other).await;
+        assert!(server.state.projects.read().await.is_empty());
+    }
+
+    /// A completion that needs an analysis waits for its turn, and is not made for text that has
+    /// changed since.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_completion_of_text_that_changed_is_not_analyzed() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main.som");
+        let (service, _socket) = LspService::new(SomLanguageServer::new);
+        let server = service.inner();
+        open(server, &main, "fn main() {}\n").await;
+        let typed = |text: &str| (2, text.to_string());
+        let file = main.to_string_lossy().into_owned();
+        server.state.documents.write().await.insert(file.clone(), typed("fn main() { ma }\n"));
+
+        let turn = server.state.analyzing.clone().lock_owned().await;
+        let asked = server.completion(CompletionParams {
+            text_document_position: TextDocumentPositionParams {
+                text_document: TextDocumentIdentifier::new(uri(&main)),
+                position: Position::new(0, 14),
+            },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            context: None,
+        });
+        let change = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            // What waits holds nothing an analysis needs to finish.
+            assert!(server.state.projects.try_write().is_ok());
+            server.state.documents.write().await.insert(file, typed("fn main() { mai }\n"));
+            drop(turn);
+        };
+        let (answer, ()) = tokio::join!(asked, change);
+        assert_eq!(answer.unwrap_err(), Error::content_modified());
     }
 }
 

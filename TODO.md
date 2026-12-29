@@ -1914,3 +1914,8 @@ False errors (safe, but rejected):
   `SOM_SHOT`, with the picture saved. Expected: the end waits for those builds, or stops them, before the device goes. No workaround.
 - [ ] A package that moves to a breaking version of a package it uses gets only a patch version itself: `cui` went from 0.7.0 to 0.7.1 with `wgpu` from 0.9 to 0.10. Its `wgpu` types are in its own API, so a program on
   `cui 0.7` and `wgpu 0.9` breaks. Expected: a minor version, as the types it takes are others. Workaround: ask for `"0.7.1"`.
+
+### Found giving animals a nature (2026-12-29)
+
+- [ ] **`f32` and `f64` have no `is_finite` or `is_nan`.** `assert(q.x.is_finite())` is an unknown method. A test that a pose has no NaN in it compares
+      the length of each turn with 1 instead.
