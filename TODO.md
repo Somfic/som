@@ -1919,3 +1919,5 @@ False errors (safe, but rejected):
 
 - [ ] **`f32` and `f64` have no `is_finite` or `is_nan`.** `assert(q.x.is_finite())` is an unknown method. A test that a pose has no NaN in it compares
       the length of each turn with 1 instead.
+- [ ] `som format` leaves a file as it is when its own layout of a long expression wouldn't parse: `to = a + (b * c + d * e).normalized * far as f64 + up`, written over several lines, gets `.normalized` on a line of its own
+  followed by `* far`, and "`.name` is short for `self.name`". It should keep the `.normalized` with the `)`, or read a line that begins with `.name` after a `)` as going on. Worked around with a `let` for the inner part.
