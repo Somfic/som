@@ -69,14 +69,16 @@ pkg fn errno() -> i32 {
 }
 
 fn posix_errno() -> i32 {
+    @if WINDOWS {
+        return 0
+    }
+
     @if MACOS {
         return (c::__error() as *i32).take()
+    } else @if WEB {
+        return (__errno_location() as *i32).take()
     } else {
-        @if WEB {
-            return (__errno_location() as *i32).take()
-        } else {
-            return (c::__errno_location() as *i32).take()
-        }
+        return (c::__errno_location() as *i32).take()
     }
 }
 
