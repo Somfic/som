@@ -1,5 +1,5 @@
 {
-  description = "Development environment for the Som programming language";
+  description = "The som programming language";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -38,7 +38,16 @@
             hash = "sha256-EqCfKYOPPPlxO6SxDswmlY6T1+D3kppL/y1vWIdDpKQ=";
           };
         });
+        som = pkgs.callPackage ./nix/package.nix {
+          versionSuffix = "+" + (self.shortRev or self.dirtyShortRev or "dirty");
+        };
       in {
+        # `nix run github:Somfic/som`, or a release: `nix run github:Somfic/som/v1.2.0`.
+        packages = {
+          inherit som;
+          default = som;
+        };
+
         # som reads C headers with `cc -Xclang -ast-dump=json`, so `cc` must be clang.
         devShells.default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
           buildInputs = with pkgs; [

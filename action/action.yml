@@ -52,6 +52,11 @@ inputs:
       A changelog stable releases are added to, committed to the stable branch. Leave empty to
       keep none: the GitHub release says what changed
     default: ""
+  version-command:
+    description: >-
+      Writes the version, `$VERSION`, in the files that say it, such as `./set-version.sh "$VERSION"`. What it
+      changes is committed for the tag alone: the branch stays as it is. Leave empty if none do
+    default: ""
   create-release:
     description: >-
       Publish a GitHub release. Set to `false` to do that yourself, with the outputs, for one
@@ -98,7 +103,9 @@ outputs:
     description: What changed, as markdown
     value: ${{ steps.release.outputs.changelog }}
   ref:
-    description: The commit it's of. With a changelog kept, that's the one that added to it
+    description: >-
+      The commit it's of. With a changelog kept, that's the one that added to it, and with a
+      `version-command`, the tag's own
     value: ${{ steps.release.outputs.ref }}
 
 runs:
@@ -148,6 +155,7 @@ runs:
         PRERELEASE_BRANCH: ${{ inputs.prerelease-branch }}
         PRERELEASE_LABEL: ${{ inputs.prerelease-label }}
         CHANGELOG_FILE: ${{ inputs.changelog-file }}
+        VERSION_COMMAND: ${{ inputs.version-command }}
         CREATE_RELEASE: ${{ inputs.create-release }}
         DRAFT: ${{ inputs.draft }}
         DRY_RUN: ${{ inputs.dry-run }}
@@ -204,11 +212,16 @@ runs:
         version=$("$som" release bump "$api" "${against[@]}" "${channel[@]}" --dry)
         echo "Saved: $saved, next: $version"
 
+        # The last release's version is in a commit of the tag's own (`version-command`), which this branch
+        # hasn't got: what changed is since the commit before it.
+        since="$last"
+        if [ -n "$last" ] && [ "$(git log -1 --format=%s "$last")" = "version $last" ]; then since="$last^"; fi
+
         # `som release` sees no change, but there's one in the rest of what's released: a patch.
         read -ra code <<< "$CODE"
         only_code=false
         if [ "$version" = "$saved" ] && [ -n "$last" ] && [ "${#code[@]}" -gt 0 ] \
-          && ! git diff --quiet "$last" HEAD -- "${code[@]}"; then
+          && ! git diff --quiet "$since" HEAD -- "${code[@]}"; then
           only_code=true
           core="${saved%.*}.$(( ${saved##*.} + 1 ))"
           version="$core"
@@ -250,6 +263,16 @@ runs:
         fi
 
         tag="v$version"
+
+        # The version in the files that say it: the tag's commit, on no branch.
+        versioned=false
+        if [ -n "$VERSION_COMMAND" ]; then
+          VERSION="$version" bash -euo pipefail -c "$VERSION_COMMAND"
+          if ! git diff --quiet HEAD; then
+            git commit --quiet -a -m "version $tag"
+            versioned=true
+          fi
+        fi
         ref=$(git rev-parse HEAD)
 
         # A stable release is tagged here, whether it's published or not: the next one finds
@@ -260,9 +283,9 @@ runs:
           git notes --ref=som-api add -f -F "$now" "$ref"
           git tag "$tag" "$ref"
           git push --atomic "$remote" "refs/tags/$tag" "$notes"
-        elif [ "$DRAFT" = true ] && [ "$CREATE_RELEASE" = true ]; then
+        elif [ "$versioned" = true ] || { [ "$DRAFT" = true ] && [ "$CREATE_RELEASE" = true ]; }; then
           # A draft has no tag until it's published, so tag it now: the next prerelease is
-          # numbered after the tags there are.
+          # numbered after the tags there are. A commit with the version is only there by its tag.
           git tag "$tag" "$ref"
           git push "$remote" "refs/tags/$tag"
         fi

@@ -486,9 +486,9 @@ jobs:
           shared-key: release-${{ matrix.target }}
 
       # What `som --version` says.
-      - run: sed -i.bak "s/^version = \".*\"/version = \"$VERSION\"/" crates/tools/cli/Cargo.toml
+      - run: .github/set-version.sh "$VERSION"
 
-      - run: cargo build --release -p som-cli
+      - run: cargo build --release --locked -p som-cli
 
       # As it's installed, with std beside it.
       - name: Compile and run a program
@@ -588,6 +588,8 @@ jobs:
           code: crates Cargo.toml Cargo.lock
           prerelease-branch: dev
           som-path: ${{ runner.temp }}/som/som
+          # So the tagged source says its version too, for who builds it: a package of a Linux distribution.
+          version-command: .github/set-version.sh "$VERSION"
           draft: true
 
   # Once everything passed: each `binary` is packaged as it's installed, which is what the packages' own CI
@@ -624,6 +626,8 @@ jobs:
             cp "$RUNNER_TEMP/binaries/binary-$target/som$exe" "$name/"
             # An artifact doesn't keep that it can be run.
             chmod +x "$name/som$exe"
+            # The compiler's license. The standard library's is in `std`.
+            cp LICENSE LICENSE-EXCEPTION.md "$name/"
             git archive HEAD std | tar -x -C "$name"
             case "$target" in
               *-windows-*) zip -qr "$name.zip" "$name" ;;

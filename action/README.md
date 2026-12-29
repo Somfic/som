@@ -45,6 +45,7 @@ jobs:
 | `prerelease-branch` | | Pushes to it release prereleases. Empty releases none |
 | `prerelease-label` | `alpha` | `alpha` in `1.2.0-alpha.3` |
 | `changelog-file` | | Added to on stable releases, and committed to `main`. Empty keeps none |
+| `version-command` | | Writes the version, `$VERSION`, in the files that say it, `./set-version.sh "$VERSION"`. What it changes is committed for the tag alone, not to the branch |
 | `create-release` | `true` | Publish a GitHub release. `false` leaves that to you; stable releases are tagged anyway |
 | `draft` | `false` | Make the release a draft to look over and publish yourself. It's tagged right away |
 | `token` | `github.token` | Pushes the tag, the saved API and any changelog, publishes the release |

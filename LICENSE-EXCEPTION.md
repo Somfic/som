@@ -4,6 +4,9 @@ The som compiler and its tools are licensed under the GNU General Public License
 (at your option) any later version: see [LICENSE](LICENSE). This is an additional permission
 under section 7 of that license.
 
+The standard library, `std/`, is not under that license but under the Apache License 2.0 with LLVM
+exceptions: see [std/LICENSE](std/LICENSE).
+
 "Runtime code" is any part of the compiler that it puts in, or places beside, what it makes from
 a program, in source or compiled form. It includes:
 

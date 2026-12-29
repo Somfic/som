@@ -184,6 +184,10 @@ raylib::close_window()
 
 ## Getting started
 
+With [Nix](https://nixos.org/), `nix run github:Somfic/som -- run hello` builds som and runs it, and
+`nix profile install github:Somfic/som` installs it. Each [release](https://github.com/Somfic/som/releases) has it built for Linux,
+macOS and Windows.
+
 Build the compiler with `cargo build --release`. That gives `target/release/som`, which needs a C
 compiler. It'll use `zig cc` if [Zig](https://ziglang.org/) is installed, or the system's `cc` (`$SOM_CC` overrides it).
 
@@ -218,3 +222,6 @@ builds any program as one file instead, and `SOM_C_UNITS=8` cuts it into 8; `--e
 The compiler and its tools are under the [GNU General Public License](LICENSE), version 3 or later.
 What you compile with som is yours, under any license you like: the code the compiler puts in a
 program is excepted ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)).
+
+The standard library, `std/`, is under the [Apache License 2.0 with LLVM exceptions](std/LICENSE)
+instead, so a program doesn't have to say it has some of it in it.
