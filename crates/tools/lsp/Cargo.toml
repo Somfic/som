@@ -2,7 +2,7 @@
 name = "som_lsp"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license.workspace = true
 authors = ["Somfic"]
 description = "som language server"
 rust-version = "1.90.0"

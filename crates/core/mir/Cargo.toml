@@ -2,6 +2,7 @@
 name = "som_mir"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "Mid-level IR: functions as control-flow graphs over typed places"
 
 [dependencies]

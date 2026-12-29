@@ -212,3 +212,9 @@ builds any program as one file instead, and `SOM_C_UNITS=8` cuts it into 8; `--e
 - [The web](docs/web.md): building for the browser
 - [Shaders](docs/shaders.md): vertex and fragment shaders and compute kernels, written in som
 - [example/](example): bigger programs, from tetris to a path tracer
+
+## License
+
+The compiler and its tools are under the [GNU General Public License](LICENSE), version 3 or later.
+What you compile with som is yours, under any license you like: the code the compiler puts in a
+program is excepted ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)).

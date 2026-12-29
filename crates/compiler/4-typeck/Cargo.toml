@@ -2,6 +2,7 @@
 name = "som_typeck"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "Infers and checks the type of every expression"
 
 [dependencies]

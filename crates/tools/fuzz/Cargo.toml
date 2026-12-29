@@ -2,7 +2,7 @@
 name = "som-fuzz"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license.workspace = true
 authors = ["Somfic"]
 description = "Writes random som programs and compares what the prover accepts with what happens when they run"
 rust-version = "1.90.0"

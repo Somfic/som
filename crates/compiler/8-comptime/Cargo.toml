@@ -2,6 +2,7 @@
 name = "som_comptime"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "Runs `@const` initializers while compiling, and puts what they give in the program"
 
 [dependencies]

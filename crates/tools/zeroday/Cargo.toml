@@ -2,7 +2,7 @@
 name = "som-zeroday"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license.workspace = true
 authors = ["Somfic"]
 description = "Converts NVIDIA's Zero-Day scenes (Beeple, from the ORCA archive; FBX and DDS) into one glTF file the sponza example loads"
 rust-version = "1.90.0"

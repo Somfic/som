@@ -37,6 +37,10 @@ members = [
     "tests",
 ]
 
+[workspace.package]
+# With an exception for what ends up in compiled programs: `LICENSE-EXCEPTION.md`.
+license = "GPL-3.0-or-later"
+
 # The corpus runs the compiler about 1300 times; unoptimized, that's ~10x slower per run.
 # Level 1 keeps builds quick and debuggable.
 [profile.dev]

@@ -2,6 +2,7 @@
 name = "som_driver"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "Loads a program and runs the compiler passes over it, in order"
 
 [dependencies]
