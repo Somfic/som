@@ -1921,3 +1921,5 @@ False errors (safe, but rejected):
       the length of each turn with 1 instead.
 - [ ] `som format` leaves a file as it is when its own layout of a long expression wouldn't parse: `to = a + (b * c + d * e).normalized * far as f64 + up`, written over several lines, gets `.normalized` on a line of its own
   followed by `* far`, and "`.name` is short for `self.name`". It should keep the `.normalized` with the `)`, or read a line that begins with `.name` after a `)` as going on. Worked around with a `let` for the inner part.
+- [ ] **A type with the name of a prelude trait hides that in the whole module, without a word.** `mod struct Share` in one file of a folder made `Share::share(&ground)` in another "cannot find function `Share::share`". Expected an error or a warning
+  at the struct, or a hint at the call that `Share` is that struct there. Worked around with another name.
