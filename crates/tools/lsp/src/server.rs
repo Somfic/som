@@ -120,7 +120,7 @@ fn std_root_of(path: &Path) -> Option<&'static Path> {
 }
 
 /// The root of the program `path` belongs to: the standard library's, or else the nearest
-/// folder with a `main.som`.
+/// folder with a `main.som` or a `@package.som`.
 fn root_of(path: &Path) -> PathBuf {
     std_root_of(path).map_or_else(|| som_driver::program_root(path), Path::to_path_buf)
 }

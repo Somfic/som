@@ -31,6 +31,32 @@ fn a_file_in_a_subfolder_belongs_to_the_program_around_it() {
 }
 
 #[test]
+fn a_file_in_a_subfolder_of_a_library_belongs_to_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    // The library is in a program's folder, and isn't the program's.
+    std::fs::write(dir.path().join("main.som"), "fn main() -> i32 { 0 }\n").unwrap();
+    let root = dir.path().join("creature");
+    std::fs::create_dir_all(root.join("motion")).unwrap();
+    std::fs::write(root.join("@package.som"), "Package { name: \"creature\" }\n").unwrap();
+    std::fs::write(root.join("creature.som"), "pub use creature::motion\n").unwrap();
+    let file = root.join("motion").join("fans.som");
+    std::fs::write(&file, "pub fn broken() -> i32 { true }\n").unwrap();
+    assert_eq!(program_root(&file), root);
+
+    let options = Options {
+        opened: Some(file.clone()),
+        ..Default::default()
+    };
+    let analysis = analyze(&program_root(&file), &options);
+    assert!(
+        matches!(&analysis.errors[..], [e] if e.kind() == "Mismatch"),
+        "the `bool` returned as an `i32` in fans.som, once: {:?}",
+        analysis.errors
+    );
+    assert!(!root.join("motion").join(".build").exists());
+}
+
+#[test]
 fn a_file_outside_any_program_is_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("lone.som");

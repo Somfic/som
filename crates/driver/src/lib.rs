@@ -154,7 +154,8 @@ pub struct Options {
 }
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own
-/// included, with a `main.som`. A file in none is a program of its own, in its folder.
+/// included, with a `main.som`, or a `@package.som`: a library has no `main.som`. A file in none is
+/// a program of its own, in its folder.
 /// `@package.som` is no program's: it's checked on its own, as itself.
 pub fn program_root(file: &Path) -> PathBuf {
     if is_package_file(file) {
@@ -162,7 +163,7 @@ pub fn program_root(file: &Path) -> PathBuf {
     }
     let folder = file.parent().unwrap_or(file);
     (folder.ancestors())
-        .find(|dir| dir.join(toolchain::MAIN_FILE).is_file())
+        .find(|dir| dir.join(toolchain::MAIN_FILE).is_file() || package::package_file(dir).is_some())
         .unwrap_or(folder)
         .to_path_buf()
 }
