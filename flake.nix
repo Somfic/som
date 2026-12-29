@@ -45,15 +45,32 @@
           };
         });
         som = pkgs.callPackage ./nix/package.nix { };
+
+        # What a program using wgpu needs, to build and to run.
+        wgpuEnv = {
+          # The `wgpu` package includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
+          CPATH = "${wgpu-native.dev}/include/webgpu";
+          # wgpu loads Vulkan at runtime rather than linking it.
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ];
+        };
       in {
         # `nix run github:Somfic/som`, or a release: `nix run github:Somfic/som/v1.2.0`.
         packages = {
           inherit som;
           default = som;
+          # No other cache has this one: CI puts it in som's.
+          inherit wgpu-native;
         };
 
+        # For working on the packages (github.com/som-language), in a clone of any: som, and the C libraries they use.
+        # `nix develop github:Somfic/som#packages`
+        devShells.packages = pkgs.mkShell (wgpuEnv // {
+          packages = [ som ];
+          buildInputs = [ pkgs.sdl3 wgpu-native ];
+        });
+
         # som reads C headers with `cc -Xclang -ast-dump=json`, so `cc` must be clang.
-        devShells.default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
+        devShells.default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } (wgpuEnv // {
           buildInputs = with pkgs; [
             rustToolchain
             pkg-config
@@ -86,14 +103,9 @@
             fi
           '';
 
-          # The `wgpu` package includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
-          CPATH = "${wgpu-native.dev}/include/webgpu";
-          # wgpu loads Vulkan at runtime rather than linking it.
-          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ];
-
           RUST_BACKTRACE = "1";
           RUST_LOG = "debug";
-        };
+        });
 
         formatter = pkgs.nixpkgs-fmt;
       });

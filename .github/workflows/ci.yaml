@@ -681,3 +681,12 @@ jobs:
           git checkout --quiet HEAD^
           nix build -L .#som -o main
           cachix push "$CACHE" ./main
+
+      # The patched wgpu-native of the flake's dev shells, which no other cache has. Built again only when it changes:
+      # otherwise it comes from the cache.
+      - name: Build and push wgpu-native
+        env:
+          CACHE: ${{ vars.CACHIX_CACHE }}
+        run: |
+          nix build -L --no-link --print-out-paths '.#wgpu-native^*' > wgpu-native.paths
+          cachix push "$CACHE" < wgpu-native.paths
