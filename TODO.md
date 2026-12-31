@@ -1915,3 +1915,9 @@ False errors (safe, but rejected):
 - [ ] A package that moves to a breaking version of a package it uses gets only a patch version itself: `cui` went from 0.7.0 to 0.7.1 with `wgpu` from 0.9 to 0.10. Its `wgpu` types are in its own API, so a program on
   `cui 0.7` and `wgpu 0.9` breaks. Expected: a minor version, as the types it takes are others. Workaround: ask for `"0.7.1"`.
 
+
+### Found drawing a planet's shadows (2026-12-31)
+
+- [ ] `for (layer, patch) in patches`, where `patches` is a `&List<(i32, Patch)>` and `Patch` isn't `Copy`, says "can't move ` let0.1` out of a reference" and "borrow it instead, with `& let0.1`": a name the compiler made up. Expected `patch` to be a reference, or an error that names it. Worked around with `for one in patches`, `one[0]` and `&one[1]` (tria's `ground::Drawer::cast`).
+- [ ] `som format` takes the lines of a `+` chain after a comment out of it: `let a = 1.0`, `// why`, `+ 2.0` on lines of their own gives the comment and the first `+` after it the indent of the `let`, as if a new statement began there. What it's worth is right. Expected: the same indent as the rest of the chain. Workaround: put the comment over the `let`.
+- [ ] **What a type's bare name is depends on what other files of the module `use`, and on their order.** `hiraeth/src/view/poses.som` takes a `seen: &Seen`, by its `use wildlife`. A new file `mist.som` beside it with `use rndr::storms` made that `storms::Seen` ("`Around` has no field `listed`"), and with `use air`, `air::Seen`; `rain.som`, with the same `use rndr::storms` but after `poses.som` in the alphabet, did not. Expected: the file's own `use`s first, and an error that it's ambiguous if two of those have it. Workaround: `wildlife::Seen`.
