@@ -402,7 +402,7 @@ impl<'a> Emitter<'a> {
         self.line("        if (pwd) som_chdir(pwd);");
         self.line("    }");
         self.line("#endif");
-        if let Some(exit) = self.mir.main_exit
+        let code = if let Some(exit) = self.mir.main_exit
             && self
                 .mir
                 .funcs
@@ -410,12 +410,25 @@ impl<'a> Emitter<'a> {
                 .is_some_and(|f| f.params.first() == Some(&func.ret))
         {
             // `fn main() -> !`: 0, or 1 having said why it failed.
-            self.line(format!("    return {}({call});", self.func_name(exit)));
+            format!("{}({call})", self.func_name(exit))
         } else if self.is_unit(func.ret) {
             self.line(format!("    {call};"));
-            self.line("    return 0;");
+            "0".to_string()
         } else {
-            self.line(format!("    return (int){call};"));
+            format!("(int){call}")
+        };
+        if self.mir.threaded {
+            // Before the program's libraries clean up after themselves, which they do on the way
+            // out of `main`: a task may be in the middle of one, a GPU's driver say. The web has
+            // no threads.
+            self.line(format!("    int code = {code};"));
+            self.line("#ifndef __wasm__");
+            self.line("    extern void som_threads_close_jobs(void);");
+            self.line("    som_threads_close_jobs();");
+            self.line("#endif");
+            self.line("    return code;");
+        } else {
+            self.line(format!("    return {code};"));
         }
         self.line("}");
     }

@@ -310,8 +310,10 @@ static void som_threads_start(som_threads_pool* pool) {
     __atomic_store_n(&pool->workers, workers, __ATOMIC_RELAXED);
 }
 
-// Leaving the program waits for the tasks being run, but for those that are what leaves it.
-static void som_threads_close_jobs(void) {
+// Leaving the program waits for the tasks being run, but for those that are what leaves it: at the end
+// of `main`, or in `exit`, where libraries loaded after the first task have cleaned up already.
+void som_threads_close_jobs(void) {
+    som_threads_prepare();
     som_threads_acquire(&som_threads_held);
     som_threads_closing = true;
     while (som_threads_tasks > som_threads_tasks_here) som_threads_wait(&som_threads_done);

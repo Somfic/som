@@ -1,0 +1,25 @@
+// expect: exit 3
+
+/// A task that's running is done before what a library runs as the program ends, also one that was loaded after the task began.
+use som::c
+use som::mem
+use som::task
+
+fn says(name: cstr) { let _set = c::setenv(name, "1", 1) }
+
+fn long(n: usize) -> usize {
+    says("LONG_HAS_BEGUN")
+    let mut sum = n
+    for i in 0..30_000_000 { sum ^= i + (sum >> 3) }
+    says("LONG_IS_DONE")
+    sum
+}
+
+fn cleaned_up() { if c::getenv("LONG_IS_DONE") == mem::null() { c::abort() } }
+
+fn main() -> i32 {
+    let mut kept = task::run(1, long)
+    let _registered = c::atexit(cleaned_up)
+    while c::getenv("LONG_HAS_BEGUN") == mem::null() { if kept.poll() { return 2 } }
+    3
+}
