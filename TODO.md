@@ -1915,11 +1915,3 @@ False errors (safe, but rejected):
 - [ ] A package that moves to a breaking version of a package it uses gets only a patch version itself: `cui` went from 0.7.0 to 0.7.1 with `wgpu` from 0.9 to 0.10. Its `wgpu` types are in its own API, so a program on
   `cui 0.7` and `wgpu 0.9` breaks. Expected: a minor version, as the types it takes are others. Workaround: ask for `"0.7.1"`.
 
-### Found giving animals a nature (2026-12-29)
-
-- [ ] **`f32` and `f64` have no `is_finite` or `is_nan`.** `assert(q.x.is_finite())` is an unknown method. A test that a pose has no NaN in it compares
-      the length of each turn with 1 instead.
-- [ ] `som format` leaves a file as it is when its own layout of a long expression wouldn't parse: `to = a + (b * c + d * e).normalized * far as f64 + up`, written over several lines, gets `.normalized` on a line of its own
-  followed by `* far`, and "`.name` is short for `self.name`". It should keep the `.normalized` with the `)`, or read a line that begins with `.name` after a `)` as going on. Worked around with a `let` for the inner part.
-- [ ] **A type with the name of a prelude trait hides that in the whole module, without a word.** `mod struct Share` in one file of a folder made `Share::share(&ground)` in another "cannot find function `Share::share`". Expected an error or a warning
-  at the struct, or a hint at the call that `Share` is that struct there. Worked around with another name.

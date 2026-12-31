@@ -82,17 +82,22 @@ fn referenced(body: &Body) -> Vec<FuncId> {
             }
             let operands = rvalue.operands();
             for op in operands {
-                if let Operand::Const(Const {
-                    kind: ConstKind::Func(id),
-                    ..
-                }) = op
-                {
-                    found.push(*id);
+                if let Operand::Const(value) = op {
+                    held(&value.kind, &mut found);
                 }
             }
         }
     }
     found
+}
+
+/// Adds the functions in a constant to `found`: itself, or those a struct or an array holds.
+fn held(value: &ConstKind, found: &mut Vec<FuncId>) {
+    match value {
+        ConstKind::Func(id) => found.push(*id),
+        ConstKind::Aggregate(parts) => parts.iter().for_each(|part| held(&part.kind, found)),
+        _ => {}
+    }
 }
 
 /// The structs the used functions mention, and the structs those contain or point to, each

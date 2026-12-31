@@ -1,0 +1,15 @@
+// expect: exit 42
+// Functions that only a constant's fields name are compiled too.
+
+@Copy
+struct Kind { size: i32, made: fn(i32) -> i32, others: [fn(i32) -> i32; 2] }
+
+fn doubled(x: i32) -> i32 = x * 2
+fn next(x: i32) -> i32 = x + 1
+fn before(x: i32) -> i32 = x - 1
+
+@const LARGE: Kind = Kind { size: 20, made: doubled, others: [next, before] }
+
+fn made(kind: &Kind) -> i32 = (kind.made)(kind.size) + (kind.others[0])(kind.size) - (kind.others[1])(kind.size)
+
+fn main() -> i32 = made(&LARGE)
