@@ -1930,3 +1930,12 @@ False errors (safe, but rejected):
 
 - [ ] A closure taken by reference can't be called: in `fn f<F is fn(Vec2) -> bool>(open: &F)`, `open(p)` gives "`open` isn't a function, this is `&F`". Expected it to be called through the reference, so that one closure can be handed on to several functions. Worked round with a struct that has a method (`Bounds.has` in `packages/castle/town.som`).
 - [ ] `if least > 999999999.0` with `least: f32` compiles without a word, though the literal rounds to 1000000000.0 as an `f32`, so it's false for `least = 1000000000.0`. A hint for a literal that an `f32` can't hold to the digits written would have found it.
+
+### Found giving hiraeth its villages and roads (2026-12-31)
+
+- [ ] A `Dependency::Extern` with an `include` and no `sources`, for the header of a library that another package already compiles (`meshoptimizer`, which `cluster` has), makes an empty archive: "can't read library `…/libmeshoptimizer.a`: Could not read file magic". Expected
+  nothing to be linked. Workaround: compile the two files that are needed a second time.
+- [ ] The importer leaves out the constants of an unnamed C `enum`: `meshopt_SimplifyPrune`, of `enum { meshopt_SimplifyLockBorder = 1 << 0, … }`, isn't in `meshoptimizer::`. Workaround: their numbers, written out.
+- [ ] A C function's `const T*` that may be null comes in as `&T`, so there's no way to give it null: `vertex_lock` and `result_error` of `meshopt_simplifyWithAttributes`, whose comments say they can be. Workaround: a list of zeroes, and a variable nobody reads.
+- [ ] Two private constants of one name, in two files of one module, are "defined twice", though neither is seen in the other file; and every use of the older one then says to write `castle::` before it, which is the wrong advice. Expected a private constant to be its file's own, as a
+  private `fn` is said to be, or only the first error.
