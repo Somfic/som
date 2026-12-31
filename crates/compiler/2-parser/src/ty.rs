@@ -1,6 +1,6 @@
 use som_ast::{BinOp, Id, Ident, Path, Primitive, Span, TupleNames, TypeExpr};
 use som_base::message::code;
-use som_base::{Fix, msg};
+use som_base::{Fix, advice, msg};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -207,7 +207,7 @@ impl Parser<'_> {
         self.error(
             span,
             "a call in a type has to be worked out while compiling",
-            msg!["write it ", code(format!("{written}(…)"))],
+            advice(msg!["write it ", code(format!("{written}(…)"))]),
             Some(fix),
         );
     }
@@ -277,7 +277,7 @@ impl Parser<'_> {
                 let span = self.current_span();
                 self.report(
                     span.clone(),
-                    msg![code("dyn"), " is written ", code("any")],
+                    msg!["som writes ", code("any"), ", not ", code("dyn")],
                     msg![code("any Display"), " is a value of any type implementing ", code("Display")],
                     Some(Fix::change_to(span, "any")),
                 );
@@ -462,7 +462,7 @@ impl Parser<'_> {
         self.error_at(
             self.span_from(start),
             "a slice is borrowed",
-            &format!("write it `{written}`"),
+            advice(msg!["write it ", code(written)]),
         );
         Some(TypeExpr::Slice { element, mutable })
     }

@@ -19,18 +19,18 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     plural(expected)
                 ),
                 if *found == 1 {
-                    "was given"
+                    "is given"
                 } else {
-                    "were given"
+                    "are given"
                 }
             ])
-            .with_label(Label::primary(span.clone(), "here"))
+            .with_label(Label::primary(span.clone(), ""))
         }
         TypeError::TypeArgTwice { param, first, span } => {
             Diagnostic::error(msg!["two type arguments for ", code(param.clone())])
                 .with_label(Label::primary(span.clone(), "this one"))
                 .with_label(Label::secondary(first.clone(), "and this one"))
-                .with_hint("a variant goes to the parameter of its enum's type, wherever it's written")
+                .with_reason("a variant goes to the parameter of its enum's type, wherever it's written")
         }
         TypeError::WrongTypeArgRange {
             name,
@@ -42,20 +42,20 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             struct_name(name),
             format!(" takes {required} to {most} type arguments, but {found} "),
             if *found == 1 {
-                "was given"
+                "is given"
             } else {
-                "were given"
+                "are given"
             }
         ])
-        .with_label(Label::primary(span.clone(), "here"))
-        .with_hint(msg![match most - required {
+        .with_label(Label::primary(span.clone(), ""))
+        .with_reason(msg![match most - required {
             1 => "the last one has a default, and can be left out".to_string(),
             n => format!("the last {n} have defaults, and can be left out"),
         }]),
         TypeError::AliasCycle { name, span } => {
-            Diagnostic::error(msg!["type alias ", struct_name(name), " refers to itself"])
+            Diagnostic::error(msg!["type alias ", struct_name(name), " depends on itself"])
                 .with_label(Label::primary(span.clone(), "used in its own definition"))
-                .with_hint(msg![
+                .with_reason(msg![
                     "an alias stands for its type everywhere, so it can't contain itself"
                 ])
         }
@@ -65,7 +65,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         TypeError::TypeAsValue { what, ty, span } => {
             let wanted = match ty {
-                Some(ty) => msg!["a value of type ", ty.clone(), " is needed here"],
+                Some(ty) => msg!["a value is needed here: ", ty.clone()],
                 None => msg!["a number is needed here"],
             };
             Diagnostic::error(msg![what.clone(), " is a type, not a value"])

@@ -18,12 +18,12 @@ fn ok(source: &str) -> (Ast, Names) {
 
 fn help(error: &ResolveError) -> Option<String> {
     match error {
-        ResolveError::UnboundVariable { help, .. }
-        | ResolveError::UnknownFunction { help, .. }
-        | ResolveError::UnknownStruct { help, .. }
-        | ResolveError::UnknownType { help, .. }
-        | ResolveError::UnknownTrait { help, .. }
-        | ResolveError::UnknownAttribute { help, .. } => help.as_ref().map(|h| h.plain()),
+        ResolveError::UnboundVariable { notes, .. }
+        | ResolveError::UnknownFunction { notes, .. }
+        | ResolveError::UnknownStruct { notes, .. }
+        | ResolveError::UnknownType { notes, .. }
+        | ResolveError::UnknownTrait { notes, .. }
+        | ResolveError::UnknownAttribute { notes, .. } => notes.reasons.iter().chain(&notes.advice).next().map(|h| h.plain()),
         ResolveError::DuplicateDefinition { .. }
         | ResolveError::NotALoop { .. }
         | ResolveError::MethodsOnType { .. }

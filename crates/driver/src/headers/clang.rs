@@ -18,17 +18,17 @@ pub(super) fn syntax_tree(
         root,
         toolchain,
     );
-    let output = output.map_err(|e| format!("could not run `{compiler}`: {e}"))?;
+    let output = output.map_err(|e| format!("can't run `{compiler}`: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let first = stderr
             .lines()
             .find(|l| l.contains("error"))
             .unwrap_or("it reported errors");
-        return Err(format!("clang could not read it: {}", first.trim()));
+        return Err(format!("clang can't read it: {}", first.trim()));
     }
     serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("could not read clang's output: {e}"))
+        .map_err(|e| format!("can't read clang's output: {e}"))
 }
 
 /// What each of `macros`, defined by the header, works out to: each with its definition in

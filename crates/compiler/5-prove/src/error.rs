@@ -96,7 +96,7 @@ pub enum ProveError {
         declared: Span,
         fix: Option<Fix>,
     },
-    /// In a `@draft` a shader runs: the GPU can't stop, so what's checked as the program runs
+    /// In a `@draft` a shader runs: the GPU can't stop, so what's checked when the program runs
     /// elsewhere has to be proven here.
     UncheckedOnGpu { needs: String, span: Span },
     /// A `@require` the prover can't follow: one that calls a function, say.
@@ -134,7 +134,8 @@ impl ProveError {
                 " would"
             ])
             .with_label(Label::primary(span.clone(), format!("it has to be known that {needs}")))
-            .with_hint("the GPU can't stop a program: in what a shader runs, check it with an `if`, or prove it as without `@draft`"),
+            .with_reason("the GPU can't stop a program")
+            .with_advice("in what a shader runs, check it with an `if`, or prove it as without `@draft`"),
             ProveError::MaybeOutOfBounds {
                 never,
                 index,
@@ -159,41 +160,44 @@ impl ProveError {
                 .with_label(Label::primary(span.clone(), known.clone()));
                 // `t[t.len]`: no check makes it inside, and `get` always gives `none`.
                 if *never {
-                    return d.with_hint(match written {
+                    return d.with_reason(match written {
                         true => msg![code(len.clone()), " is never more than ", code(index.clone()), " here"],
                         false => msg![code(index.clone()), " is never below ", code(len.clone()), " here"],
                     });
                 }
-                let d = d.with_hint(match written {
+                let d = d.with_reason(match written {
                     _ if *wraps => msg![
+                        "can't tell ",
+                        code(index.clone()),
+                        " doesn't go below 0 here: where it doesn't, it's below ",
+                        code(len.clone())
+                    ],
+                    true => msg![
+                        "can't tell ",
+                        code(len.clone()),
+                        " is more than ",
+                        code(index.clone()),
+                        " here"
+                    ],
+                    false if *signed => msg![
+                        "can't tell ",
+                        code(index.clone()),
+                        " is at least 0 and below ",
+                        code(len.clone()),
+                        " here"
+                    ],
+                    false => msg![
+                        "can't tell ",
                         code(index.clone()),
                         " is below ",
                         code(len.clone()),
-                        " where it doesn't go below 0, but that isn't known here"
-                    ],
-                    true => msg![
-                        code(len.clone()),
-                        " is required to be more than ",
-                        code(index.clone()),
-                        " here, but it cannot be proven"
-                    ],
-                    false if *signed => msg![
-                        code(index.clone()),
-                        " is required to be at least 0 and below ",
-                        code(len.clone()),
-                        " here, but it cannot be proven"
-                    ],
-                    false => msg![
-                        code(index.clone()),
-                        " is required to be below ",
-                        code(len.clone()),
-                        " here, but it cannot be proven"
+                        " here"
                     ],
                 });
                 // Where the check can't be put in for you: what to write.
                 let d = match fix {
                     Some(fix) => d.with_fix(fix.clone()),
-                    None => d.with_hint(match written {
+                    None => d.with_advice(match written {
                         true => msg![
                             "check the length first: ",
                             code(format!("if {check} {{ … }}"))
@@ -205,7 +209,7 @@ impl ProveError {
                 let plain = index.chars().all(|c| c.is_alphanumeric() || c == '_');
                 let d = match *written || !plain {
                     true => d,
-                    false => d.with_hint(msg![
+                    false => d.with_advice(msg![
                         "or loop over the positions: ",
                         code(format!("for {index} in 0..{len}"))
                     ]),
@@ -221,7 +225,7 @@ impl ProveError {
                 ..
             } => Diagnostic::error("dividing by zero")
                 .with_label(Label::primary(span.clone(), "this is 0"))
-                .with_hint("dividing by zero has no answer"),
+                .with_reason("dividing by zero has no answer"),
             ProveError::MaybeZeroDivisor {
                 written: false,
                 divisor,
@@ -238,18 +242,18 @@ impl ProveError {
                     span.clone(),
                     match never {
                         true => msg!["this is 0"],
-                        false => msg!["not known not to be 0"],
+                        false => msg!["can't tell it isn't 0"],
                     },
                 ))
-                .with_hint(msg![
-                    "dividing by zero has no answer, and nothing is checked as the program \
+                .with_reason(msg![
+                    "dividing by zero has no answer, and nothing is checked when the program \
                      runs, so ",
                     code(divisor.clone()),
                     " has to be known not to be 0 here"
                 ]);
                 match fix {
                     Some(fix) => d.with_fix(fix.clone()),
-                    None => d.with_hint(msg![
+                    None => d.with_advice(msg![
                         "check it first: ",
                         code(format!("if {check} {{ … }}"))
                     ]),
@@ -264,7 +268,7 @@ impl ProveError {
                 span,
                 fix,
             } => Diagnostic::error(match never {
-                true => msg![code(value.clone()), " never fits in a ", code(ty.clone())],
+                true => msg![code(value.clone()), " doesn't fit in ", code(ty.clone())],
                 false => msg![code(value.clone()), " might not fit in a ", code(ty.clone())],
             })
             .with_label(Label::primary(
@@ -274,10 +278,10 @@ impl ProveError {
                     false => msg!["this is from ", least.to_string(), " to ", most.to_string()],
                 },
             ))
-            .with_hint(msg![
-                "it's used as a ",
+            .with_reason(msg![
+                "it's used as ",
                 code(ty.clone()),
-                " here, and nothing is checked as the program runs, so every value it can be \
+                " here, and nothing is checked when the program runs, so every value it can be \
                  has to fit"
             ])
             .with_fix(fix.clone()),
@@ -290,13 +294,14 @@ impl ProveError {
             } => {
                 let holds = match never {
                     true => " is false of what's given here",
-                    false => " isn't known to hold of what's given here",
+                    false => " holds of what's given here",
                 };
                 let what = match reason {
                     Some(reason) => msg!["it's said to: ", reason.clone()],
-                    None => msg!["what it says of what it gives"],
+                    None => msg!["what it says of what it returns"],
                 };
-                Diagnostic::error(msg![code(condition.clone()), holds])
+                let unproven = if *never { "" } else { "can't tell " };
+                Diagnostic::error(msg![unproven, code(condition.clone()), holds])
                     .with_label(Label::primary(span.clone(), "given here"))
                     .with_label(Label::secondary(declared.clone(), what))
             }
@@ -310,18 +315,19 @@ impl ProveError {
             } => {
                 let holds = match never {
                     true => " is false",
-                    false => " isn't known to hold",
+                    false => " holds",
                 };
                 let place = match (made, written) {
                     (true, _) => " of what's made here",
                     (false, Some(_)) => " after this is written",
                     (false, None) => " where this ends",
                 };
-                let d = Diagnostic::error(msg![code(condition.clone()), holds, place])
+                let unproven = if *never { "" } else { "can't tell " };
+                let d = Diagnostic::error(msg![unproven, code(condition.clone()), holds, place])
                     .with_label(Label::primary(span.clone(), "it has to hold here"))
                     .with_label(Label::secondary(declared.clone(), "what's always so of it"));
                 match written {
-                    Some(owner) => d.with_hint(msg![
+                    Some(owner) => d.with_reason(msg![
                         "outside ",
                         code(owner.clone()),
                         "'s methods it holds after every write; a method can change several fields and have it hold again where it ends"
@@ -342,12 +348,12 @@ impl ProveError {
                 " gives it"
             ])
             .with_label(Label::primary(span.clone(), "added here"))
-            .with_hint(msg![
+            .with_reason(msg![
                 "code calling it through ",
                 code(trait_.clone()),
-                " only knows the trait's conditions, so it couldn't make sure of this one"
+                " only knows the trait's conditions, so it can't make sure of this one"
             ])
-            .with_hint(msg![
+            .with_advice(msg![
                 "check it inside ",
                 code(method.clone()),
                 " instead, or put it on ",
@@ -375,7 +381,7 @@ impl ProveError {
                 };
                 let d = Diagnostic::error(title)
                     .with_label(Label::primary(span.clone(), label))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "this function's ",
                         code("@contract"),
                         " says ",
@@ -387,7 +393,7 @@ impl ProveError {
                 match fix {
                     Some(fix) => d.with_fix(fix.clone()),
                     None if *never => d,
-                    None => d.with_hint(msg![
+                    None => d.with_advice(msg![
                         "check it first: ",
                         code(format!("if {condition} {{ … }}"))
                     ]),
@@ -396,7 +402,7 @@ impl ProveError {
             ProveError::UnfollowedWhere { span } => {
                 Diagnostic::error(msg!["this ", code("@require"), " can't be checked"])
                     .with_label(Label::primary(span.clone(), "not followed"))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "a condition compares integers: parameters, their fields and properties, \
                          and numbers, added or taken away, with ",
                         code("<"),
@@ -434,7 +440,7 @@ impl ProveError {
                             None => msg![code(func.clone()), " needs it"],
                         },
                     ))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         code(func.clone()),
                         " only works where ",
                         code(declared.get_text().to_string()),
@@ -444,7 +450,7 @@ impl ProveError {
                     Some(fix) => d.with_fix(fix.clone()),
                     // Known to be false: checking it would never let the call happen.
                     None if *never => d,
-                    None => d.with_hint(msg![
+                    None => d.with_advice(msg![
                         "check it first: ",
                         code(format!("if {condition} {{ … }}"))
                     ]),

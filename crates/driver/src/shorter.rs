@@ -427,7 +427,7 @@ impl Cx<'_> {
         Some(Shorter {
             kind: ShorterKind::LoopCondition,
             at: Span::from_range(if_start..end(&condition), whole.source.clone()),
-            message: msg!["this ", code("if"), " can be the loop's condition"],
+            message: msg!["this ", code("if"), " can be written ", code("for … if …")],
             label: msg!["it's all the loop does"],
             fix: Some((
                 msg!["write ", code("for … if …")],
@@ -517,7 +517,7 @@ impl Cx<'_> {
                 whole.start_offset..end(&self.outer(*iterable)),
                 whole.source.clone(),
             ),
-            message: msg!["this loop can go through ", code(xs_text.clone()), " itself"],
+            message: msg!["this loop can be written ", code(format!("for {item} in {xs_text}"))],
             label: msg![
                 code(name.name.to_string()),
                 " is only used to read ",
@@ -695,7 +695,7 @@ impl Cx<'_> {
         Some(Shorter {
             kind: ShorterKind::GuardedJump,
             at: Span::from_range(whole.start_offset..end(&condition), whole.source.clone()),
-            message: msg!["this ", code("if"), " can go after the ", code(keyword)],
+            message: msg!["this ", code("if"), " can be written ", code(format!("{keyword} … if …"))],
             label: msg!["it only guards the ", code(keyword)],
             fix: Some((title, vec![(whole.clone(), written)])),
         })
@@ -856,8 +856,8 @@ impl Cx<'_> {
         Some(Shorter {
             kind: ShorterKind::ExpressionBody,
             at: Span::from_range(open..open + 1, block.source.clone()),
-            message: msg!["this function's body is one expression"],
-            label: msg!["it can be written after ", code("=")],
+            message: msg!["this function's body can be written ", code("= …")],
+            label: msg!["it's one expression"],
             fix: Some((
                 msg!["write ", code("= …")],
                 vec![(
@@ -895,7 +895,7 @@ impl Cx<'_> {
                 Some(Shorter {
                     kind: ShorterKind::DoubleNot,
                     at: bangs.clone(),
-                    message: msg![code("!!"), " changes nothing"],
+                    message: msg![code("!!"), " isn't needed"],
                     label: msg!["two ", code("!"), "s cancel out"],
                     fix: Some((
                         msg!["remove the ", code("!!")],
@@ -1230,7 +1230,7 @@ impl Cx<'_> {
         Some(Shorter {
             kind: ShorterKind::IdentityOperation,
             at: whole.clone(),
-            message: msg![code(written.to_string()), " is ", code(kept_text.clone()), " as it is"],
+            message: msg![code(written.to_string()), " can be written ", code(kept_text.clone())],
             label: msg![
                 "it ",
                 if one(number) { "multiplies or divides by " } else { "adds, takes or combines " },
@@ -1537,9 +1537,8 @@ impl Cx<'_> {
             at: whole.clone(),
             message: msg![
                 code(written.to_string()),
-                " is ",
+                " can be written ",
                 code(value_text.to_string()),
-                " as it is"
             ],
             label: msg!["it's a ", code("string"), " already"],
             fix: Some((
@@ -1686,8 +1685,8 @@ impl Cx<'_> {
             at: name.span.clone(),
             message: msg![
                 code(n.clone()),
-                " can be given its value by the ",
-                code("if")
+                " can be written ",
+                code(format!("let {n} = if …"))
             ],
             label: msg!["each branch of the ", code("if"), " after it sets it"],
             fix: Some((msg!["write ", code(format!("let {n} = if …"))], edits)),
@@ -1925,7 +1924,7 @@ impl Cx<'_> {
             message: msg![
                 "this ",
                 code("impl"),
-                " can be ",
+                " can be written ",
                 code("@Copy"),
                 " above ",
                 code(n.clone())
@@ -1998,7 +1997,7 @@ impl Cx<'_> {
                     start..text[..open].trim_end().len(),
                     imp.close.source.clone(),
                 ),
-                message: msg!["this ", code("Drop"), " does nothing"],
+                message: msg!["this ", code("Drop"), " isn't needed"],
                 label: msg!["its ", code("drop"), " is empty"],
                 fix: Some((
                     msg!["remove it"],

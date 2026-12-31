@@ -342,7 +342,7 @@ fn library_path_flag_is_searched() {
     let out = som(dir.path(), &["check", "main.som"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("cannot find library `nowhere_som_test`")
+        String::from_utf8_lossy(&out.stderr).contains("can't find library `nowhere_som_test`")
     );
 
     let libs = dir.path().join("libs");
@@ -528,7 +528,7 @@ fn a_program_uses_the_packages_its_package_file_names() {
     write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../nowhere\")] }\n");
     let out = som(&dir.path().join("app"), &["run", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(printed.contains("cannot find folder `../nowhere`"), "{printed}");
+    assert!(printed.contains("can't find folder `../nowhere`"), "{printed}");
 }
 
 #[test]
@@ -593,7 +593,7 @@ fn a_git_package_is_used_from_the_folder_a_local_file_says() {
     write("work/@package.local", "example.invalid/me/shapes ../nowhere\n");
     let out = som(&["check", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("cannot find folder `../nowhere`"), "{printed}");
+    assert!(!out.status.success() && printed.contains("can't find folder `../nowhere`"), "{printed}");
 }
 
 #[test]
@@ -664,7 +664,7 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     // Updating asks the host, which can't be reached: the lock is left as it was.
     let out = som(&["package", "update"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("cannot reach `example.invalid/me/libs`"), "{printed}");
+    assert!(!out.status.success() && printed.contains("can't reach `example.invalid/me/libs`"), "{printed}");
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 
@@ -675,10 +675,10 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     // Only the packages named, and only ones it uses.
     let out = som(&["package", "update", "circles"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("there's no package `circles`") && printed.contains("it uses shapes"), "{printed}");
+    assert!(!out.status.success() && printed.contains("can't find package `circles`") && printed.contains("it uses shapes"), "{printed}");
     let out = som(&["package", "update", "shapes"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("cannot reach"), "{printed}");
+    assert!(!out.status.success() && printed.contains("can't reach"), "{printed}");
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 }
@@ -750,7 +750,7 @@ fn the_c_a_build_makes_is_compiled_in_the_same_build() {
     package("true\n");
     let out = run_with_cache(&dir, &app, &["run", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("cannot find file `glue.c`"), "{printed}");
+    assert!(!out.status.success() && printed.contains("can't find file `glue.c`"), "{printed}");
     assert!(printed.contains("no file matches `gen/*.c`"), "{printed}");
 
     // Both a file beside the package and one in the repository.
@@ -902,10 +902,10 @@ fn a_library_that_has_to_be_installed_is_said_by_the_package_that_uses_it() {
     // One that isn't installed, by its header and then by itself.
     sound("Dependency::System { name: \"nowhere\", header: \"no/where.h\", library: \"Nowhere\", brew: \"no-where\" }");
     write("sound/sound.som", "use nowhere\n\npub fn play() {}\n");
-    fails("cannot find header `no/where.h`");
+    fails("can't find header `no/where.h`");
     fails("it has to be installed: `brew install no-where`");
     write("sound/sound.som", "extern \"Nowhere\" { fn hum() }\n\npub fn play() { hum() }\n");
-    fails("cannot find library `Nowhere`");
+    fails("can't find library `Nowhere`");
     fails("it has to be installed: `brew install no-where`");
 
     assert_eq!(stdout(&som(&app, &["package", "system"])), "no-where\nother\n");
@@ -1069,8 +1069,8 @@ fn a_package_of_the_registry_is_the_lowest_version_that_does_for_all_that_use_it
     runs(30);
     write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::sides()\n");
     uses("package(\"shape\", \"0.1\")");
-    fails(&["check", "."], "the registry has no package `shape`");
-    fails(&["check", "."], "━━━━━━━ did you mean `shapes`?");
+    fails(&["check", "."], "can't find package `shape` in the registry");
+    fails(&["check", "."], "┆ did you mean `shapes`?");
     fails(&["check", "."], "./@package.som:2:20");
     uses("package(\"shapes\", \"0.3\")");
     std::fs::remove_file(dir.path().join("app/@package.lock")).unwrap();
@@ -1169,7 +1169,7 @@ fn a_package_checked_before_its_c_library_is_made_finds_it_once_it_is() {
     // This compiles nothing, as an editor doesn't, and keeps the package as it was checked.
     let out = run_with_cache(&dir, &app, &["api", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("it isn't built yet"), "{printed}");
+    assert!(!out.status.success() && printed.contains("build it first"), "{printed}");
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }

@@ -14,7 +14,7 @@ use som_ast::{
     Item, Loop, LoopAt, Variant, Visibility, VariantKind, Walk, Attribute,
 };
 use som_base::message::code;
-use som_base::{Source, Span, UnitId, msg};
+use som_base::{Source, Span, UnitId, advice, msg};
 use som_lang::Builtin;
 use som_lexer::{Token, TokenKind, WrittenAt, lex};
 use std::sync::Arc;
@@ -820,7 +820,7 @@ fn expand_per_type_match(
                 code("@for"),
                 " over a generic type among its arms, for now"
             ],
-            msg!["write the other arms out, or go through the type once"],
+            advice(msg!["write the other arms out, or go through the type once"]),
         ));
         return;
     }

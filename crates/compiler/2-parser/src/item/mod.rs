@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, TypeExpr, Use, Visibility};
 use som_base::message::code;
-use som_base::{Fix, Span, foreign, msg};
+use som_base::{Fix, Span, advice, foreign, msg};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
@@ -210,7 +210,7 @@ impl Parser<'_> {
                 }
                 StmtOrExpr::Expr(expr) if self.at_eof() => value = Some(expr),
                 StmtOrExpr::Expr(expr) => {
-                    self.error_missing("expected ;", "a semicolon after the expression");
+                    self.error_missing("missing `;`", "a semicolon after the expression");
                     if !self.keep_unterminated(expr, before, &mut stmts) {
                         break;
                     }
@@ -398,12 +398,12 @@ impl Parser<'_> {
             self.error_at(
                 start.clone(),
                 msg!["a constant needs a name: ", code("@const NAME = …;")],
-                msg![
+                advice(msg![
                     "to run a check while compiling, call it with ",
                     code("@"),
                     ": ",
                     code("@assert(…);")
-                ],
+                ]),
             );
             self.advance();
         }
@@ -432,7 +432,7 @@ impl Parser<'_> {
         // `const MAX = 10;`: another language's, reported and read as `@const`.
         if let Some(found) = self.foreign_keyword(0, &foreign::CONST) {
             let message = msg![
-                "som declares constants with ",
+                "som writes ",
                 code(found.som),
                 ", not ",
                 code(found.written)
@@ -481,12 +481,12 @@ impl Parser<'_> {
             self.error(
                 span.clone(),
                 msg![
-                    "som separates a path with ",
+                    "som writes ",
                     code("::"),
                     ", not ",
                     code(".")
                 ],
-                msg!["write it ", code(&fixed)],
+                advice(msg!["write it ", code(&fixed)]),
                 Some(Fix::change_to(span, fixed)),
             );
         }

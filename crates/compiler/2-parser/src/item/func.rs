@@ -1,6 +1,6 @@
 use som_ast::{Bound, BoundOn, Expr, Func, Generic, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
-use som_base::{Fix, msg};
+use som_base::{Fix, advice, msg};
 use som_lang::{Builtin, IS_KEYWORD};
 use som_lexer::TokenKind;
 
@@ -276,15 +276,12 @@ impl Parser<'_> {
         self.report(
             ty_span,
             msg![
-                "som declares functions with ",
+                "som writes a function with ",
                 code("fn"),
                 ", with the return type after ",
                 code("->")
             ],
-            msg![
-                "write it ",
-                code(format!("fn {}(…) -> {ty_text}", name.name))
-            ],
+            advice(msg!["write it ", code(format!("fn {}(…) -> {ty_text}", name.name))]),
             Some(fix),
         );
     }
@@ -505,10 +502,10 @@ impl Parser<'_> {
                     self.error_at(
                         self.current_span(),
                         msg![code(IS_KEYWORD), " names a trait, not one type"],
-                        msg![
+                        advice(msg![
                             "an impl for this type alone names it: ",
                             code(format!("impl List<{}> {{ … }}", self.peek_token().text))
-                        ],
+                        ]),
                     );
                     self.advance();
                 } else {
@@ -542,7 +539,7 @@ impl Parser<'_> {
                 self.error_at(
                     at.clone(),
                     "only a struct's or a trait's parameters have defaults",
-                    "a default isn't allowed here",
+                    "",
                 );
             }
             *defaulted = true;
@@ -551,7 +548,7 @@ impl Parser<'_> {
             self.error_at(
                 generic.name.span.clone(),
                 "a parameter without a default can't come after one with a default",
-                "give it a default, or move it before those that have one",
+                advice("give it a default, or move it before those that have one"),
             );
         }
         Some(Generic { default, ..generic })
@@ -657,7 +654,7 @@ impl Parser<'_> {
                         self.error_at(
                             param.name.span.clone(),
                             "a parameter without a default can't come after one with a default",
-                            "give it a default, or move it before those that have one",
+                            advice("give it a default, or move it before those that have one"),
                         );
                     }
                     defaults.extend(default);
@@ -715,7 +712,7 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 "only extern functions can take extra arguments",
-                "`...` isn't allowed here",
+                "",
             );
         } else if first {
             self.error_at(
@@ -728,7 +725,7 @@ impl Parser<'_> {
         }
         if !self.at(TokenKind::CloseParen) {
             self.error_missing(
-                msg![code("..."), " must come last"],
+                msg![code("..."), " comes last"],
                 "a closing parenthesis",
             );
             return None;
@@ -754,7 +751,7 @@ impl Parser<'_> {
         self.error(
             span.clone(),
             msg!["som writes a parameter's name first, then its type"],
-            msg!["write it ", code(&fixed)],
+            advice(msg!["write it ", code(&fixed)]),
             Some(Fix::change_to(span, fixed)),
         );
         Some(Param {

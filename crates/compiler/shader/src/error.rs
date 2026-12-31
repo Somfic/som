@@ -1,5 +1,5 @@
 use som_base::message::code;
-use som_base::{Diagnostic, Label, Message, Span, msg};
+use som_base::{Diagnostic, Label, Message, Notes, Span, msg};
 
 /// Why a shader can't be compiled for the GPU, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,7 +9,7 @@ pub struct ShaderError {
     pub message: Message,
     pub span: Span,
     pub label: Message,
-    pub hint: Option<Message>,
+    pub notes: Notes,
     /// How the shader gets to `span`: each call from the shader in, by the function it calls.
     pub calls: Vec<(String, Span)>,
 }
@@ -24,15 +24,12 @@ impl ShaderError {
                 msg![code(format!("{name}(…)")), " is called here"],
             ));
         }
-        d = d.with_hint(msg![
+        d = d.with_reason(msg![
             "while compiling shader ",
             code(&self.shader),
             " for the GPU"
         ]);
-        match &self.hint {
-            Some(hint) => d.with_hint(hint.clone()),
-            None => d,
-        }
+        d.with_notes(self.notes.clone())
     }
 }
 
@@ -41,21 +38,21 @@ pub(crate) struct Problem {
     pub message: Message,
     pub span: Span,
     pub label: Message,
-    pub hint: Option<Message>,
+    pub notes: Notes,
 }
 
 /// A type the GPU doesn't have: `what` it is, and what to use instead.
 #[derive(Debug)]
 pub(crate) struct NoGpu {
     pub what: Message,
-    pub hint: Option<Message>,
+    pub notes: Notes,
 }
 
 impl NoGpu {
-    pub fn new(what: impl Into<Message>, hint: Option<Message>) -> Self {
+    pub fn new(what: impl Into<Message>, notes: Notes) -> Self {
         NoGpu {
             what: what.into(),
-            hint,
+            notes,
         }
     }
 
@@ -65,7 +62,7 @@ impl NoGpu {
             message: msg!["the GPU has no ", self.what],
             span: span.clone(),
             label,
-            hint: self.hint,
+            notes: self.notes,
         }
     }
 }

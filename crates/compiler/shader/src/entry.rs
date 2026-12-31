@@ -2,7 +2,7 @@
 //! it.
 
 use som_base::message::{code, field};
-use som_base::{Message, msg};
+use som_base::{Message, Notes, msg, reason};
 use som_lang::LangStruct;
 use som_mir::*;
 
@@ -118,19 +118,19 @@ impl Translator<'_> {
         let func = &self.mir.funcs[self.entry];
         let span = crate::head(&func.span);
         let body = func.body.as_ref().expect("a shader has a body");
-        let problem = |message: Message, label: Message, hint: Option<Message>| Problem {
+        let problem = |message: Message, label: Message, notes: Notes| Problem {
             message,
             span: span.clone(),
             label,
-            hint,
+            notes,
         };
         let shape = || {
-            Some(msg![
+            reason(msg![
                 "a fragment shader takes a ",
                 code("Fragment"),
-                " or what its vertex shader gives, may take a ",
+                " or what its vertex shader returns, may take a ",
                 code("&"),
-                " to a struct of uniforms, and gives the pixel's colour: a ",
+                " to a struct of uniforms, and returns the pixel's colour: a ",
                 code("Color"),
                 ", fully opaque, or a ",
                 code("Color<Translucent>"),
@@ -154,7 +154,7 @@ impl Translator<'_> {
         if colour.is_none() && !targets {
             return Err(problem(
                 msg![
-                    "a fragment shader gives the pixel's colour, not a ",
+                    "a fragment shader returns the pixel's colour, not a ",
                     self.ty_part(func.ret)
                 ],
                 msg!["it returns a ", self.ty_part(func.ret)],
@@ -253,7 +253,7 @@ impl Translator<'_> {
             let ret = func.ret;
             let leaves = self.leaf_fields(
                 ret,
-                |t| msg!["it gives a ", t.ty_part(ret)],
+                |t| msg!["it returns a ", t.ty_part(ret)],
                 &span,
                 "a target to draw to",
             )?;
@@ -265,8 +265,8 @@ impl Translator<'_> {
                         MOST_TARGETS.to_string(),
                         " fields"
                     ],
-                    msg!["it gives a ", self.ty_part(ret)],
-                    Some("WebGPU draws to at most 8 targets at once".into()),
+                    msg!["it returns a ", self.ty_part(ret)],
+                    reason("WebGPU draws to at most 8 targets at once"),
                 ));
             }
             // No texture has three channels: a `vec3` is written as a `vec4`, its fourth 0.
@@ -338,11 +338,11 @@ impl Translator<'_> {
         uniforms: Option<TypeId>,
         span: &som_base::Span,
     ) -> Result<String, Problem> {
-        let problem = |message: Message, label: Message, hint: Option<Message>| Problem {
+        let problem = |message: Message, label: Message, notes: Notes| Problem {
             message,
             span: span.clone(),
             label,
-            hint,
+            notes,
         };
         for (ty, prefix) in self.uniform_groups(uniforms) {
             let own = self.own_group(&prefix);
@@ -378,7 +378,7 @@ impl Translator<'_> {
                     return Err(problem(
                         msg!["the host can't give the GPU ", code(path), ", a ", self.ty_part(unset_ty)],
                         what(),
-                        Some(msg![
+                        reason(msg![
                             "a uniform's type needs an ",
                             code(format!("impl From<&{}> for gpu::Uniform", self.display(unset_ty))),
                             ", which says how it's set"
@@ -401,24 +401,27 @@ impl Translator<'_> {
                         false => Vec::new(),
                     };
                     let hint = match &read[..] {
-                        [] => msg![
-                            "a shader closure's captures are its uniforms: capture copies of what it uses, ",
+                        [] => reason(msg![
+                            "a shader closure's captures are its uniforms"
+                        ]).advice(msg![
+                            "capture copies of what it uses, ",
                             code(format!("let x = {name}.x;")),
                             " before the closure"
-                        ],
+                        ]),
                         paths => {
                             let lets: Vec<String> = (paths.iter())
                                 .map(|p| {
                                     format!("let {} = {p};", p.rsplit('.').next().unwrap_or(p))
                                 })
                                 .collect();
-                            msg![
+                            reason(msg![
                                 "a shader closure's captures are its uniforms, and it reads ",
-                                code(paths.join(", ")),
-                                ": capture copies of those, ",
+                                code(paths.join(", "))
+                            ]).advice(msg![
+                                "capture copies of those, ",
                                 code(lets.join(" ")),
                                 " before the closure, and use them in it"
-                            ]
+                            ])
                         }
                     };
                     return Err(problem(
@@ -430,7 +433,7 @@ impl Translator<'_> {
                             ", which doesn't copy"
                         ],
                         what(),
-                        Some(hint),
+                        hint,
                     ));
                 }
                 // All declared below, in one buffer.
@@ -610,7 +613,7 @@ impl Translator<'_> {
             message: msg!["a uniform can't be a ", self.ty_part(ty)],
             span: span.clone(),
             label: msg![what, ", a ", self.ty_part(ty)],
-            hint: Some(msg![
+            notes: reason(msg![
                 "a uniform is a ",
                 code("f32"),
                 ", ",
@@ -740,7 +743,7 @@ impl Translator<'_> {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
                     msg![code("gpu::Written"), " textures in a vertex shader"],
-                    Some(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
+                    reason(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
                 ));
             }
             let declared = self.ty(ty)?;
@@ -755,7 +758,7 @@ impl Translator<'_> {
             if self.is_lang(ty, LangStruct::WrittenVolume) && self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
                     msg![code("gpu::WrittenVolume"), "s in a vertex shader"],
-                    Some(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
+                    reason(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
                 ));
             }
             let declared = self.ty(ty)?;
@@ -804,7 +807,7 @@ impl Translator<'_> {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
                     msg![code("gpu::Atomic"), "s in a vertex shader"],
-                    Some(msg![
+                    reason(msg![
                         "WebGPU only lets a kernel or a fragment shader change one"
                     ]),
                 ));
@@ -829,7 +832,7 @@ impl Translator<'_> {
                             code("f32"),
                             "s"
                         ],
-                        Some(msg!["WGSL's atomics are 32 bits"]),
+                        reason(msg!["WGSL's atomics are 32 bits"]),
                     ));
                 }
             };
@@ -864,7 +867,7 @@ impl Translator<'_> {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
                     msg![code("gpu::Scattered"), " buffers in a vertex shader"],
-                    Some(msg!["WebGPU only lets a kernel or a fragment shader write one"]),
+                    reason(msg!["WebGPU only lets a kernel or a fragment shader write one"]),
                 ));
             }
             let name = self.unique(format!("buf_{}", ident(path)));

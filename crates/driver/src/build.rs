@@ -41,16 +41,16 @@ impl BuildError {
             BuildError::Codegen(e) => Diagnostic::error(e.to_string()),
             BuildError::NoMain { end } => no_main(end.as_ref()),
             BuildError::Io { path, message } => Diagnostic::error(msg![
-                "could not write ",
+                "can't write ",
                 m::path(path.display()),
                 format!(": {message}")
             ]),
             BuildError::NoCompiler { compiler, message } => Diagnostic::error(msg![
-                "could not run the C compiler ",
+                "can't run the C compiler ",
                 m::command(compiler),
                 format!(": {message}")
             ])
-            .with_hint(msg![
+            .with_advice(msg![
                 "install zig, which som uses when it's there (",
                 m::command("brew install zig"),
                 ", or ziglang.org), or another C compiler (on macOS: ",
@@ -70,11 +70,11 @@ impl BuildError {
                     Diagnostic::error("the C compiler rejected the generated code");
                 diagnostic.trace = stderr.trim().lines().map(str::to_string).collect();
                 diagnostic
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "the generated C is kept at ",
                         m::path(c_file.display())
                     ])
-                    .with_hint("this is a bug in the som compiler")
+                    .with_reason("this is a bug in the som compiler")
             }
         }
     }
@@ -138,15 +138,15 @@ fn no_main(end: Option<&som_base::Span>) -> Diagnostic {
         .and_then(|at| Path::new(at.source.identifier()).file_name())
         .map(|name| m::code(name.to_string_lossy()));
     let d = Diagnostic::error(msg!["the program has no entrypoint"])
-        .with_hint(msg!["welcome to som!"])
-        .with_hint(msg![
+        .with_advice(msg!["welcome to som!"])
+        .with_advice(msg![
             "to get started, write your first lines in ",
             file.unwrap_or_else(|| "a `.som` file".into()),
             ", like ",
             m::code("println(\"Hello, world!\");")
         ])
-        .with_hint("")
-        .with_hint(msg!["happy hacking :)"]);
+        .with_advice("")
+        .with_advice(msg!["happy hacking :)"]);
     let Some(at) = end else {
         return d;
     };

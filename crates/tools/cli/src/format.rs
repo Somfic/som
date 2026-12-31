@@ -11,7 +11,7 @@ pub fn run(paths: &[PathBuf], check: bool) -> ExitCode {
     let mut files = Vec::new();
     for path in paths {
         if !path.exists() {
-            ui::error(msg![message::code(path.display().to_string()), " doesn't exist"]);
+            ui::error(msg!["can't find ", message::path(path.display())]);
             return ExitCode::FAILURE;
         }
         walk(path, &mut files);
@@ -30,7 +30,7 @@ pub fn run(paths: &[PathBuf], check: bool) -> ExitCode {
             Err(som_fmt::Error::Parse { first, .. }) => {
                 ui::diagnostic(
                     &Diagnostic::warning(msg!["left ", shown, " as it is: it doesn't parse"])
-                        .with_hint(first),
+                        .with_reason(first),
                 );
                 failed += 1;
                 continue;
@@ -60,7 +60,7 @@ pub fn run(paths: &[PathBuf], check: bool) -> ExitCode {
                 " of ",
                 files_text(files.len()),
                 " would change: run ",
-                message::code("som format")
+                message::command("som format")
             ]);
         }
         true => ui::success("checked", msg![files_text(files.len()), ", all laid out"]),

@@ -114,7 +114,7 @@ impl Parser<'_> {
     /// `{ items }`: parsed if it's `taken`, skipped if not.
     fn item_branch(&mut self, taken: bool) {
         if !self.at(TokenKind::OpenBrace) {
-            self.error_missing("expected {", "`{` and the items");
+            self.error_missing("missing `{`", "`{` and the items");
             return;
         }
         if !taken {
@@ -134,7 +134,7 @@ impl Parser<'_> {
             } else if self.at_item() {
                 self.parse_item();
             } else {
-                self.error_missing("expected an item", "an item: only items are in this `@if`");
+                self.error_missing("missing an item", "an item: only items are in this `@if`");
                 self.recover(crate::report::RecoveryLevel::Declaration);
             }
         }

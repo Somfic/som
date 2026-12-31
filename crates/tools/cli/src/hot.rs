@@ -47,13 +47,13 @@ pub(crate) fn run(
     // What an earlier run swapped in isn't this build's.
     let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        ui::error(msg!["could not create ", message::path(dir.display()), format!(": {e}")]);
+        ui::error(msg!["can't create ", message::path(dir.display()), format!(": {e}")]);
         return ExitCode::FAILURE;
     }
     let mut child = match command.env(som_driver::HOT_VAR, &dir).spawn() {
         Ok(child) => child,
         Err(e) => {
-            ui::error(format!("could not start the program: {e}"));
+            ui::error(format!("can't start the program: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -65,7 +65,7 @@ pub(crate) fn run(
         .collect();
     ui::success(
         "watching",
-        msg![format!("{} files; ", watch.files.len()), "a saved shader is swapped in as the program runs"],
+        msg![format!("{} files; ", watch.files.len()), "a saved shader is swapped in while the program runs"],
     );
     drop(checked);
     loop {
@@ -97,7 +97,7 @@ fn ended(child: &mut Child) -> Option<ExitCode> {
         Ok(Some(status)) => Some(ExitCode::from(status.code().unwrap_or(1) as u8)),
         Ok(None) => None,
         Err(e) => {
-            ui::error(format!("could not wait for the program: {e}"));
+            ui::error(format!("can't wait for the program: {e}"));
             Some(ExitCode::FAILURE)
         }
     }
@@ -156,7 +156,7 @@ impl Watch {
                     }
                     swapped.push(shader.name.clone());
                 }
-                Err(e) => ui::error(format!("could not write {}: {e}", shader.hot)),
+                Err(e) => ui::error(format!("can't write {}: {e}", shader.hot)),
             }
         }
         let gone = self.shaders.keys().filter(|k| !written.contains(*k)).count();
@@ -166,7 +166,7 @@ impl Watch {
         if !swapped.is_empty() {
             self.generation += 1;
             if let Err(e) = self.write("generation", &self.generation.to_string()) {
-                ui::error(format!("could not write the generation: {e}"));
+                ui::error(format!("can't write the generation: {e}"));
             }
             ui::success("compiled", swapped.join(", "));
         }

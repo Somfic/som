@@ -1,3 +1,4 @@
+use som_base::advice;
 use som_ast::{Extern, Func, Id, Span};
 use som_base::message::code;
 use som_base::msg;
@@ -25,7 +26,7 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg!["only a library's declarations can be ", code("use"), "d"],
-                msg!["name the library: ", code("use extern \"lib\" { … }")],
+                advice(msg!["name the library: ", code("use extern \"lib\" { … }")]),
             );
         }
         block.use_module = true;
@@ -86,7 +87,7 @@ impl Parser<'_> {
             self.visibility = self.parse_visibility();
             if !self.at_fn() {
                 self.error_missing(
-                    "expected extern function declaration",
+                    "missing an extern function declaration",
                     "an extern function declaration",
                 );
                 self.recover(RecoveryLevel::Declaration);
@@ -171,10 +172,10 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg!["not a C function type: ", code(&text)],
-                msg![
+                advice(msg![
                     "write what it returns, then its parameters' types, like ",
                     code("int (const char *, ...)")
-                ],
+                ]),
             );
             return None;
         }
@@ -182,7 +183,7 @@ impl Parser<'_> {
             self.error_at(
                 self.span_from(&start),
                 msg![code("@c_type"), " is for an extern function"],
-                msg!["put it on the line above its ", code("fn")],
+                advice(msg!["put it on the line above its ", code("fn")]),
             );
             return None;
         }

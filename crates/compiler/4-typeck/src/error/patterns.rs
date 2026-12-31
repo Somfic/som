@@ -1,6 +1,6 @@
 use som_base::diagnostics::closest_match;
 use som_base::message::{Message, code, field, struct_name};
-use som_base::{Diagnostic, Fix, Label, msg};
+use som_base::{Diagnostic, Fix, Label, advice, msg, reason};
 
 use super::{DiagnosticExt, TypeError};
 
@@ -14,9 +14,9 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         } => {
             let mut d =
                 Diagnostic::error(msg![struct_name(owner), " has no variant ", code(variant)])
-                    .with_label(Label::primary(span.clone(), "unknown variant"));
+                    .with_label(Label::primary(span.clone(), ""));
             if let Some(close) = closest_match(variant, available, 2) {
-                d = d.with_hint(msg!["did you mean ", code(close), "?"]);
+                d = d.with_advice(msg!["did you mean ", code(close), "?"]);
             } else if !available.is_empty() {
                 let mut hint = msg!["its variants: "];
                 for (i, v) in available.iter().enumerate() {
@@ -25,7 +25,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     }
                     hint.0.push(code(v));
                 }
-                d = d.with_hint(hint);
+                d = d.with_reason(hint);
             }
             d
         }
@@ -38,32 +38,32 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             let (label, hint) = match written.as_str() {
                 "None" => (
                     msg!["an optional without a value is ", code("none")],
-                    msg!["a capitalised name here would be a new variable, matching anything"],
+                    reason(msg!["a capitalised name here would be a new variable, matching anything"]),
                 ),
                 _ if *needs_none_first => (
                     msg!["an optional's value is matched by the pattern itself"],
-                    msg![
+                    advice(msg![
                         "match ",
                         code("none"),
                         " first; after it, a name holds the value: ",
                         code("none => …, v => …")
-                    ],
+                    ]),
                 ),
                 _ => (
                     msg!["an optional's value is matched by the pattern itself"],
-                    msg![
+                    reason(msg![
                         code("5"),
                         " or ",
                         code("Circle(r)"),
                         " matches an optional holding it; ",
                         code("none"),
                         " one without"
-                    ],
+                    ]),
                 ),
             };
             let d = Diagnostic::error(msg!["som has no ", code(written), " pattern"])
                 .with_label(Label::primary(span.clone(), label))
-                .with_hint(hint);
+                .with_notes(hint);
             match fix {
                 Some(fix) => d.with_fix(fix.clone()),
                 None => d,
@@ -84,7 +84,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span.clone(),
             msg![code(name), " would have no value where another of them matches"],
         ))
-        .with_hint(msg![
+        .with_advice(msg![
             "write ",
             code("_"),
             " to match any value, or give each pattern an arm of its own"
@@ -114,7 +114,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             message.push(Message::list(fields.iter().map(field), " and "));
             Diagnostic::error(message)
                 .with_label(Label::primary(span.clone(), "not matched here"))
-                .with_hint(msg![
+                .with_advice(msg![
                     "match them too, or add ",
                     code(".."),
                     " to ignore them"
@@ -128,11 +128,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         } => {
             // Only a `_` covers the rest of a number.
             if missing.len() == 1 && missing[0] == "_" {
-                let d = Diagnostic::error(msg!["not every ", ty.clone(), " is matched"])
+                let d = Diagnostic::error("not every value is matched")
                     .with_label(Label::primary(
                         span.clone(),
-                        msg!["add a ", code("_"), " arm for the rest"],
-                    ));
+                        msg!["this is ", ty.clone(), "; only some values have an arm"],
+                    ))
+                    .with_advice(msg!["add a ", code("_"), " arm for the rest"]);
                 return match fix {
                     Some(fix) => d.with_fix(fix.clone()),
                     None => d,
@@ -153,7 +154,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error(message)
                 .with_label(Label::primary(
                     span.clone(),
-                    msg!["this ", ty.clone(), " can be ", what],
+                    msg!["this is ", ty.clone(), ", which can be ", what],
                 ))
                 .with_optional_fix(fix)
         }
@@ -174,7 +175,8 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             form,
             span,
         } => Diagnostic::error(msg![code(name), " ", *holds])
-            .with_label(Label::primary(span.clone(), msg!["write ", code(form)])),
+            .with_label(Label::primary(span.clone(), ""))
+            .with_advice(msg!["write ", code(form)]),
         TypeError::AmbiguousVariant {
             name,
             options,
@@ -189,13 +191,13 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 which = msg![which, code(option)];
             }
             let label = match expected {
-                Some(ty) => msg!["a ", ty.clone(), " is expected here, which has none"],
+                Some(ty) => msg![ty.clone(), " is expected here, which has none"],
                 None => msg!["nothing here says which"],
             };
             let fixes: &[String] = if expected.is_none() { options } else { &[] };
             let d = Diagnostic::error(msg!["more than one enum has a variant ", code(name)])
                 .with_label(Label::primary(span.clone(), label))
-                .with_hint(msg!["write which: ", which]);
+                .with_advice(msg!["write which: ", which]);
             (fixes.iter()).fold(d, |d, option| d.with_fix(Fix::change_to(span.clone(), option.clone())))
         }
         TypeError::ConstructDistinct { name, made_by, span } => {
@@ -205,7 +207,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             }
             Diagnostic::error(msg![struct_name(name), " is a distinct type, not a struct"])
                 .with_label(Label::primary(span.clone(), "it isn't made by its fields"))
-                .with_hint(hint)
+                .with_advice(hint)
         }
         TypeError::ConstructEnum {
             name,
@@ -213,11 +215,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
         } => {
             let d = Diagnostic::error(msg![struct_name(name), " is an enum"]).with_label(
-                Label::primary(span.clone(), "make one of its variants instead"),
+                Label::primary(span.clone(), "a value of it is one of its variants"),
             );
             match example {
-                Some(example) => d.with_hint(msg!["for example ", code(example)]),
-                None => d,
+                Some(example) => d.with_advice(msg!["make one of its variants, like ", code(example)]),
+                None => d.with_advice("make one of its variants"),
             }
         }
         _ => unreachable!("not one of `match`es and their patterns"),

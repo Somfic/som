@@ -108,7 +108,7 @@ impl Checker<'_> {
                 return Some((msg![code(name), " takes a ", code("Self")], at));
             }
             if mentions(sig.ret) {
-                return Some((msg![code(name), " gives a ", code("Self")], at));
+                return Some((msg![code(name), " returns a ", code("Self")], at));
             }
         }
         None

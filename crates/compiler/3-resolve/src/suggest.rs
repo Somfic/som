@@ -5,50 +5,49 @@ use som_ast::{Expr, Id, Ident, ModuleId, Path};
 use som_base::diagnostics::{closest_match, snake_case};
 use som_base::foreign;
 use som_base::message::{self, Message, code};
-use som_base::{Fix, Span, msg};
+use som_base::{Fix, Notes, Span, advice, msg, reason};
 
 use crate::names::{DefId, DefKind};
 use crate::{Expect, ResolveError, Resolver};
 
 const PRINTLN: &str = "println";
 
-type Hint = (Message, Vec<Fix>);
+type Hint = (Notes, Vec<Fix>);
 
 impl Resolver<'_> {
     pub(crate) fn not_found(&self, path: &Path, expect: Expect) -> ResolveError {
         let name = path.to_string();
         let span = path.span();
-        let (help, fixes) = self.suggest(path, expect).unwrap_or_default();
-        let help = Some(help).filter(|h| !h.is_empty());
-        match expect {
+        let (notes, fixes) = self.suggest(path, expect).unwrap_or_default();
+                match expect {
             Expect::Value => ResolveError::UnboundVariable {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
             },
             Expect::Func => ResolveError::UnknownFunction {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
             },
             Expect::Struct => ResolveError::UnknownStruct {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
             },
             Expect::Type => ResolveError::UnknownType {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
             },
             Expect::Trait => ResolveError::UnknownTrait {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
             },
         }
@@ -111,7 +110,7 @@ impl Resolver<'_> {
         };
         let other = if module == here { "file" } else { "module" };
         let help = msg![what, " of another ", other, " is written with its module: ", code(&written)];
-        Some((help, change_to(written)))
+        Some((reason(help), change_to(written)))
     }
 
     /// `Red` alone, where more than one enum in scope has a variant of that name: which.
@@ -138,7 +137,7 @@ impl Resolver<'_> {
             help = msg![help, code(w)];
         }
         let fixes = written.into_iter().flat_map(change_to).collect();
-        Some((help, fixes))
+        Some((reason(help), fixes))
     }
 
     /// A close match among what the qualifier names: a module's items, or a struct's variants
@@ -180,13 +179,13 @@ impl Resolver<'_> {
         if let Some(m) = best_match(name, &candidates) {
             let text = format!("{qualifier}::{m}");
             let fixes = vec![Fix::change_to(path.span(), text.clone())];
-            return Some((msg!["did you mean ", code(&text), "?"], fixes));
+            return Some((advice(msg!["did you mean ", code(&text), "?"]), fixes));
         }
         if let Some(m) = module
             && !self.modules.items[m].contains_key(name)
         {
             let help = msg![message::module(&self.ast.modules[m].name), " has no ", code(name)];
-            return Some((help, Vec::new()));
+            return Some((reason(help), Vec::new()));
         }
         self.constructors_hint(path, &qualifier, expect)
     }
@@ -218,7 +217,7 @@ impl Resolver<'_> {
             " is the one with a ",
             code(&*member.name)
         ];
-        Some((help, vec![Fix::change_to(path.span(), written)]))
+        Some((reason(help), vec![Fix::change_to(path.span(), written)]))
     }
 
     /// `sin(x)` where a number has the method: `x.sin()`, which is the GPU's `sin` in a
@@ -242,7 +241,7 @@ impl Resolver<'_> {
             ", not ",
             code(format!("{name}(x)")),
         ];
-        Some((help, Vec::new()))
+        Some((reason(help), Vec::new()))
     }
 
     /// A close match among the names visible here.
@@ -270,7 +269,7 @@ impl Resolver<'_> {
         visible.dedup();
         let m = best_match(&name.name, &visible)?;
         Some((
-            msg!["did you mean ", expect.name(m), "?"],
+            advice(msg!["did you mean ", expect.name(m), "?"]),
             change_to(m.to_string()),
         ))
     }
@@ -310,14 +309,17 @@ impl Resolver<'_> {
                 ": it's written ",
                 code(&qualified)
             ];
-            return Some((help, change_to(qualified)));
+            return Some((reason(help), change_to(qualified)));
         }
         let (qualified, import) = (format!("{m}::{found}"), format!("use {m};"));
-        let help = msg![
+        let why = msg![
             expect.name(found),
             " is defined in module ",
             message::module(m),
-            " but is not accessible from here. try ",
+            " but isn't accessible from here"
+        ];
+        let help = msg![
+            "write ",
             code(&qualified),
             " or ",
             code(&import),
@@ -328,7 +330,7 @@ impl Resolver<'_> {
             span.source.clone(),
             &import,
         ));
-        Some((help, fixes))
+        Some((reason(why).advice(help), fixes))
     }
 
     /// Whether `def`, in module `module`, is C's, or another library's, and this module
@@ -373,12 +375,8 @@ impl Resolver<'_> {
         if constructors.is_empty() {
             return None;
         }
-        let mut help = msg![
-            code(qualifier),
-            " has no ",
-            code(name),
-            "; to make one, use "
-        ];
+        let why = msg![code(qualifier), " has no ", code(name)];
+        let mut help = msg!["to make one, use "];
         for (i, (c, _)) in constructors.iter().enumerate() {
             if i > 0 {
                 help.push(if i + 1 == constructors.len() {
@@ -394,7 +392,7 @@ impl Resolver<'_> {
             .filter(|(_, nothing)| *nothing)
             .map(|(c, _)| Fix::change_to(path.span(), c.clone()))
             .collect();
-        Some((help, fixes))
+        Some((reason(why).advice(help), fixes))
     }
 
     /// A value named as another language names it: `null` for `none`, `this` for `self`.
@@ -407,7 +405,7 @@ impl Resolver<'_> {
         let found =
             foreign::value(name).or_else(|| foreign::self_word(name).filter(|_| has_self))?;
         let help = msg!["som writes ", code(found.som), ": ", found.hint()];
-        Some((help, change_to(found.som.to_string())))
+        Some((reason(help), change_to(found.som.to_string())))
     }
 
     /// `range(n)` or `range(a, b)`, Python's count, or `puts(x)`, Ruby's print, where
@@ -427,7 +425,7 @@ impl Resolver<'_> {
                 return false;
             };
             let read = format!("{}.{}", text(*of), som_lang::LEN);
-            let help = msg!["som reads a length as ", code(&read), ": ", found.hint()];
+            let help = msg!["som writes a length ", code(&read), ": ", found.hint()];
             (help, Fix::change_to(span, read))
         } else if let Some(found) = foreign::range(name) {
             let range = match args {
@@ -444,7 +442,7 @@ impl Resolver<'_> {
             self.errors.push(ResolveError::UnknownFunction {
                 name: name.to_string(),
                 span: segment.span.clone(),
-                help: Some(println_hint(found)),
+                notes: reason(println_hint(found)),
                 fixes,
             });
             return true;
@@ -454,7 +452,7 @@ impl Resolver<'_> {
         self.errors.push(ResolveError::UnknownFunction {
             name: name.to_string(),
             span: segment.span.clone(),
-            help: Some(help),
+            notes: reason(help),
             fixes: vec![fix],
         });
         true
@@ -508,7 +506,7 @@ impl Resolver<'_> {
         self.errors.push(ResolveError::UnknownFunction {
             name: path,
             span,
-            help: Some(println_hint(found)),
+            notes: reason(println_hint(found)),
             fixes,
         });
         true
@@ -523,7 +521,7 @@ fn printing(found: &foreign::Foreign) -> String {
 fn println_hint(found: &foreign::Foreign) -> Message {
     if found.som == PRINTLN {
         return msg![
-            "som prints a line with ",
+            "som writes a line with ",
             code(format!("{}(…)", printing(found))),
             ": ",
             found.hint()
@@ -531,7 +529,7 @@ fn println_hint(found: &foreign::Foreign) -> Message {
     }
     // `printf`'s `%d`s: som puts what's printed in the text, `"{n}"`.
     msg![
-        "som prints with ",
+        "som writes text with ",
         code(format!("{}(…)", printing(found))),
         ", values written into the text as ",
         code("\"{x}\""),
@@ -553,10 +551,10 @@ fn foreign_type_hint(name: &str, change_to: &dyn Fn(String) -> Vec<Fix>) -> Opti
             ": ",
             found.hint()
         ];
-        return Some((help, Vec::new()));
+        return Some((reason(help), Vec::new()));
     }
     let help = msg!["som writes ", code(found.som), ": ", found.hint()];
-    Some((help, change_to(found.som.to_string())))
+    Some((reason(help), change_to(found.som.to_string())))
 }
 
 /// The best suggestion for a misspelled `name`: its snake_case spelling if that exists

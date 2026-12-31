@@ -1,3 +1,4 @@
+use som_base::label;
 use som_ast::{Ident, Path, Span, Visibility};
 use som_base::message::code;
 use som_base::msg;
@@ -383,7 +384,7 @@ impl Parser<'_> {
         self.report(
             span,
             msg![code(text.to_string()), " is a keyword, so it can't be a name"],
-            format!("expected {expected}: give it another name"),
+            label(format!("expected {expected}")).advice("give it another name"),
             None,
         );
         matches!(

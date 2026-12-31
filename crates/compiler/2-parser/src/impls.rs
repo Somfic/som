@@ -8,7 +8,7 @@ use som_ast::{
     Ast, Attribute, AttributeTargets, Bound, Func, Generic, Id, Ident, Impl, Item, ModuleId, Path, Struct, TypeExpr,
 };
 use som_base::message::code;
-use som_base::{Message, msg};
+use som_base::{Message, advice, label, msg};
 use std::collections::HashSet;
 
 use crate::ParseError;
@@ -270,11 +270,10 @@ fn check_named(ast: &Ast, block: &Impl, errors: &mut Vec<ParseError>) {
         errors.push(ParseError::new(
             ast.consts[constant].name.span.clone(),
             "a constant can't be in an impl block with type parameters",
-            msg![
+            label(msg![
                 "it would be one value for every ",
-                code(first.name.name.to_string()),
-                "; put it outside the block, as a module's constant"
-            ],
+                code(first.name.name.to_string())]).advice(msg!["put it outside the block, as a module's constant"
+            ]),
         ));
     }
 }
@@ -300,7 +299,7 @@ fn settle_method(ast: &mut Ast, block: &Impl, method: Id<Func>, known: bool, err
         errors.push(ParseError::new(
             first.name.span.clone(),
             msg!["a ", code("where"), " on a method of a trait's impl"],
-            msg!["whoever has the trait has all its methods; put it on the impl, after what it's for"],
+            label(msg!["whoever has the trait has all its methods"]).advice(msg!["put it on the impl, after what it's for"]),
         ));
         return;
     }
@@ -320,7 +319,7 @@ fn settle_wheres(ast: &mut Ast, func: Id<Func>, block: Option<&Impl>, errors: &m
                 None => ParseError::new(
                     said.name.span.clone(),
                     msg![code(said.name.name.to_string()), " isn't a parameter of this function"],
-                    msg!["one of its own is written after its name: ", code(format!("fn name<{}>(…)", said.name.name))],
+                    advice(msg!["one of its own is written after its name: ", code(format!("fn name<{}>(…)", said.name.name))]),
                 ),
             }),
         }

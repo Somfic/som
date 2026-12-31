@@ -84,7 +84,7 @@ async function startClient(): Promise<LanguageClient | undefined> {
     return c;
   } catch (err) {
     vscode.window.showErrorMessage(
-      `Som: could not start the language server \`${command} lsp\`. ` +
+      `Som: can't start the language server \`${command} lsp\`. ` +
         "Install som with `cargo install --path crates/tools/cli`, or set `som.path`. " +
         `(${err instanceof Error ? err.message : String(err)})`
     );
@@ -128,7 +128,7 @@ async function runTask(command: string, program: string, args: string[], cwd: st
     await vscode.tasks.executeTask(task);
   } catch (err) {
     vscode.window.showErrorMessage(
-      `Som: could not run \`${binary}\`. ` +
+      `Som: can't run \`${binary}\`. ` +
         "Install it with `cargo install --path crates/tools/cli`, or set `som.path`. " +
         `(${err instanceof Error ? err.message : String(err)})`
     );

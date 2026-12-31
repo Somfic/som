@@ -1,3 +1,4 @@
+use som_base::{advice, label, reason};
 use som_ast::{Expr, Id, Part, Span};
 use som_base::message::code;
 use som_base::msg;
@@ -47,7 +48,7 @@ impl Parser<'_> {
                             " in text starts a value, and needs a ",
                             code("}")
                         ],
-                        msg!["for the brace itself, write ", code("{{")],
+                        advice(msg!["for the brace itself, write ", code("{{")]),
                     );
                     return Expr::Hole;
                 }
@@ -55,7 +56,7 @@ impl Parser<'_> {
                     self.error_at(
                         brace_at(i),
                         msg!["a ", code("}"), " in text ends a value, and there's none"],
-                        msg!["for the brace itself, write ", code("}}")],
+                        advice(msg!["for the brace itself, write ", code("}}")]),
                     );
                     return Expr::Hole;
                 }
@@ -91,13 +92,13 @@ impl Parser<'_> {
             self.error_at(
                 at,
                 msg![code("{}"), " in text holds nothing"],
-                msg![
+                advice(msg![
                     "put the value to write between them, ",
                     code("{total}"),
                     ", or write ",
                     code("{{}}"),
                     " for the braces"
-                ],
+                ]),
             );
             None
         } else {
@@ -106,7 +107,7 @@ impl Parser<'_> {
                 let at = self.current_span();
                 self.error_at(
                     at,
-                    "expected the end of the value",
+                    "missing the end of the value",
                     msg!["a value in text ends with ", code("}")],
                 );
             }
@@ -127,7 +128,7 @@ impl Parser<'_> {
                 self.error_at(
                     token.span.clone(),
                     msg!["a character literal holds one character"],
-                    msg!["for text, use double quotes: ", code(format!("\"{raw}\""))],
+                    advice(msg!["for text, use double quotes: ", code(format!("\"{raw}\""))]),
                 );
                 Expr::Char('\0')
             }
@@ -157,8 +158,8 @@ impl Parser<'_> {
                 Some(brace @ ('{' | '}')) => {
                     self.error_at(
                         span.clone(),
-                        msg!["unknown escape ", code(format!("\\{brace}"))],
-                        msg!["for a brace itself, write ", code(format!("{brace}{brace}"))],
+                        msg!["text has no escape ", code(format!("\\{brace}"))],
+                        advice(msg!["for a brace itself, write ", code(format!("{brace}{brace}"))]),
                     );
                     out.push(brace);
                 }
@@ -166,11 +167,11 @@ impl Parser<'_> {
                     let escape = format!("\\{}", other.map(String::from).unwrap_or_default());
                     self.error_at(
                         span.clone(),
-                        msg!["unknown escape ", code(&escape)],
-                        msg![
-                            "expected one of ",
+                        msg!["text has no escape ", code(&escape)],
+                        reason(msg![
+                            "the escapes are ",
                             code("\\n \\t \\r \\0 \\\\ \\\" \\' \\x1b \\u{1F600}")
-                        ],
+                        ]),
                     );
                     out.push_str(&escape);
                 }
@@ -200,12 +201,14 @@ impl Parser<'_> {
                         " is past ",
                         code("\\x7f")
                     ],
-                    msg![
-                        "text is UTF-8: for a character past ",
+                    label(msg![
+                        "text is UTF-8"
+                    ]).advice(msg![
+                        "for a character past ",
                         code("\\x7f"),
                         ", write ",
                         code(format!("\\u{{{digits}}}"))
-                    ],
+                    ]),
                 );
                 None
             }

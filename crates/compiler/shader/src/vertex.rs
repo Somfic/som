@@ -10,7 +10,7 @@
 //! modules agree on it without knowing of each other.
 
 use som_base::message::code;
-use som_base::{Message, msg};
+use som_base::{Message, msg, reason};
 use som_lang::LangStruct;
 use som_mir::*;
 
@@ -52,10 +52,10 @@ impl Translator<'_> {
         let span = crate::head(&func.span);
         let body = func.body.as_ref().expect("a shader has a body");
         let shape = || {
-            Some(msg![
+            reason(msg![
                 "a vertex shader takes a struct of the corner's numbers, may take a ",
                 code("&"),
-                " to a struct of uniforms, and gives a ",
+                " to a struct of uniforms, and returns a ",
                 code("gpu::Vertex<S>"),
                 ": where the corner lands, and an ",
                 code("S"),
@@ -66,14 +66,14 @@ impl Translator<'_> {
         let Some(out) = self.vertex_out(ret) else {
             return Err(Problem {
                 message: msg![
-                    "a vertex shader gives a ",
+                    "a vertex shader returns a ",
                     code("gpu::Vertex<S>"),
                     ", not a ",
                     self.ty_part(ret)
                 ],
                 span,
                 label: msg!["it returns a ", self.ty_part(ret)],
-                hint: shape(),
+                notes: shape(),
             });
         };
         let mut params = Vec::new();
@@ -97,7 +97,7 @@ impl Translator<'_> {
                         message: msg!["a vertex shader can't take a ", self.ty_part(param)],
                         span: param_span,
                         label: msg!["this is a ", self.ty_part(param)],
-                        hint: shape(),
+                        notes: shape(),
                     });
                 }
             });
@@ -142,7 +142,7 @@ impl Translator<'_> {
         let count = self
             .leaf_fields(
                 out,
-                |t| msg!["it gives a ", t.ty_part(out)],
+                |t| msg!["it returns a ", t.ty_part(out)],
                 &span,
                 "passed to the fragment shader",
             )?
@@ -242,7 +242,7 @@ impl Translator<'_> {
                 message: msg![code(self.display(ty)), " can't be ", one],
                 span: span.clone(),
                 label: what(self),
-                hint: Some(hint()),
+                notes: reason(hint()),
             });
         };
         let fields = self.mir.struct_def(def, &args).fields.clone();
@@ -264,7 +264,7 @@ impl Translator<'_> {
                     ],
                     span: span.clone(),
                     label: what(self),
-                    hint: Some(msg![
+                    notes: reason(msg![
                         "each field is a number or a vector of them: ",
                         code("f32"),
                         ", ",
@@ -290,7 +290,7 @@ impl Translator<'_> {
                 ],
                 span: span.clone(),
                 label: what(self),
-                hint: Some("WebGPU passes at most 16 from one stage to the next".into()),
+                notes: reason("WebGPU passes at most 16 from one stage to the next"),
             });
         }
         Ok(leaves)

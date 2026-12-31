@@ -18,7 +18,7 @@ pub struct Drafted {
 impl Drafted {
     pub fn to_diagnostic(&self) -> Diagnostic {
         // All of it in the message, which is what an editor shows.
-        let mut message = msg!["checked as the program runs: "];
+        let mut message = msg!["checked when the program runs: "];
         message.push(self.why.clone());
         Diagnostic::hint(message).with_label(Label::primary(self.at.clone(), ""))
     }
@@ -27,18 +27,18 @@ impl Drafted {
 /// Each check `unproven` takes, in the order they're written.
 pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unproven: &Unproven) -> Vec<Drafted> {
     let span = |e: Id<Expr>| ast.exprs.span(e).clone();
-    let outside = || msg!["it isn't known to be inside"];
+    let outside = || msg!["can't tell it's inside"];
     let mut found = Vec::new();
     let mut add = |at, why| found.push(Drafted { at, why });
     for &index in &unproven.indexes {
         add(span(index), outside());
     }
     for &divisor in &unproven.divisors {
-        add(span(divisor), msg!["it isn't known not to be 0"]);
+        add(span(divisor), msg!["can't tell it isn't 0"]);
     }
     for &expr in &unproven.conversions {
         let ty = typed.int_conversion(expr).map(|ty| typed.display(ty, names)).unwrap_or_default();
-        add(span(expr), msg!["it isn't known to fit in ", code(ty)]);
+        add(span(expr), msg!["can't tell it fits in ", code(ty)]);
     }
     for (&call, conditions) in &unproven.requires {
         let at = match &ast.exprs[call] {
@@ -56,7 +56,7 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unproven: &Unproven)
         };
         for &condition in conditions {
             let text = ast.exprs.span(condition).get_text().to_string();
-            add(at.clone(), msg!["it requires ", code(text), ", which isn't known to hold"]);
+            add(at.clone(), msg!["can't tell ", code(text), " holds, which it requires"]);
         }
     }
     found.sort_by_key(|d| (d.at.source.identifier().to_string(), d.at.start_offset, d.why.plain()));

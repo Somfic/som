@@ -1,7 +1,7 @@
 //! A function the shader reaches, in WGSL: its signature, then its body.
 
 use som_base::message::code;
-use som_base::{Message, Span, msg};
+use som_base::{Message, Notes, Span, advice, msg, reason};
 use som_lang::LangStruct;
 use som_mir::builtins::Gpu;
 use som_mir::*;
@@ -121,7 +121,7 @@ impl Body<'_> {
                         Some(name) => msg![code(name), " holds a ", what],
                         None => format!("this holds a {what}").into(),
                     },
-                    hint: Some(msg![
+                    notes: advice(msg![
                         "use it where it's named, ",
                         code("u.image.sample(uv)"),
                         ", or pass a ",
@@ -478,7 +478,7 @@ impl Body<'_> {
                         message: msg![code("Shared"), " memory outside a kernel"],
                         span: self.span.clone(),
                         label: "made here".into(),
-                        hint: Some(msg![
+                        notes: reason(msg![
                             "only a kernel's threads run in groups that share memory"
                         ]),
                     });
@@ -600,10 +600,7 @@ impl Body<'_> {
                                 ],
                                 span: statement.span.clone(),
                                 label: msg![code(format!("{name}(…)")), " is called here"],
-                                hint: Some(
-                                    "on the GPU, references only go into calls: return a copy"
-                                        .into(),
-                                ),
+                                notes: reason("on the GPU, references only go into calls").advice("return a copy"),
                             });
                         }
                         _ => return Err(self.kept_reference()),
@@ -616,7 +613,7 @@ impl Body<'_> {
                                     .into(),
                                 span: statement.span.clone(),
                                 label: "it refers to another place here".into(),
-                                hint: Some("copy the value instead".into()),
+                                notes: advice("copy the value instead"),
                             });
                         }
                         Some(_) => {}
@@ -683,7 +680,7 @@ impl Body<'_> {
             message: "a shader can't keep a reference".into(),
             span: self.span.clone(),
             label: "kept here".into(),
-            hint: Some(msg![
+            notes: reason(msg![
                 "on the GPU, a ",
                 code("&"),
                 " can only be passed to a function"
@@ -764,7 +761,7 @@ impl Body<'_> {
                             ],
                             span: self.span.clone(),
                             label: msg!["its ", code(&name), " is read here"],
-                            hint: Some("hold the texture once, in a struct of its own or among the uniforms".into()),
+                            notes: advice("hold the texture once, in a struct of its own or among the uniforms"),
                         });
                     };
                     text = format!("{prefix}{name}");
@@ -1012,7 +1009,7 @@ impl Body<'_> {
                         message: "a shader can't keep a texture of its uniforms in a variable".into(),
                         span: self.span.clone(),
                         label: "copied here".into(),
-                        hint: Some(msg![
+                        notes: advice(msg![
                             "use it where it's named, ",
                             code("u.image.sample(uv)"),
                             ", or pass a ",
@@ -1047,7 +1044,7 @@ impl Body<'_> {
                     message: msg!["the GPU can't clean up a ", t.ty_part(ty)],
                     span: statement.span.clone(),
                     label: "dropped here".into(),
-                    hint: Some("a shader's values have to be ones that copy".into()),
+                    notes: reason("a shader's values have to be ones that copy"),
                 })
             }
             StatementKind::Assign(place, rvalue) => {
@@ -1130,7 +1127,7 @@ impl Body<'_> {
                 format!("{name}({})", vec![item; n].join(", "))
             }
             Rvalue::MakeSlice { .. } => {
-                return Err(NoGpu::new("slices", None).at(&self.span, "made here".into()));
+                return Err(NoGpu::new("slices", Notes::default()).at(&self.span, "made here".into()));
             }
             Rvalue::Cast { operand, ty: to } => {
                 let from = t.mir.operand_ty(&self.body.locals, operand);
@@ -1156,7 +1153,7 @@ impl Body<'_> {
                     message: "a shader can't call a function through its address".into(),
                     span: self.span.clone(),
                     label: "called here".into(),
-                    hint: Some("call the function by its name".into()),
+                    notes: advice("call the function by its name"),
                 });
             }
             Rvalue::Intrinsic { .. } => {
@@ -1164,7 +1161,7 @@ impl Body<'_> {
                     message: "a shader can't use raw memory".into(),
                     span: self.span.clone(),
                     label: "used here".into(),
-                    hint: Some("the GPU has no memory to allocate; use arrays".into()),
+                    notes: reason("the GPU has no memory to allocate").advice("use arrays"),
                 });
             }
         })
@@ -1225,7 +1222,7 @@ impl Body<'_> {
                 message: "a shader can't fail".into(),
                 span: self.span.clone(),
                 label: "it can fail here".into(),
-                hint: Some("the GPU can't stop the program, or say why".into()),
+                notes: reason("the GPU can't stop the program, or say why"),
             });
         }
         if let Some(gpu) = callee.gpu() {
@@ -1241,7 +1238,7 @@ impl Body<'_> {
                     message: msg![code(&c_name), " only exists on the CPU"],
                     span: self.span.clone(),
                     label: msg![code(format!("{name}(…)")), " is called here"],
-                    hint: Some(msg![
+                    notes: advice(msg![
                         "a shader calls WGSL's functions instead, from ",
                         code("som::wgsl"),
                         ", inside ",
@@ -1274,7 +1271,7 @@ impl Body<'_> {
                     ],
                     span: self.span.clone(),
                     label: msg![code(format!("{name}(…)")), " is called here"],
-                    hint: Some(msg![
+                    notes: advice(msg![
                         "give it the buffer the kernel or shader captures, ",
                         code("&cells")
                     ]),
@@ -1295,7 +1292,7 @@ impl Body<'_> {
                 message: msg!["a shader can't use the reference ", code(&name), " returns"],
                 span: self.span.clone(),
                 label: msg![code(format!("{name}(…)")), " is called here"],
-                hint: Some("on the GPU, references only go into calls: return a copy".into()),
+                notes: reason("on the GPU, references only go into calls").advice("return a copy"),
             });
         }
         on_gpu(t, callee.ret).map_err(|no| {
@@ -1334,7 +1331,7 @@ impl Body<'_> {
                         message: "a browser has no list of textures to find this one in".into(),
                         span: self.span.clone(),
                         label: "it isn't one of the shader's uniforms".into(),
-                        hint: Some("have it among the uniforms, where it's bound on its own".into()),
+                        notes: advice("have it among the uniforms, where it's bound on its own"),
                     });
                 }
                 text = format!("{TEXTURES}[{text}.id]");

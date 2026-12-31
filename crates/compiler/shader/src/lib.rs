@@ -53,6 +53,7 @@ pub(crate) const TALLIED_LEN: &str = "som_tallied_len";
 /// uniforms: it binds the list at `@group(1) @binding(0)`.
 pub(crate) const LISTED: &str = "// textures\n";
 
+use som_base::{Notes, reason};
 use error::Problem;
 use som_base::Span;
 use som_base::message::code;
@@ -164,14 +165,14 @@ pub fn wgsl_with(
         Err(invalid) => {
         let func = &mir.funcs[entry];
         let bug = "this is a bug in som's shader compiler, not the program. naga says: ";
-        let hint = match invalid.line {
+        let notes = reason(match invalid.line {
             Some((n, text)) => msg![
                 bug,
                 invalid.words,
                 ", at line ",
                 n.to_string(),
                 " of ",
-                code("som build --emit wgsl=-"),
+                som_base::message::command("som build --emit wgsl=-"),
                 ": ",
                 code(text)
             ],
@@ -179,16 +180,16 @@ pub fn wgsl_with(
                 bug,
                 invalid.words,
                 " (",
-                code("som build --emit wgsl=-"),
+                som_base::message::command("som build --emit wgsl=-"),
                 " prints the WGSL)"
             ],
-        };
+        });
         return Err(vec![ShaderError {
             shader: short_fn(&func.name),
             message: msg!["the WGSL made for this shader is invalid"],
             span: head(&func.span),
             label: msg!["compiled from here"],
-            hint: Some(hint),
+            notes,
             calls: Vec::new(),
         }]);
         }
@@ -472,7 +473,7 @@ impl Translator<'_> {
                         message: msg![code(short_fn(&func.name)), " isn't asked for as a shader"],
                         span: head(&func.span),
                         label: "defined here".into(),
-                        hint: None,
+                        notes: Notes::default(),
                     },
                 );
                 return String::new();
@@ -675,7 +676,7 @@ impl Translator<'_> {
             message: problem.message,
             span: problem.span,
             label: problem.label,
-            hint: problem.hint,
+            notes: problem.notes,
             calls: self.calls_to(func),
         });
     }
@@ -724,7 +725,7 @@ impl Translator<'_> {
                     message: msg!["a shader can't call ", code(&name), " from inside itself"],
                     span,
                     label: msg![code(format!("{name}(…)")), " is called again here"],
-                    hint: Some("the GPU has no stack for recursion: write it as a loop".into()),
+                    notes: reason("the GPU has no stack for recursion").advice("write it as a loop"),
                 },
             );
         }

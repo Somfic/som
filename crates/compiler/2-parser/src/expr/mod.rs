@@ -8,7 +8,7 @@ mod text;
 
 use som_ast::{BinOp, Expr, Id, Pattern, Span, Stmt};
 use som_base::message::code;
-use som_base::{Fix, msg};
+use som_base::{Fix, advice, label, msg};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -277,8 +277,8 @@ impl Parser<'_> {
             let span = self.current_span();
             self.report(
                 span.clone(),
-                msg![code("="), " assigns; to compare, use ", code("==")],
-                "an assignment in a condition",
+                "a condition can't assign",
+                label(msg![code("="), " assigns"]).advice(msg!["to compare, use ", code("==")]),
                 Some(Fix::change_to(span, "==")),
             );
         }
@@ -320,10 +320,10 @@ impl Parser<'_> {
                     code(op.symbol().to_string() + "="),
                     " changes a variable, field or element"
                 ],
-                msg![
+                advice(msg![
                     "write it out: ",
                     code(format!("target = target {} value", op.symbol()))
-                ],
+                ]),
             );
             return Some(Step::Next(target));
         };

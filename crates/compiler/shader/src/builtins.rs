@@ -2,7 +2,7 @@
 //! WGSL: those `som_mir::builtins` says are a [`Gpu`].
 
 use som_base::message::code;
-use som_base::{Message, msg};
+use som_base::{Message, advice, msg, reason};
 use som_lang::Stage;
 use som_mir::builtins::{AtomicOp, Gpu, GpuValue, ImageRead, RayQuery};
 use som_mir::*;
@@ -79,7 +79,7 @@ impl Body<'_> {
                     message: msg![code("Shared"), " memory that isn't in a variable of its own"],
                     span: self.span.clone(),
                     label: "made here".into(),
-                    hint: Some(msg!["give it a name first, ", code("let tile: gpu::Shared<f32, 64> = gpu::shared()")]),
+                    notes: advice(msg!["give it a name first, ", code("let tile: gpu::Shared<f32, 64> = gpu::shared()")]),
                 });
             }
             (
@@ -110,7 +110,7 @@ impl Body<'_> {
                 message: msg![code(name), " outside a GPU with ray queries"],
                 span: self.span.clone(),
                 label: "traced here".into(),
-                hint: Some(msg![
+                notes: reason(msg![
                     "only a shader's copy for a GPU that has ray queries traces one: ask with ",
                     code("@if GPU_SUPPORTS_RAY_QUERIES { … }"),
                     ", which ",
@@ -144,7 +144,7 @@ impl Body<'_> {
             message: msg![code(format!("gpu::{name}()")), outside],
             span: self.span.clone(),
             label: "called here".into(),
-            hint: Some(why.into()),
+            notes: reason(why),
         })
     }
 
@@ -159,7 +159,7 @@ impl Body<'_> {
         t.buffer_get(callee.ret, buffer, index).map_err(|no| {
             let name = crate::short_fn(&callee.name);
             let method = name.rsplit("::").next().unwrap_or_default();
-            let what: Message = msg![code(format!("{method}(…)")), " gives a ", t.ty_part(callee.ret)];
+            let what: Message = msg![code(format!("{method}(…)")), " returns a ", t.ty_part(callee.ret)];
             self.no_gpu(no, Some(what))
         })
     }
@@ -272,7 +272,7 @@ impl Body<'_> {
                     message: msg![code(method), " of a float ", code("Atomic")],
                     span: self.span.clone(),
                     label: "its bits aren't a number's".into(),
-                    hint: Some("a float's atomics add, take away, keep the smaller or larger, and swap".into()),
+                    notes: reason("a float's atomics add, take away, keep the smaller or larger, and swap"),
                 });
             }
         };

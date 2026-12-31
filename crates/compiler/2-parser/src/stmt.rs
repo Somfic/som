@@ -1,6 +1,6 @@
 use som_ast::{Expr, Id, Stmt};
 use som_base::message::code;
-use som_base::{Fix, Span, msg};
+use som_base::{Fix, Span, advice, label, msg};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
@@ -183,7 +183,7 @@ impl Parser<'_> {
                 let fixed = format!("fn {}({}) =", name.name, params.join(", "));
                 self.error(
                     span.clone(),
-                    msg!["som declares a function with ", code("fn")],
+                    msg!["som writes a function with ", code("fn")],
                     msg!["with parameters, this is a function, not a variable"],
                     Some(Fix::change_to(span, fixed)),
                 );
@@ -208,7 +208,7 @@ impl Parser<'_> {
         let names = self.parse_let_names(all_mutable)?;
         self.expect(TokenKind::Equals, "what to take apart")?;
         let Some(value) = self.parse_expr() else {
-            self.error_missing("missing expression", "an expression after `=`");
+            self.error_missing("missing a value", "an expression after `=`");
             return None;
         };
         if !self.eat_terminator() {
@@ -233,7 +233,7 @@ impl Parser<'_> {
         ty: Option<Id<som_ast::TypeExpr>>,
     ) -> Option<Id<Stmt>> {
         let Some(value) = self.parse_expr() else {
-            self.error_missing("missing expression", "an expression after `=`");
+            self.error_missing("missing a value", "an expression after `=`");
             return None;
         };
         // Without its `;` (still being typed), it's reported but kept: what's known about
@@ -664,11 +664,11 @@ impl Parser<'_> {
         self.error_at(
             self.span_from(&start),
             msg!["a ", code("for … if"), " loop has no ", code("else")],
-            msg![
+            advice(msg![
                 "for the values it skips, put an ",
                 code("if … else"),
                 " inside the loop instead"
-            ],
+            ]),
         );
     }
 
@@ -950,7 +950,7 @@ impl Parser<'_> {
                 Some(BlockParts::value(expr, self.span_from(&start)))
             }
             StmtOrExpr::Expr(_) => {
-                self.error_missing("expected `;` after the if's statement", "a semicolon");
+                self.error_missing("missing `;` after the if's statement", "a semicolon");
                 None
             }
             StmtOrExpr::Error => None,
@@ -965,16 +965,18 @@ impl Parser<'_> {
         self.error_at(
             read,
             msg!["this ", code("if"), " has no branch"],
-            msg![
+            label(msg![
                 "all of ",
                 code(text),
-                " is read as its condition: set the branch apart with a space, ",
+                " is read as its condition"
+            ]).advice(msg![
+                "set the branch apart with a space, ",
                 code("if c (x) else y"),
                 " or ",
                 code("if c -1 else 1"),
                 ", or put it in braces, ",
                 code("if c { x } else y")
-            ],
+            ]),
         );
     }
 
@@ -1005,7 +1007,7 @@ impl Parser<'_> {
                 }
                 StmtOrExpr::Expr(expr) if self.at(TokenKind::CloseBrace) => value = Some(expr),
                 StmtOrExpr::Expr(expr) => {
-                    self.error_missing("expected `;` or `}`", "a semicolon or closing brace");
+                    self.error_missing("missing `;` or `}`", "a semicolon or closing brace");
                     if !self.keep_unterminated(expr, before, &mut stmts) {
                         break;
                     }

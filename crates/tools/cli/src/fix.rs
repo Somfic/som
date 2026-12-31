@@ -35,7 +35,7 @@ pub(crate) fn apply(shown: Vec<Diagnostic>, path: &Path) {
         match std::fs::write(path, text) {
             Ok(()) => written += 1,
             Err(e) => ui::error(msg![
-                "could not write ",
+                "can't write ",
                 som_base::message::path(path.display()),
                 format!(": {e}")
             ]),

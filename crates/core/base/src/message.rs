@@ -119,19 +119,19 @@ impl From<&String> for Part {
 
 impl From<&str> for Message {
     fn from(s: &str) -> Self {
-        Message(vec![s.into()])
+        Message::written(s)
     }
 }
 
 impl From<String> for Message {
     fn from(s: String) -> Self {
-        Message(vec![s.into()])
+        Message::written(&s)
     }
 }
 
 impl From<&String> for Message {
     fn from(s: &String) -> Self {
-        Message(vec![s.into()])
+        Message::written(s)
     }
 }
 
@@ -142,6 +142,19 @@ impl From<Part> for Message {
 }
 
 impl Message {
+    /// Plain words, with what's between backticks in them as code: "remove the `mut`" is
+    /// highlighted as `msg!["remove the ", code("mut")]` is. An odd backtick is left as it is.
+    fn written(s: &str) -> Message {
+        if !s.contains('`') || s.matches('`').count() % 2 == 1 {
+            return Message(vec![Part::Text(s.to_string())]);
+        }
+        let parts = s.split('`').enumerate().map(|(i, piece)| match i % 2 {
+            0 => Part::Text(piece.to_string()),
+            _ => Part::Code(piece.to_string()),
+        });
+        Message(parts.filter(|p| !matches!(p, Part::Text(t) if t.is_empty())).collect())
+    }
+
     pub fn push(&mut self, more: impl Into<Message>) {
         self.0.extend(more.into().0);
     }

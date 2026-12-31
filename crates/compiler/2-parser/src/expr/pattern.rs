@@ -1,3 +1,4 @@
+use som_base::{advice, label};
 use som_ast::{Arm, Expr, Id, Ident, Path, Pattern, PatternFields, Reflected, ReflectedInto};
 use som_base::message::code;
 use som_base::msg;
@@ -100,13 +101,9 @@ impl Parser<'_> {
             self.report(
                 span,
                 msg!["a ", code("match"), " arm can't have a guard"],
-                msg![
-                    "match it, then test it in the arm, `x => if x > 0 { … } else { … }`; \
-                     or put the test first, in an ",
-                    code("if"),
-                    " around the ",
-                    code("match")
-                ],
+                label("this is a guard")
+                    .advice(msg!["test it in the arm: ", code("x => if x > 0 { … } else { … }")])
+                    .advice(msg!["or put the test first, in an ", code("if"), " around the ", code("match")]),
                 None,
             );
         }
@@ -180,7 +177,7 @@ impl Parser<'_> {
             // `(0, b)`, `(w: 0, ..)`: a tuple's values. `(p)` is `p`.
             TokenKind::OpenParen => return self.parse_tuple_pattern(&start),
             _ => {
-                self.error_missing("expected a pattern", "a pattern");
+                self.error_missing("missing a pattern", "a pattern");
                 return None;
             }
         };
@@ -197,8 +194,8 @@ impl Parser<'_> {
             Err(_) => {
                 self.error_at(
                     span,
-                    "integer literal is too large",
-                    "this does not fit in 128 bits",
+                    "this number doesn't fit in 128 bits",
+                    "",
                 );
                 Some(Pattern::Wildcard)
             }
@@ -215,7 +212,7 @@ impl Parser<'_> {
                 self.error_at(
                     token.span.clone(),
                     "a pattern's text can't hold values",
-                    msg!["for a brace itself, write ", code("{{"), " or ", code("}}")],
+                    advice(msg!["for a brace itself, write ", code("{{"), " or ", code("}}")]),
                 );
                 Pattern::Wildcard
             }

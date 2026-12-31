@@ -69,7 +69,7 @@ impl Task {
     /// program if [`poll`] already gave it.
     pub fn finish(self) -> T {
         let mut task = self
-        if task.taken panic("what this task made was already taken")
+        if task.taken panic("what this task made is already taken")
         som_threads_task_finish(task.task)
         task.take()
     }

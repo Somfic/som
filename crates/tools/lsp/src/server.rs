@@ -1053,7 +1053,7 @@ mod published {
         let [hint] = said.as_slice() else { panic!("{said:?}") };
         assert_eq!(hint.severity, Some(DiagnosticSeverity::HINT));
         assert_eq!(hint.tags, None);
-        assert_eq!(hint.message, "checked as the program runs: it isn't known to be inside");
+        assert_eq!(hint.message, "checked when the program runs: can't tell it's inside");
         assert_eq!((hint.range.start.line, hint.range.start.character), (1, 44));
     }
 

@@ -214,13 +214,13 @@ impl ComptimeError {
                     code(function),
                     " while compiling"
                 ])
-                .with_hint(reason.clone()),
+                .with_reason(reason.clone()),
                 span,
                 msg!["calls ", code(function)],
                 trace,
             ),
             ComptimeError::ConstReachedImpossible { span, trace } => (
-                Diagnostic::error(msg!["this constant reached ", code("@impossible")]),
+                Diagnostic::error(msg!["this constant reaches ", code("@impossible")]),
                 span,
                 msg!["reached here"],
                 trace,
@@ -241,23 +241,20 @@ impl ComptimeError {
                 trace,
             } => (
                 Diagnostic::error("this constant divides the smallest number by -1")
-                    .with_hint("its result is one too big for its type"),
+                    .with_reason("its result is one too big for its type"),
                 span,
                 msg!["divides here"],
                 trace,
             ),
             ComptimeError::ConstOverflowed { op, ty, span, trace } => {
-                let article = if ty.starts_with('i') { "an" } else { "a" };
                 let mut d = Diagnostic::error(msg![
                     "this constant's ",
                     code(*op),
                     " goes past what ",
-                    article,
-                    " ",
                     code(ty.clone()),
                     " holds"
                 ])
-                .with_hint(msg![
+                .with_advice(msg![
                     "where that's meant, ",
                     code(format!("{op}%")),
                     " wraps round and ",
@@ -274,8 +271,8 @@ impl ComptimeError {
                 (d, span, msg!["goes past here"], trace)
             }
             ComptimeError::ConstTooLong { span, trace } => (
-                Diagnostic::error("this constant takes too long to work out").with_hint(format!(
-                    "it ran {STEP_LIMIT} steps without finishing: it may never end"
+                Diagnostic::error("this constant takes too long to work out").with_reason(format!(
+                    "it runs for {STEP_LIMIT} steps without finishing: it may never end"
                 )),
                 span,
                 msg!["still running here"],
@@ -291,8 +288,11 @@ impl ComptimeError {
                     Some(n) => msg!["this constant ends the program, with ", code(format!("{function}({n})"))],
                     None => msg!["this constant ends the program, with ", code(function)],
                 })
-                .with_hint(msg![
-                    "while compiling there's no program to end: call it without ",
+                .with_reason(msg![
+                    "while compiling there's no program to end"
+                ])
+                .with_advice(msg![
+                    "call it without ",
                     code("@"),
                     " to have it happen when the program runs"
                 ]),
@@ -301,15 +301,15 @@ impl ComptimeError {
                 trace,
             ),
             ComptimeError::ConstTooDeep { span, trace } => (
-                Diagnostic::error("this constant's calls go too deep").with_hint(format!(
-                    "calls went {DEPTH_LIMIT} deep without returning: a recursion may never end"
+                Diagnostic::error("this constant's calls go too deep").with_reason(format!(
+                    "calls go {DEPTH_LIMIT} deep without returning: a recursion may never end"
                 )),
                 span,
                 msg!["still calling here"],
                 trace,
             ),
             ComptimeError::ConstTooMuchMemory { limit, span, trace } => (
-                Diagnostic::error("this constant needs too much memory").with_hint(format!(
+                Diagnostic::error("this constant needs too much memory").with_reason(format!(
                     "code run while compiling may have {} MB allocated at once",
                     limit >> 20
                 )),
@@ -318,14 +318,14 @@ impl ComptimeError {
                 trace,
             ),
             ComptimeError::ConstCycle { name, span, trace } => (
-                Diagnostic::error(msg!["constant ", code(name), " is made of itself"]),
+                Diagnostic::error(msg!["constant ", code(name), " depends on itself"]),
                 span,
                 msg!["needs ", code(name), " to work out ", code(name)],
                 trace,
             ),
             ComptimeError::ConstOutOfBounds { span, trace } => (
                 Diagnostic::error("this constant uses memory it doesn't have")
-                    .with_hint("memory that's freed, past the end of its allocation, or null"),
+                    .with_reason("memory that's freed, past the end of its allocation, or null"),
                 span,
                 msg!["used here"],
                 trace,
@@ -338,7 +338,7 @@ impl ComptimeError {
             } => (
                 Diagnostic::error(message.as_str()),
                 span,
-                msg!["failed here, while compiling"],
+                msg!["fails here, while compiling"],
                 trace,
             ),
             ComptimeError::ConstNotSupported { what, span, trace } => (
@@ -363,8 +363,7 @@ impl ComptimeError {
                     " can't be put in the program"
                 ])
                 .with_label(Label::primary(span.clone(), label))
-                .with_hint(
-                    "a constant's value can be numbers, bools, text, and structs, enums, \
+                .with_reason("a constant's value can be numbers, bools, text, and structs, enums, \
                      arrays and optionals of those",
                 );
             }
@@ -404,7 +403,7 @@ fn with_trace(mut d: Diagnostic, span: &Span, trace: &[Working], depth: bool) ->
     let calls = trace.iter().filter(is_call).count();
     let shown_calls = shown.iter().filter(|w| is_call(w)).count();
     if depth && calls > shown_calls {
-        d = d.with_hint(format!("it was {calls} calls deep"));
+        d = d.with_reason(format!("it's {calls} calls deep"));
     }
     d
 }

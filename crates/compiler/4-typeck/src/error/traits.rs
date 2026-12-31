@@ -33,7 +33,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             ));
             match attribute == trait_ {
                 true => d,
-                false => d.with_hint(msg!["for its ", code(format!("impl {trait_}"))]),
+                false => d.with_reason(msg!["the ", code(format!("impl {trait_}")), " it gives needs that"]),
             }
         }
         TypeError::MissingTraitItem {
@@ -62,7 +62,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             });
             if missing.len() > 1 {
                 let rest: Vec<String> = missing.iter().skip(1).map(|m| format!("`{m}`")).collect();
-                d = d.with_hint(format!("also missing {}", rest.join(", ")));
+                d = d.with_reason(format!("also missing {}", rest.join(", ")));
             }
             d
         }
@@ -76,8 +76,8 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             format!(" isn't a {what} of "),
             code(trait_)
         ])
-        .with_label(Label::primary(span.clone(), "not in the trait"))
-        .with_hint(msg![
+        .with_label(Label::primary(span.clone(), ""))
+        .with_advice(msg![
             "put it in an ",
             code("impl"),
             " of its own, without the trait"
@@ -117,17 +117,17 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     span.clone(),
                     msg![code(LangTrait::Parallel.name()), " is needed here"],
                 ))
-                .with_hint(msg![what, why]);
+                .with_reason(msg![what, why]);
             match found.why {
-                Why::Unbounded => d.with_hint(msg![
+                Why::Unbounded => d.with_advice(msg![
                     "ask it of the type parameter: ",
                     code(format!("{} is {}", found.held, LangTrait::Parallel.name()))
                 ]),
-                Why::RawPointer => d.with_hint(msg![
+                Why::RawPointer => d.with_advice(msg![
                     "if they may, say so above the struct it's in: ",
                     code(format!("@{}", LangTrait::Parallel.name()))
                 ]),
-                Why::Rc => d.with_hint(msg![
+                Why::Rc => d.with_advice(msg![
                     "an ",
                     code(LangStruct::Arc.name()),
                     " is the same, for any thread"
@@ -146,28 +146,28 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ));
             match found.why {
                 Why::Lent => d
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "a closure borrows what it captures, here ",
                         code(found.path.clone())
                     ])
-                    .with_hint(msg!["give that itself, and a function to work on it"]),
+                    .with_advice(msg!["give that itself, and a function to work on it"]),
                 Why::Unbounded => d
-                    .with_hint(msg![where_found(found), " may be a reference"])
-                    .with_hint(msg![
+                    .with_reason(msg![where_found(found), " may be a reference"])
+                    .with_advice(msg![
                         "ask it of the type parameter: ",
                         code(format!("{} is {}", found.held, LangTrait::Owned.name()))
                     ]),
-                Why::Any => d.with_hint(msg![where_found(found), " may hold a reference"]),
-                Why::Unknown | Why::Coroutine => d.with_hint(msg![
+                Why::Any => d.with_reason(msg![where_found(found), " may hold a reference"]),
+                Why::Unknown | Why::Coroutine => d.with_reason(msg![
                     where_found(found),
                     " isn't known to hold no reference"
                 ]),
                 Why::Reference | Why::RawPointer | Why::Rc => {
                     let d = match found.path.is_empty() && !found.within {
                         true => d,
-                        false => d.with_hint(msg![where_found(found), " is a reference"]),
+                        false => d.with_reason(msg![where_found(found), " is a reference"]),
                     };
-                    d.with_hint(msg![
+                    d.with_advice(msg![
                         "give the value itself, or share it in an ",
                         code(LangStruct::Arc.name())
                     ])
@@ -194,10 +194,10 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Diagnostic::error(msg![ty.clone(), " doesn't implement ", names(" or ")])
                     .with_label(Label::primary(
                         span.clone(),
-                        msg!["needed for what this gives"],
+                        msg!["needed for what this returns"],
                     ))
-                    .with_hint(msg![
-                        "this gives a ",
+                    .with_reason(msg![
+                        "this returns a ",
                         code(trait_),
                         ", and ",
                         ty.clone(),
@@ -207,21 +207,17 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             }
             // `[1, 2].any()`: `any` without a test is only of `bool`s, which the trait says.
             _ => {
-                let title = match needed_by {
-                    Some(name) => msg![
-                        code(name),
-                        " can't be used here: it needs a ",
-                        code(trait_),
-                        ", and nothing is one"
-                    ],
-                    None => msg!["nothing is a ", code(trait_), ", which this needs"],
+                let error = match needed_by {
+                    Some(name) => Diagnostic::error(msg![code(name), " can't be used here"])
+                        .with_reason(msg!["it needs a ", code(trait_), ", and nothing is one"]),
+                    None => Diagnostic::error(msg!["nothing is a ", code(trait_), ", which this needs"]),
                 };
-                let diagnostic = Diagnostic::error(title).with_label(Label::primary(
+                let diagnostic = error.with_label(Label::primary(
                     span.clone(),
                     msg![code(trait_), " is needed here"],
                 ));
                 match about {
-                    Some(about) => diagnostic.with_hint(msg![
+                    Some(about) => diagnostic.with_reason(msg![
                         code(trait_.split('<').next().unwrap_or(trait_)),
                         ": ",
                         about.clone()
@@ -247,7 +243,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span.clone(),
             msg![code(trait_), " needs ", code(missing), " too"],
         ))
-        .with_hint(msg![
+        .with_advice(msg![
             "add ",
             code(format!("impl {missing} for …")),
             " for the same type"
@@ -276,7 +272,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Some(call) => msg!["write ", code(call), ", or mark it "],
                 None => msg!["mark it "],
             };
-            diagnostic.with_hint(msg![
+            diagnostic.with_advice(msg![
                 call,
                 code(format!(
                     "pub {} {method}",
@@ -325,7 +321,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     span.clone(),
                     msg!["it doesn't implement ", code(LangTrait::Display.name())],
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "implement ",
                     code(LangTrait::Display.name()),
                     " for it: ",
@@ -375,10 +371,10 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Some(at) => d.with_label(Label::secondary(at.clone(), "this is why")),
                 None => d,
             };
-            d.with_hint(msg![
-                "a ",
+            d.with_reason(msg![
+                "an ",
                 code("any"),
-                "'s type is known only as the program runs, so each of the trait's methods has to take ",
+                "'s type is known only when the program runs, so each of the trait's methods has to take ",
                 code("&self"),
                 " or ",
                 code("&mut self"),

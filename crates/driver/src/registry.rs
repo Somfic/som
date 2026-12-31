@@ -90,9 +90,9 @@ pub(crate) fn lowest(name: &str, wanted: &str) -> Result<Release, String> {
         return Err(
             match som_base::diagnostics::closest_match(name, &names(), 2) {
                 Some(close) => {
-                    format!("the registry has no package `{name}`: did you mean `{close}`?")
+                    format!("can't find package `{name}` in the registry\ndid you mean `{close}`?")
                 }
-                None => format!("the registry has no package `{name}`"),
+                None => format!("can't find package `{name}` in the registry"),
             },
         );
     };
@@ -150,7 +150,7 @@ fn refresh() -> Result<(), String> {
         });
     let result = made
         .map(|_| ())
-        .map_err(|e| format!("cannot fetch the registry, {from}: {e}"));
+        .map_err(|e| format!("can't fetch the registry, {from}: {e}"));
     *last = Some((Instant::now(), result.clone()));
     result
 }

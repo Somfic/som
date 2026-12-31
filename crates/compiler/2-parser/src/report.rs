@@ -1,6 +1,6 @@
 use som_ast::Span;
 use som_base::message::code;
-use som_base::{Fix, Message, msg};
+use som_base::{Notes, Fix, Message, msg};
 use som_lexer::TokenKind;
 
 use crate::grammar::{self, can_start_item};
@@ -30,12 +30,12 @@ impl Parser<'_> {
         &mut self,
         span: Span,
         message: impl Into<Message>,
-        hint: impl Into<Message>,
+        notes: impl Into<Notes>,
         fix: Option<Fix>,
     ) {
         self.errors.push(ParseError {
             fix,
-            ..ParseError::new(span, message, hint)
+            ..ParseError::new(span, message, notes)
         });
     }
 
@@ -44,11 +44,11 @@ impl Parser<'_> {
         &mut self,
         span: Span,
         message: impl Into<Message>,
-        hint: impl Into<Message>,
+        notes: impl Into<Notes>,
         fix: Option<Fix>,
     ) {
         if !self.in_recovery {
-            self.error(span, message, hint, fix);
+            self.error(span, message, notes, fix);
         }
     }
 
@@ -56,9 +56,9 @@ impl Parser<'_> {
         &mut self,
         span: Span,
         message: impl Into<Message>,
-        hint: impl Into<Message>,
+        notes: impl Into<Notes>,
     ) {
-        self.error(span, message, hint, None);
+        self.error(span, message, notes, None);
     }
 
     pub(crate) fn error_missing(
@@ -165,9 +165,9 @@ impl Parser<'_> {
         expected_desc: impl Into<String>,
     ) {
         let mut message = match expected {
-            [one] => msg!["expected ", one.part()],
+            [one] => msg!["missing ", one.part()],
             many => {
-                let mut message = msg!["expected one of "];
+                let mut message = msg!["missing one of "];
                 for (i, kind) in many.iter().enumerate() {
                     if i > 0 {
                         message.push(", ");

@@ -3,7 +3,7 @@ use som_ast::{
     TypeExpr,
 };
 use som_base::message::code;
-use som_base::{Span, msg};
+use som_base::{Span, label, msg};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
@@ -236,11 +236,10 @@ impl Parser<'_> {
         self.error(
             span,
             msg![code("pub"), " on a method of a trait's impl"],
-            msg![
+            label(msg![
                 "whether values can call it is up to ",
-                code(trait_),
-                "; take this out"
-            ],
+                code(trait_)
+            ]).advice("take this out"),
             None,
         );
     }
@@ -254,7 +253,7 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 "a default on a method of a trait's impl",
-                "a default is written in the trait, for every type; take this out",
+                label("a default is written in the trait, for every type").advice("take this out"),
             );
         }
         if let (false, Some(&method)) = (defaults.is_empty(), members.methods.last()) {
@@ -342,7 +341,7 @@ impl Parser<'_> {
                 None => self.recover(RecoveryLevel::Member),
             }
         } else {
-            self.error_missing("expected method declaration", "a method declaration");
+            self.error_missing("missing a method declaration", "a method declaration");
             self.recover(RecoveryLevel::Member);
         }
         Some(())
@@ -418,7 +417,7 @@ impl Parser<'_> {
                 }
             } else {
                 self.error_missing(
-                    "expected a method or `type` declaration",
+                    "missing a method or `type` declaration",
                     "a method or associated type",
                 );
                 self.recover(RecoveryLevel::Member);

@@ -43,11 +43,11 @@ fn each_check_is_marked_where_it_is() {
     assert_eq!(
         marks,
         [
-            "6:n: it isn't known to fit in `u8`",
-            "8:i: it isn't known to be inside",
-            "8:j: it isn't known to be inside",
-            "8:n: it isn't known not to be 0",
-            "8:below: it requires `n > 0`, which isn't known to hold",
+            "6:n: can't tell it fits in `u8`",
+            "8:i: can't tell it's inside",
+            "8:j: can't tell it's inside",
+            "8:n: can't tell it isn't 0",
+            "8:below: can't tell `n > 0` holds, which it requires",
         ]
     );
     // Proven instead, each is an error and none is marked.

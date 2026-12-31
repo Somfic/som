@@ -775,7 +775,7 @@ impl Checker<'_> {
         let ast_func = &self.ast.funcs[func];
         let written: Option<Vec<Id<TypeExpr>>> = ast_func.params.iter().map(|p| p.ty).collect();
         let (Some(written), Some(returns)) = (written, ast_func.returns) else {
-            self.errors.push(not("what it takes or gives isn't written out"));
+            self.errors.push(not("what it takes or returns isn't written out"));
             return None;
         };
         // Its own signature calling it: `fn f(cells: [u8; @f(1)])`.

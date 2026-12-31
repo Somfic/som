@@ -14,6 +14,7 @@
 //! where C puts it: a `bool` is a byte of a word. Its size is a multiple of 4 bytes, so no two
 //! items share a word, and a thread writing a `bool` into its item's word races no other.
 
+use som_base::reason;
 use som_base::message::code;
 use som_base::msg;
 use som_lang::LangStruct;
@@ -58,8 +59,8 @@ impl Translator<'_> {
         let span = crate::head(&func.span);
         let body = func.body.as_ref().expect("a kernel has a body");
         let shape = || {
-            Some(msg![
-                "a kernel takes the index of the item it gives, a ",
+            reason(msg![
+                "a kernel takes the index of the item it returns, a ",
                 code("usize"),
                 ", or its position in an image, a ",
                 code("Vec2i"),
@@ -70,7 +71,7 @@ impl Translator<'_> {
         };
         let ret = func.ret;
         let item =
-            (self.words(ret)).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
+            (self.words(ret)).map_err(|no| no.at(&span, msg!["it returns a ", self.ty_part(ret)]))?;
         // One that gives nothing runs for what it does, to `Atomic`s, `count` times.
         let gives = item > 0;
         self.runs_counted = !gives;
@@ -116,7 +117,7 @@ impl Translator<'_> {
                     message: msg!["a kernel can't take a ", self.ty_part(param)],
                     span: param_span,
                     label: msg!["this is a ", self.ty_part(param)],
-                    hint: shape(),
+                    notes: shape(),
                 });
             }
         }
@@ -197,7 +198,7 @@ impl Translator<'_> {
         }
         let store = self
             .store(ret)
-            .map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
+            .map_err(|no| no.at(&span, msg!["it returns a ", self.ty_part(ret)]))?;
         let len = format!("arrayLength(&{OUT}) / {item}u");
         let main = match self.counting {
             true => format!(
@@ -237,9 +238,10 @@ impl Translator<'_> {
                     size.to_string(),
                     " bytes each"
                 ],
-                Some(msg![
-                    "the GPU reads a buffer 4 bytes at a time, so its items are a multiple of 4 bytes: \
-                     give it a ",
+                reason(msg![
+                    "the GPU reads a buffer 4 bytes at a time, so its items are a multiple of 4 bytes"
+                ]).advice(msg![
+                    "give it a ",
                     code("u32"),
                     " or ",
                     code("f32"),
@@ -259,7 +261,7 @@ impl Translator<'_> {
         let not = || {
             NoGpu::new(
                 msg!["buffers of ", code(&shown), "s"],
-                Some(msg![
+                reason(msg![
                     "a buffer's items are made of ",
                     code("bool"),
                     "s and 4-byte numbers, ",
@@ -294,8 +296,8 @@ impl Translator<'_> {
                 if self.has_textures_bound(ty) {
                     return Err(NoGpu::new(
                         msg!["buffers of ", code(&shown), "s, which is also one of the uniforms"],
-                        Some(msg![
-                            "a texture among the uniforms is bound on its own, and one in a buffer isn't: read both from \
+                        reason(msg![
+                            "a texture among the uniforms is bound on its own, and one in a buffer isn't"]).advice(msg!["read both from \
                              the buffer, or have a struct for each"
                         ]),
                     ));

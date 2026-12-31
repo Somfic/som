@@ -5,7 +5,7 @@ use som_ast::{
     ModuleId, Trait, TypeExpr,
 };
 use som_base::message::code;
-use som_base::{Fix, Span, msg};
+use som_base::{Fix, Notes, Span, msg, reason};
 use std::collections::HashMap;
 
 use crate::error::AttributePlace;
@@ -417,7 +417,7 @@ impl<'a> Resolver<'a> {
                     None => self.errors.push(ResolveError::UnknownType {
                         name: name.name.to_string(),
                         span: name.span.clone(),
-                        help: Some(msg![
+                        notes: reason(msg![
                             code(self.names.def(trait_).name.to_string()),
                             " has no associated type ",
                             code(name.name.to_string()),
@@ -459,7 +459,7 @@ impl<'a> Resolver<'a> {
         Some(ResolveError::UnknownType {
             name: only.name.to_string(),
             span: only.span.clone(),
-            help: Some(msg![
+            notes: reason(msg![
                 "it's a trait: ",
                 code(":"),
                 " gives the type of a value, ",
@@ -558,7 +558,7 @@ impl<'a> Resolver<'a> {
                 self.errors.push(ResolveError::UnboundVariable {
                     name: fact.callee.name.to_string(),
                     span: fact.callee.span.clone(),
-                    help: Some(msg![
+                    notes: reason(msg![
                         "a call's ",
                         code("@contract"),
                         " is said of a parameter of the function"
@@ -717,7 +717,7 @@ impl<'a> Resolver<'a> {
             self.errors.push(ResolveError::UnboundVariable {
                 name: name.name.to_string(),
                 span: name.span.clone(),
-                help: None,
+                notes: Notes::default(),
                 fixes: Vec::new(),
             });
             return;

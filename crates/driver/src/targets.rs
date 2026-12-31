@@ -502,7 +502,7 @@ impl Unavailable {
     pub fn to_diagnostic(&self) -> Diagnostic {
         let name = format!("c::{}", self.name);
         if self.on.is_empty() {
-            return Diagnostic::error(msg!["cannot find ", m::func(&name), " on any system"])
+            return Diagnostic::error(msg!["can't find ", m::func(&name), " on any system"])
                 .with_label(Label::primary(self.span.clone(), "not in the C library"));
         }
         Diagnostic::error(msg![
@@ -514,7 +514,7 @@ impl Unavailable {
             self.span.clone(),
             msg!["only on ", self.on.names()],
         ))
-        .with_hint(msg![
+        .with_advice(msg![
             "use it inside ",
             m::code(format!("@if {} {{ … }}", self.on.condition(self.in_std))),
             ", with something else for the other systems"
@@ -1114,14 +1114,14 @@ impl CantRun {
             }
         }
         let verb = if unavailable.len() == 1 {
-            " is"
+            " isn't"
         } else {
-            " are"
+            " aren't"
         };
         let mut d = Diagnostic::error(msg![
             Message::list(unavailable.iter().map(m::func), " and "),
             verb,
-            " not available on ",
+            " available on ",
             self.missing.names()
         ]);
         for (i, reason) in self.reasons.iter().enumerate() {
@@ -1136,16 +1136,16 @@ impl CantRun {
             if reason.chain.len() > 1 {
                 let mut chain = vec![self.function.clone()];
                 chain.extend(reason.chain.iter().cloned());
-                d = d.with_hint(msg![m::code(chain.join(" → "))]);
+                d = d.with_reason(msg!["it's reached through ", m::code(chain.join(" → "))]);
             }
-            d = d.with_hint(msg![
+            d = d.with_advice(msg![
                 "call ",
                 m::func(&first),
                 " inside ",
                 m::code(format!("@if {} {{ … }}", reason.on.condition(self.in_std))),
             ]);
         }
-        d.with_hint("with something else for the other systems")
+        d.with_advice("with something else for the other systems")
     }
 }
 

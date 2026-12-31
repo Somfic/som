@@ -21,7 +21,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 " and ",
             ));
             let mut d =
-                Diagnostic::error(msg!["cannot construct ", struct_name(ty.clone()), " here"])
+                Diagnostic::error(msg!["can't construct ", struct_name(ty.clone()), " here"])
                     .with_label(Label::primary(
                         span.clone(),
                         "not all of its fields can be set here",
@@ -32,14 +32,14 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     msg![field(name.clone()), " can't be seen from here"],
                 ));
             }
-            d = d.with_hint(hint);
+            d = d.with_reason(hint);
             if *defaulted {
-                d = d.with_hint(match fields.len() {
+                d = d.with_advice(match fields.len() {
                     1 => "leave it out: it has a default",
                     _ => "leave them out: they have defaults",
                 });
             } else if fixes.is_empty() {
-                d = d.with_hint("only its own functions can make one");
+                d = d.with_reason("only its own functions can make one");
             }
             for fix in fixes {
                 d = d.with_fix(fix.clone());

@@ -5,6 +5,7 @@
 //! they're for by a line of the WGSL ([`VARIANTS`]). Made with none of them, as past the most
 //! versions the host makes, a shader reads the uniforms themselves: every way's code is in it.
 
+use som_base::reason;
 use som_base::message::code;
 use som_base::msg;
 use som_mir::Operand;
@@ -47,9 +48,11 @@ impl Body<'_> {
                 message: msg![code("@variant"), " goes by a uniform"],
                 span: self.span.clone(),
                 label: "this isn't one, a whole number or a `bool`".into(),
-                hint: Some(msg![
+                notes: reason(msg![
                     "the version of the shader is picked before it runs, for all it draws: what \
-                     differs from pixel to pixel can't pick it. A plain ",
+                     differs from pixel to pixel can't pick it"
+                 ]).advice(msg![
+                     "a plain ",
                     code("if"),
                     " can go by anything"
                 ]),

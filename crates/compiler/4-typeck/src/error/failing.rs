@@ -13,20 +13,20 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         } => {
             let d =
                 Diagnostic::error(msg![code(*what), " in a function that can't fail"]).with_label(
-                    Label::primary(span.clone(), msg!["the function gives ", gives.clone()]),
+                    Label::primary(span.clone(), msg!["the function returns ", gives.clone()]),
                 );
             let d = match returns {
                 Some(at) => d.with_label(Label::secondary(at.clone(), "said here")),
                 None => d,
             };
-            d.with_hint(msg![
-                "a function that can fail gives a ",
+            d.with_reason(msg![
+                "a function that can fail returns a ",
                 code("T!"),
                 ": ",
                 code("-> i32!"),
                 ", or ",
                 code("-> !"),
-                " for one that gives nothing"
+                " for one that returns nothing"
             ])
         }
         TypeError::NotFailable {
@@ -43,17 +43,20 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ),
             );
             match (optional, *what) {
-                (true, "?") if *in_failable => d.with_hint(msg![
+                (true, "?") if *in_failable => d.with_advice(msg![
                     "to fail when it's ",
                     code("none"),
                     ", say why: ",
                     code("value else fail \"…\"")
                 ]),
-                (true, "?") => d.with_hint(msg![
+                (true, "?") => d.with_reason(msg![
                     code("?"),
                     " passes ",
                     code("none"),
-                    " on only from a function that gives an optional; here, give a fallback for it: ",
+                    " on only from a function that returns an optional; here"
+                ])
+                .with_advice(msg![
+                    "give a fallback for it: ",
                     code("value else …")
                 ]),
                 _ => d,
@@ -77,11 +80,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 )),
                 None => d,
             };
-            d.with_hint(msg![
+            d.with_advice(msg![
+                "pass the failure on with ",
                 code("?"),
-                " gives the value, or passes the failure on; ",
-                code("else …"),
-                " gives something in its place"
+                ", or give something in its place with ",
+                code("else …")
             ])
             .with_fix(Fix::replace(
                 msg!["pass it on: ", code("?")],
@@ -117,7 +120,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 )),
                 None => d,
             };
-            d.with_hint(msg![
+            d.with_advice(msg![
                 "handle it here with ",
                 code("else"),
                 ", fail with one of the types it says, or add it to them"
@@ -127,8 +130,8 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             let d = Diagnostic::error(msg!["this can't fail with a ", code(kind)])
                 .with_label(Label::primary(span.clone(), "no failure gets to this arm"));
             match fails == "()" {
-                true => d.with_hint("what's matched never fails"),
-                false => d.with_hint(msg!["it fails with ", code(fails)]),
+                true => d.with_reason("what's matched never fails"),
+                false => d.with_reason(msg!["it fails with ", code(fails)]),
             }
         }
         TypeError::FailedPatternNotAType { span } => Diagnostic::error(msg![
@@ -137,7 +140,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             " in a pattern, a name or a type"
         ])
         .with_label(Label::primary(span.clone(), "this matches neither"))
-        .with_hint(msg![
+        .with_reason(msg![
             code("fail e"),
             " takes any failure; ",
             code("fail NotFound { path }"),

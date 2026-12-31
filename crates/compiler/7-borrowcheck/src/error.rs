@@ -102,7 +102,7 @@ impl BorrowError {
                 span,
                 moved_at,
             } => {
-                let d = Diagnostic::error(msg![code(name), " is used after it was consumed"]);
+                let d = Diagnostic::error(msg![code(name), " is used after it's consumed"]);
                 // The same code moving it twice: a loop, which moved it the time before, or
                 // one expression using it twice, `[a, a]`.
                 let d = if moved_at.start_offset == span.start_offset {
@@ -123,16 +123,16 @@ impl BorrowError {
                         "consumed here, gone after this point",
                     ))
                 };
-                d.with_hint(msg![
+                d.with_reason(msg![
                     code(name),
                     " is a ",
                     code(ty),
                     ", which moves rather than copies: once it's consumed, it's gone"
                 ])
-                .with_hint(
+                .with_advice(
                     "consume it only after its other uses, or only in the branch that needs it",
                 )
-                .with_hint(msg![
+                .with_advice(msg![
                     "or, if a reference is enough where it's consumed, borrow it there: ",
                     code(format!("&{name}"))
                 ])
@@ -143,9 +143,9 @@ impl BorrowError {
                     Some(reference) => reference.to_string(),
                     None => format!("&{name}"),
                 };
-                Diagnostic::error(msg!["cannot move ", code(name), " out of a reference"])
+                Diagnostic::error(msg!["can't move ", code(name), " out of a reference"])
                     .with_label(Label::primary(span.clone(), "moved here"))
-                    .with_hint(msg!["borrow it instead, with ", code(borrowed)])
+                    .with_advice(msg!["borrow it instead, with ", code(borrowed)])
             }
             BorrowError::MoveWhileBorrowed {
                 name,
@@ -153,7 +153,7 @@ impl BorrowError {
                 borrowed_at,
                 later,
             } => later_used(
-                Diagnostic::error(msg!["cannot move ", code(name), " because it is borrowed"])
+                Diagnostic::error(msg!["can't move ", code(name), " because it's borrowed"])
                     .with_label(Label::primary(span.clone(), "moved here"))
                     .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
                 later,
@@ -170,10 +170,10 @@ impl BorrowError {
                 later,
             } => {
                 let d = Diagnostic::error(msg![
-                    "cannot borrow ",
+                    "can't borrow ",
                     code(name),
                     format!(
-                        " as {} because it is also borrowed as {}",
+                        " as {} because it's also borrowed as {}",
                         kind(*mutable),
                         kind(*existing_mutable)
                     ),
@@ -185,7 +185,7 @@ impl BorrowError {
                 let d = later_used(d, later, span, &format!("{} borrow", kind(*existing_mutable)));
                 let argument = later.as_ref().is_some_and(|l| l != span && encloses(l, span));
                 let d = match argument {
-                    true => d.with_hint(msg![
+                    true => d.with_advice(msg![
                         "give the argument a variable of its own first, so it's worked out before the call borrows ",
                         code(name)
                     ]),
@@ -201,8 +201,11 @@ impl BorrowError {
                             existing_at.clone(),
                             msg!["this closure captures ", code(name), ", lent while the closure is held"],
                         ))
-                        .with_hint(msg![
-                            "a closure can't read what the call it's given to changes: have that call give the closure what it reads of ",
+                        .with_reason(msg![
+                            "a closure can't read what the call it's given to changes"
+                        ])
+                        .with_advice(msg![
+                            "have that call give the closure what it reads of ",
                             code(name),
                             ", or change it in a call of its own"
                         ]),
@@ -214,7 +217,7 @@ impl BorrowError {
                 borrowed_at,
                 later,
             } => later_used(
-                Diagnostic::error(msg!["cannot use ", code(name), " because it is mutably borrowed"])
+                Diagnostic::error(msg!["can't use ", code(name), " because it's mutably borrowed"])
                     .with_label(Label::primary(span.clone(), "used here"))
                     .with_label(Label::secondary(borrowed_at.clone(), "mutable borrow here")),
                 later,
@@ -227,7 +230,7 @@ impl BorrowError {
                 borrowed_at,
                 later,
             } => later_used(
-                Diagnostic::error(msg!["cannot assign to ", code(name), " because it is borrowed"])
+                Diagnostic::error(msg!["can't assign to ", code(name), " because it's borrowed"])
                     .with_label(Label::primary(span.clone(), "assigned here"))
                     .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
                 later,
@@ -278,11 +281,11 @@ impl BorrowError {
                 " is read before it's assigned"
             ])
             .with_label(Label::primary(span.clone(), "read here"))
-            .with_hint("callers pass a fresh variable, so it has no value until it's assigned"),
+            .with_reason("callers pass a fresh variable, so it has no value until it's assigned"),
             BorrowError::TemporaryDropped { borrowed_at, returned: true, .. } => {
-                Diagnostic::error("a reference to a temporary value can't be given back")
+                Diagnostic::error("can't return a reference to a temporary value")
                     .with_label(Label::primary(borrowed_at.clone(), "this value ends with the function"))
-                    .with_hint("give back the value itself, not a reference to it")
+                    .with_advice("return the value itself, not a reference to it")
             }
             BorrowError::TemporaryDropped {
                 borrowed_at,
@@ -297,7 +300,7 @@ impl BorrowError {
                     dropped_at.last_char(),
                     "it's dropped at the end of this statement",
                 ))
-                .with_hint("give it a variable of its own first, so it lives until that ends"),
+                .with_advice("give it a variable of its own first, so it lives until that ends"),
             BorrowError::HeldOverYield { name, made_at, yields_at, used_at } => {
                 let title = match name {
                     Some(name) => msg![code(name), " can't be held over a ", code(som_lang::YIELD_KEYWORD)],
@@ -309,15 +312,15 @@ impl BorrowError {
                 if let Some(used_at) = used_at {
                     d = d.with_label(Label::secondary(used_at.clone(), "used here, after it"));
                 }
-                d.with_hint(msg!["borrow it again after the ", code(som_lang::YIELD_KEYWORD), ", or keep the value itself"])
+                d.with_advice(msg!["borrow it again after the ", code(som_lang::YIELD_KEYWORD), ", or keep the value itself"])
             }
             BorrowError::CoroutineInItself { span } => {
                 Diagnostic::error("this coroutine holds another of itself, so it would be endlessly large")
                     .with_label(Label::primary(span.clone(), "holds one of its own over a `yield`"))
-                    .with_hint(msg!["put the one inside behind a pointer: ", code("Rc::new(…)")])
+                    .with_advice(msg!["put the one inside behind a pointer: ", code("Rc::new(…)")])
             }
             BorrowError::MoveOutOfDrop { name, ty, span } => {
-                Diagnostic::error(msg!["cannot move out of ", code(name)])
+                Diagnostic::error(msg!["can't move out of ", code(name)])
                     .with_label(Label::primary(
                         span.clone(),
                         msg![
@@ -327,7 +330,7 @@ impl BorrowError {
                             ", which needs it"
                         ],
                     ))
-                    .with_hint(msg!["borrow it instead: ", code(format!("&{name}"))])
+                    .with_advice(msg!["borrow it instead: ", code(format!("&{name}"))])
             }
             BorrowError::EndlessRecursion { name: _, span } => {
                 Diagnostic::error(msg!["infinite recursion"])
@@ -335,7 +338,8 @@ impl BorrowError {
                         span.clone(),
                         "every path gets here before it can return",
                     ))
-                    .with_hint("it never returns: give it a way to finish without this call")
+                    .with_reason("it never returns")
+                    .with_advice("give it a way to finish without this call")
             }
         }
     }

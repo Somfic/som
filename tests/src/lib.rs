@@ -180,7 +180,7 @@ fn build_and_run(checked: &som_driver::Checked, c: String) -> i32 {
     let dir = tempfile::tempdir().unwrap();
     let exe = som_driver::build_c(checked, c, &dir.path().join("program"), &Default::default())
         .unwrap_or_else(|e| panic!("build failed:\n{}", som_term::plain(&e.to_diagnostic())));
-    let status = som_driver::run(checked, &exe, &[]).expect("could not start the program");
+    let status = som_driver::run(checked, &exe, &[]).expect("can't start the program");
     status.code().expect("program was killed by a signal")
 }
 

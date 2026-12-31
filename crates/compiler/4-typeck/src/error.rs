@@ -10,7 +10,7 @@ mod visibility;
 
 use som_base::diagnostics::closest_match;
 use som_base::message::{Message, code};
-use som_base::{Diagnostic, Fix, Label, Span, msg};
+use som_base::{Diagnostic, Fix, Label, Span, advice, msg, reason};
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub enum Unused {
@@ -1074,7 +1074,7 @@ pub(super) fn optional_hints(d: Diagnostic, object: &str, variable: bool) -> Dia
             code("if value { … }")
         ]
     };
-    d.with_hint(check).with_hint(msg![
+    d.with_advice(check).with_advice(msg![
         "or give a fallback for ",
         code("none"),
         ": ",
@@ -1107,8 +1107,8 @@ pub(super) fn member_hints(
     };
     if let Some(target) = target {
         let hint = match foreign {
-            Some(found) => msg!["som calls it ", code(target), ": ", found.hint()],
-            None => msg!["did you mean ", code(target), "?"],
+            Some(found) => reason(msg!["som writes ", code(target), ": ", found.hint()]),
+            None => advice(msg!["did you mean ", code(target), "?"]),
         };
         // Where it goes: a property read in place of a call that's given nothing,
         // `xs.size()` → `xs.len`; otherwise just the name.
@@ -1118,7 +1118,7 @@ pub(super) fn member_hints(
             (false, true) => Some(span.clone()),
             (false, false) => None,
         };
-        let d = d.with_hint(hint);
+        let d = d.with_notes(hint);
         return match replaced {
             Some(at) => d.with_fix(Fix::change_to(at, target.to_string())),
             None => d,
@@ -1147,5 +1147,5 @@ pub(super) fn member_hints(
             hint.0.push(code(n));
         }
     }
-    d.with_hint(msg!["it has ", hint])
+    d.with_reason(msg!["it has ", hint])
 }

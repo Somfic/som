@@ -12,7 +12,7 @@
             let service = "{port}"
             let mut found: * = mem::null()
             let code = c::getaddrinfo(host.c_str, service.c_str, &hints as *, &mut found)
-            if code != 0 { fail "could not find {host}: {c::gai_strerror(code)}" }
+            if code != 0 { fail "can't find {host}: {c::gai_strerror(code)}" }
 
             // a name can have more than one address: the first that answers is used.
             let mut next = found
@@ -37,7 +37,7 @@
             }
 
             c::freeaddrinfo(found)
-            fail "could not connect to {host}:{port}: {c::strerror(error) as cstr}"
+            fail "can't connect to {host}:{port}: {c::strerror(error) as cstr}"
         }
 
         pub fn write(&self, data: &[u8], flags: i32 = 0) -> ! {
@@ -47,7 +47,7 @@
 
                 if written < 0 {
                     continue if io::errno() == c::EINTR // will try again
-                    fail "could not write to socket: {c::strerror(io::errno()) as cstr}"
+                    fail "can't write to socket: {c::strerror(io::errno()) as cstr}"
                 }
 
                 rest = rest.slice(written..) else @impossible // we will never send more bytes than our inputs
@@ -60,7 +60,7 @@
 
                 if read < 0 {
                     continue if io::errno() == c::EINTR // will try again
-                    fail "could not receive: {c::strerror(io::errno()) as cstr}"
+                    fail "can't receive: {c::strerror(io::errno()) as cstr}"
                 }
 
                 return read as usize

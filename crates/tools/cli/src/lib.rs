@@ -1372,10 +1372,10 @@ fn compile(
 }
 
 fn missing_program(path: &Path) -> Diagnostic {
-    let error = Diagnostic::error(msg![message::path(path.display()), " does not exist"]);
+    let error = Diagnostic::error(msg!["can't find ", message::path(path.display())]);
     let with_extension = path.with_extension(toolchain::SOURCE_EXTENSION);
     if path.extension().is_none() && with_extension.is_file() {
-        return error.with_hint(msg![
+        return error.with_advice(msg![
             "did you mean ",
             message::path(with_extension.display()),
             "?"
@@ -1386,7 +1386,7 @@ fn missing_program(path: &Path) -> Diagnostic {
         .map_or(som_lang::ENTRY_POINT.into(), |s| s.to_string_lossy());
     let dir = path.with_extension("");
     let file = format!("{name}.{}", toolchain::SOURCE_EXTENSION);
-    error.with_hint(msg![
+    error.with_advice(msg![
         "create ",
         message::path(dir.with_file_name(file).display()),
         ", or a directory ",
@@ -1445,7 +1445,7 @@ fn write(emit: &Emit, output: &Path, contents: &str) -> bool {
         }
         Err(e) => {
             ui::error(msg![
-                "could not write ",
+                "can't write ",
                 message::path(path.display()),
                 format!(": {e}")
             ]);
@@ -1465,7 +1465,7 @@ fn report(path: &Path, failed: Failed) {
     }
     let tally = ui::tally();
     ui::error(msg![
-        "could not compile ",
+        "can't compile ",
         message::path(path.display()),
         " due to ",
         message::tally(message::Tally::Errors, errors.len()),
@@ -1668,7 +1668,7 @@ fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
         }
         Some(som_driver::Built::Unwritten(path, e)) => {
             ui::error(msg![
-                "could not write ",
+                "can't write ",
                 message::path(path.display()),
                 format!(": {e}")
             ]);
@@ -1767,11 +1767,11 @@ fn can_write(output: &Path, toolchain: &toolchain::Toolchain) -> bool {
     if output.is_dir() {
         ui::diagnostic(
             &Diagnostic::error(msg![
-                "cannot write the executable to ",
+                "can't write the executable to ",
                 message::path(output.display()),
                 ": it is a directory",
             ])
-            .with_hint(msg![
+            .with_advice(msg![
                 "choose another name with ",
                 message::command("-o <FILE>")
             ]),
@@ -1786,7 +1786,7 @@ fn can_write(output: &Path, toolchain: &toolchain::Toolchain) -> bool {
         && let Err(e) = std::fs::create_dir_all(dir)
     {
         ui::error(msg![
-            "could not create ",
+            "can't create ",
             message::path(dir.display()),
             format!(": {e}")
         ]);
@@ -1813,7 +1813,7 @@ fn page(wasm: &Path) -> Option<PathBuf> {
         }
         Err(e) => {
             ui::error(msg![
-                "could not write the page for ",
+                "can't write the page for ",
                 message::path(wasm.display()),
                 format!(": {e}")
             ]);
@@ -1838,7 +1838,7 @@ fn serve(checked: &Checked, output: &Path, build: &BuildArgs, args: &[String]) -
     let (listener, port) = match serve::listen(PORT) {
         Ok(found) => found,
         Err(e) => {
-            ui::error(format!("could not listen for the browser: {e}"));
+            ui::error(format!("can't listen for the browser: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -1852,7 +1852,7 @@ fn serve(checked: &Checked, output: &Path, build: &BuildArgs, args: &[String]) -
     ui::success("serving", msg![message::path(&url), " (Ctrl-C stops)"]);
     if !serve::open(&url) {
         ui::error(msg![
-            "could not open a browser: open ",
+            "can't open a browser: open ",
             message::path(&url),
             " in one"
         ]);
@@ -1896,7 +1896,7 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     let dir = std::env::temp_dir().join(format!("som-run-{}", std::process::id()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         ui::error(msg![
-            "could not create ",
+            "can't create ",
             message::path(dir.display()),
             format!(": {e}")
         ]);
@@ -1976,7 +1976,7 @@ fn run_kept(
                         // Exit codes are a byte; a program killed by a signal has none.
                         Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
                         Err(e) => {
-                            ui::error(format!("could not start the program: {e}"));
+                            ui::error(format!("can't start the program: {e}"));
                             ExitCode::FAILURE
                         }
                     }
@@ -1984,7 +1984,7 @@ fn run_kept(
             }
         }
         Err(e) => {
-            ui::error(msg!["could not copy the program to ", message::path(copy.display()), format!(": {e}")]);
+            ui::error(msg!["can't copy the program to ", message::path(copy.display()), format!(": {e}")]);
             ExitCode::FAILURE
         }
     };
@@ -2046,11 +2046,11 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
             let runner = som_driver::WASM_RUNNER;
             ui::diagnostic(
                 &Diagnostic::error(msg![
-                    "could not start ",
+                    "can't start ",
                     message::command(runner),
                     ", which runs programs built for the web"
                 ])
-                .with_hint(msg![
+                .with_advice(msg![
                     "install it (",
                     message::command("brew install node"),
                     ", or nodejs.org)"
@@ -2059,7 +2059,7 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
             ExitCode::FAILURE
         }
         Err(e) => {
-            ui::error(format!("could not start the program: {e}"));
+            ui::error(format!("can't start the program: {e}"));
             ExitCode::FAILURE
         }
     }
@@ -2069,7 +2069,7 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
 #[cfg(debug_assertions)]
 fn generate_libc(cc: String) -> ExitCode {
     let Some(std) = som_driver::stdlib::root() else {
-        ui::error("could not find the standard library");
+        ui::error("can't find the standard library");
         return ExitCode::FAILURE;
     };
     let dir = std.join(toolchain::LIBC_BINDINGS_DIR);
@@ -2090,7 +2090,7 @@ fn generate_libc(cc: String) -> ExitCode {
         Ok(bindings) => bindings,
         Err(e) => {
             ui::error(format!(
-                "could not generate the C library's declarations: {e}"
+                "can't generate the C library's declarations: {e}"
             ));
             return ExitCode::FAILURE;
         }
@@ -2107,7 +2107,7 @@ fn generate_libc(cc: String) -> ExitCode {
             Ok(()) => ui::success("wrote", message::path(path.display())),
             Err(e) => {
                 ui::error(msg![
-                    "could not generate ",
+                    "can't generate ",
                     message::path(path.display()),
                     format!(": {e}")
                 ]);

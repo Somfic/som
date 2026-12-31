@@ -3,7 +3,7 @@ use som_ast::{
     VariantValue, Visibility,
 };
 use som_base::message::code;
-use som_base::{Fix, Span, msg};
+use som_base::{Fix, Span, advice, label, msg};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -328,7 +328,7 @@ impl Parser<'_> {
         self.report(
             span.clone(),
             msg!["som writes a field's name first, then its type"],
-            msg!["write it ", code(&fixed)],
+            advice(msg!["write it ", code(&fixed)]),
             Some(Fix::change_to(span, fixed)),
         );
         let field = Field {
@@ -456,13 +456,14 @@ impl Parser<'_> {
             self.error_at(
                 start,
                 "an enum can't be written here",
-                msg![
+                label(msg![
                     "only a struct's field can have one as its type, ",
-                    code("scheme: enum { Http, Https }"),
-                    "; give this one a name, in an ",
+                    code("scheme: enum { Http, Https }")
+                ]).advice(msg![
+                    "give this one a name, in an ",
                     code("enum"),
                     " of its own"
-                ],
+                ]),
             );
             // Past its variants, which are nobody's.
             while !self.at_eof() && !self.at(TokenKind::OpenBrace) {
@@ -506,7 +507,7 @@ impl Parser<'_> {
             self.error_at(
                 self.current_span(),
                 "an enum written as a field's type has no name of its own",
-                msg!["it's ", code(inline.name.name.to_string()), ", after the field: leave this out"],
+                label(msg!["it's ", code(inline.name.name.to_string()), ", after the field"]).advice(msg!["leave this out"]),
             );
             self.advance();
         }
@@ -784,7 +785,7 @@ impl Parser<'_> {
             self.error(
                 span,
                 msg![code(&name.name), " doesn't say what type its values are"],
-                msg!["write it after its name: ", code(format!("enum {}: {shown}", name.name))],
+                advice(msg!["write it after its name: ", code(format!("enum {}: {shown}", name.name))]),
                 fix,
             );
             return;
@@ -925,7 +926,7 @@ impl Parser<'_> {
             self.error_at(
                 self.span_from(&start),
                 "either every field has a name or none does",
-                msg!["give each one a name, ", code("address: u16"), ", or leave them all out"],
+                advice(msg!["give each one a name, ", code("address: u16"), ", or leave them all out"]),
             );
         }
         let fields = (fields.into_iter().enumerate())
@@ -999,7 +1000,7 @@ impl Parser<'_> {
             Ok(n) if negative => Some(Some(VariantValue::Number(-n))),
             Ok(n) => Some(Some(VariantValue::Number(n))),
             Err(_) => {
-                self.error_at(at, "number is too large", "this does not fit in an `i128`");
+                self.error_at(at, "this number doesn't fit in `i128`", "");
                 Some(None)
             }
         }

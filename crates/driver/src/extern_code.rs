@@ -159,7 +159,7 @@ pub(crate) fn missing_glue(folder: &Path, part: &ExternCode) -> Vec<(String, Str
         .map(|g| {
             (
                 g.clone(),
-                format!("cannot find file `{g}`: glue is C or C++ beside the `@package.som`"),
+                format!("can't find file `{g}`: glue is C or C++ beside the `@package.som`"),
             )
         })
         .collect()
@@ -174,7 +174,7 @@ pub(crate) fn missing_patches(folder: &Path, part: &ExternCode) -> Vec<(String, 
             let shown = p.to_string_lossy().into_owned();
             (
                 shown.clone(),
-                format!("cannot find patch `{shown}`: relative to the `@package.som`"),
+                format!("can't find patch `{shown}`: relative to the `@package.som`"),
             )
         })
         .collect()
@@ -212,7 +212,7 @@ pub(crate) fn missing_in(place: &Path, part: &ExternCode) -> Vec<(String, String
         if !place.join(folder).is_dir() {
             missing.push((
                 folder.clone(),
-                format!("cannot find folder `{folder}`: in the repository"),
+                format!("can't find folder `{folder}`: in the repository"),
             ));
         }
     }

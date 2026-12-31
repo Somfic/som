@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use som_ast::{Expr, Id, Ident, Path, Span, Stmt};
 use som_base::message::code;
-use som_base::{Source, msg};
+use som_base::{Source, advice, msg};
 use som_lexer::{Token, TokenKind, lex};
 
 use crate::Parser;
@@ -80,11 +80,11 @@ impl Parser<'_> {
         self.error_at(
             self.current_span(),
             msg!["a method can't yield yet"],
-            msg![
+            advice(msg![
                 "make it a function outside the ",
                 code("impl"),
                 ", given what it's called on"
-            ],
+            ]),
         );
         self.advance();
         if !self.at(TokenKind::OpenBrace) {
@@ -134,7 +134,7 @@ impl Parser<'_> {
                     code(som_lang::YIELDS_KEYWORD),
                     " can't have anything said above it"
                 ],
-                msg!["say it of a function of its own, and call that in this one"],
+                advice("say it of a function of its own, and call that in this one"),
             );
         }
         self.wheres.doc = said.doc;
@@ -226,7 +226,7 @@ impl Parser<'_> {
                         code("out"),
                         " parameter"
                     ],
-                    msg!["it's done only later: have it give the value back, or yield it"],
+                    msg!["it's done only later: have it return the value, or yield it"],
                 );
                 break;
             }
@@ -312,7 +312,7 @@ impl Parser<'_> {
                     code("{"),
                     " and ",
                     code("}"),
-                    ", right after what it gives and yields"
+                    ", right after what it returns and yields"
                 ],
             );
             return None;
@@ -461,7 +461,7 @@ impl Parser<'_> {
             w.text("->");
             w.copy(&returns);
         }
-        w.text("{ let mut __co = self; if __co.__place == DONE { som::panic(\"what this coroutine made was already taken\"); } loop {");
+        w.text("{ let mut __co = self; if __co.__place == DONE { som::panic(\"what this coroutine made is already taken\"); } loop {");
         if returns.is_empty() {
             w.text("RUN(&mut __co,");
             w.names(&lent);
@@ -561,7 +561,7 @@ impl Parser<'_> {
                     code(som_lang::YIELDS_KEYWORD)
                 ],
                 msg![
-                    "say so after what the function gives: ",
+                    "say so after what the function returns: ",
                     code("fn loads() -> Level yields { … }"),
                     ". A closure or a ",
                     code("@parallel for"),
@@ -591,7 +591,7 @@ impl Parser<'_> {
                     self.ast.exprs.span(value).clone(),
                     msg!["this function doesn't say what it yields"],
                     msg![
-                        "say so after what it gives, ",
+                        "say so after what it returns, ",
                         code("fn loads() -> Level yields Loading"),
                         ", or stop with ",
                         code(som_lang::YIELD_KEYWORD),

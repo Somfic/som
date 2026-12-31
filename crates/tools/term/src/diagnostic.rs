@@ -1,4 +1,4 @@
-//! A diagnostic as the terminal shows it: its message, the lines it points at, its hints, and
+//! A diagnostic as the terminal shows it: its message, the lines it points at, its reasons and advice, and
 //! its fixes as a diff.
 
 use std::collections::BTreeSet;
@@ -147,11 +147,12 @@ fn fmt_underline(
     };
     writeln!(
         f,
-        "{}{} {}{} {}",
+        "{}{} {}{}{}{}",
         GUTTER,
         surface("│"),
         " ".repeat(col_start),
         underline,
+        if label.message.plain().is_empty() { "" } else { " " },
         message(&label.message, *options)
     )
 }
@@ -374,21 +375,21 @@ impl Display for Rendered<'_> {
 
         // Code snippets and hints get some room from the message; a diagnostic with neither
         // stays one line.
-        if !d.labels.is_empty() || !d.hints.is_empty() || !d.trace.is_empty() {
+        if !d.labels.is_empty() || !d.reasons.is_empty() || !d.advice.is_empty() || !d.trace.is_empty() {
             writeln!(f)?;
         }
         if !d.labels.is_empty() {
             for group in group_labels_by_source(&d.labels) {
                 fmt_label_group(f, &group, &d.severity, &self.options)?;
             }
-            if !d.hints.is_empty() || !d.trace.is_empty() {
+            if !d.reasons.is_empty() || !d.advice.is_empty() || !d.trace.is_empty() {
                 writeln!(f)?;
             }
         }
 
-        for hint in &d.hints {
-            let hint = styled(&message(hint, self.options), ITALIC, self.options.color);
-            writeln!(f, "{}{} {}", GUTTER, teal("┆"), hint)?;
+        for line in d.reasons.iter().chain(&d.advice) {
+            let line = styled(&message(line, self.options), ITALIC, self.options.color);
+            writeln!(f, "{}{} {}", GUTTER, teal("┆"), line)?;
         }
 
         for fix in &d.fixes {

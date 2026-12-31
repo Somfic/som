@@ -2,7 +2,7 @@
 
 use som_ast::{Attribute, AttributeTargets, Ident, ModuleId, Path, Written};
 use som_base::message::code;
-use som_base::{Fix, Span, msg};
+use som_base::{Fix, Span, msg, reason};
 
 use crate::names::{DefId, DefKind};
 use crate::error::AttributePlace;
@@ -86,22 +86,22 @@ impl<'a> Resolver<'a> {
                 let &def = self.modules.items[m].get(&name.name)?;
                 matches!(self.names.def(def).kind, DefKind::Struct(_) | DefKind::Trait(_)).then_some(def)
             });
-            let help = match other {
-                Some(_) => msg![
+            let notes = match other {
+                Some(_) => reason(msg![
                     code(name.name.to_string()),
                     " is one with ",
                     code("@attribute(Struct | Enum | Field)"),
                     " above it, naming what it's for"
-                ],
-                None => msg![
+                ]),
+                None => reason(msg![
                     "an attribute is a struct or a trait: ",
                     code(format!("@attribute(Struct) struct {} {{}}", name.name))
-                ],
+                ]),
             };
             self.errors.push(ResolveError::UnknownAttribute {
                 name: name.name.to_string(),
                 span: name.span.clone(),
-                help: Some(help),
+                notes,
                 fixes: Vec::new(),
             });
             return None;

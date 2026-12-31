@@ -313,7 +313,7 @@ Each error shows the **call stack while compiling**, using the spans MIR stateme
 carry:
 
 ```
-error: this constant reached `@impossible`
+error: this constant reaches `@impossible`
   --> tetris/main.som:52:9
    |
 52 |         @impossible

@@ -5,6 +5,7 @@
 //! `@task fn build(id: i32) -> Mesh { … }`, a function each call of which is one: read as
 //! `fn build(id: i32) -> Task<Mesh> = som::task::run(id, given => { let id = given; … })`.
 
+use som_base::advice;
 use som_ast::{Expr, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::msg;
@@ -176,7 +177,7 @@ impl Parser<'_> {
                     code(Builtin::Task.name()),
                     format!(" is given at most {MAX_TUPLE} values, not {count}")
                 ],
-                "for more, declare a struct that holds them",
+                advice("for more, declare a struct that holds them"),
             );
         }
         count > MAX_TUPLE

@@ -41,7 +41,7 @@ pub fn trusted(plan: &Plan, trust: bool, command: &str, path: &Path) -> bool {
             true
         }
         Some(false) => {
-            ui::error("not trusted, so nothing has been run");
+            ui::error("not trusted, so nothing is run");
             false
         }
         None => {
@@ -50,8 +50,9 @@ pub fn trusted(plan: &Plan, trust: bool, command: &str, path: &Path) -> bool {
                 false => format!("{command} --trust {}", path.display()),
             };
             ui::diagnostic(
-                &Diagnostic::error("nothing has been run: you have to say you trust it first, and nobody can be asked here")
-                    .with_hint(msg![message::command(again), " says so, and goes on"]),
+                &Diagnostic::error("this isn't trusted yet, so nothing is run")
+                    .with_reason("nobody can be asked here")
+                    .with_advice(msg!["to trust it and go on, run ", message::command(again)]),
             );
             false
         }
@@ -80,7 +81,7 @@ fn packages(count: usize) -> String {
 
 fn keep(plan: &Plan, new: &[&Planned]) {
     if let Err(e) = plan.trust() {
-        ui::diagnostic(&Diagnostic::warning(format!("what you trust will be asked again: {e}")));
+        ui::diagnostic(&Diagnostic::warning(format!("can't keep what you trust, so it's asked again: {e}")));
     }
     let names: Vec<&str> = new.iter().map(|p| p.name.as_str()).collect();
     ui::success("trusted", names.join(", "));

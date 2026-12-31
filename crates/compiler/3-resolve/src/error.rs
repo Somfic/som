@@ -1,5 +1,5 @@
 use som_base::message::{Message, Part, code, func, struct_name, ty, var};
-use som_base::{Diagnostic, Fix, Label, Span, msg};
+use som_base::{Diagnostic, Fix, Label, Notes, Span, msg};
 
 #[derive(Debug, Clone)]
 pub enum ResolveError {
@@ -29,39 +29,39 @@ pub enum ResolveError {
     UnboundVariable {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         /// Changes that would fix it: the suggested name, or a `use`.
         fixes: Vec<Fix>,
     },
     UnknownFunction {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         fixes: Vec<Fix>,
     },
     UnknownStruct {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         fixes: Vec<Fix>,
     },
     UnknownType {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         fixes: Vec<Fix>,
     },
     UnknownTrait {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         fixes: Vec<Fix>,
     },
     /// `@Eqq` above a struct, or `@for T in @Eqq`: no attribute `Eqq` is in scope.
     UnknownAttribute {
         name: String,
         span: Span,
-        help: Option<Message>,
+        notes: Notes,
         fixes: Vec<Fix>,
     },
     /// `@Range(0, 10)` above a struct, where it's for fields.
@@ -143,50 +143,50 @@ pub enum AttributePlace {
 
 impl ResolveError {
     pub fn to_diagnostic(&self) -> Diagnostic {
-        type Parts<'a> = (&'a str, Part, &'a Span, &'a Option<Message>, &'a Vec<Fix>);
-        let (what, name, span, help, fixes): Parts = match self {
+        type Parts<'a> = (&'a str, Part, &'a Span, &'a Notes, &'a Vec<Fix>);
+        let (what, name, span, notes, fixes): Parts = match self {
             ResolveError::UnboundVariable {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("variable", var(name), span, help, fixes),
+            } => ("variable", var(name), span, notes, fixes),
             ResolveError::UnknownFunction {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("function", func(name), span, help, fixes),
+            } => ("function", func(name), span, notes, fixes),
             ResolveError::UnknownStruct {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("struct", struct_name(name), span, help, fixes),
+            } => ("struct", struct_name(name), span, notes, fixes),
             ResolveError::UnknownType {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("type", ty(name), span, help, fixes),
+            } => ("type", ty(name), span, notes, fixes),
             ResolveError::UnknownTrait {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("trait", ty(name), span, help, fixes),
+            } => ("trait", ty(name), span, notes, fixes),
             ResolveError::UnknownAttribute {
                 name,
                 span,
-                help,
+                notes,
                 fixes,
-            } => ("attribute", code(format!("@{name}")), span, help, fixes),
+            } => ("attribute", code(format!("@{name}")), span, notes, fixes),
             ResolveError::NotVisible { name, span, hidden } => {
                 return crate::visibility::diagnostic(name, span, hidden);
             }
             ResolveError::PartOfGeneric { owner, span } => {
                 return Diagnostic::error(msg![
-                    "cannot name a part of ",
+                    "can't name a part of ",
                     code(owner.clone()),
                     " as a type"
                 ])
@@ -197,7 +197,7 @@ impl ResolveError {
             }
             ResolveError::PartOfOverloaded { owner, span } => {
                 return Diagnostic::error(msg![
-                    "cannot name a part of ",
+                    "can't name a part of ",
                     func(owner.clone()),
                     " as a type"
                 ])
@@ -228,29 +228,29 @@ impl ResolveError {
                 if !available.is_empty() {
                     let mut hint = msg!["it has "];
                     hint.push(Message::list(available.iter().map(|a| code(a.clone())), " and "));
-                    d = d.with_hint(hint);
+                    d = d.with_reason(hint);
                 }
                 return d;
             }
             ResolveError::MethodsOnType { ty, span } => {
-                return Diagnostic::error(msg!["cannot add methods to ", code(ty.clone())])
+                return Diagnostic::error(msg!["can't add methods to ", code(ty.clone())])
                     .with_label(Label::primary(
                         span.clone(),
                         "only structs and built-in types like `i32` have methods of their own",
                     ))
-                    .with_hint("a trait can still be implemented for it");
+                    .with_reason("a trait can still be implemented for it");
             }
             ResolveError::MethodsOnForeignType { ty, unit, span } => {
-                return Diagnostic::error(msg!["cannot add methods to ", code(ty.clone())])
+                return Diagnostic::error(msg!["can't add methods to ", code(ty.clone())])
                     .with_label(Label::primary(
                         span.clone(),
                         format!("it's from {}, which alone gives it methods", unit_name(unit)),
                     ))
-                    .with_hint("a trait of your own can still be implemented for it");
+                    .with_reason("a trait of your own can still be implemented for it");
             }
             ResolveError::ForeignImpl { trait_, ty, span } => {
                 return Diagnostic::error(msg![
-                    "cannot implement ",
+                    "can't implement ",
                     code(trait_.clone()),
                     " for ",
                     code(ty.clone())
@@ -259,7 +259,7 @@ impl ResolveError {
                     span.clone(),
                     "neither the trait nor the type is this program's own",
                 ))
-                .with_hint(
+                .with_advice(
                     "implement it for a struct of your own holding the value, \
                      or implement a trait of your own for it",
                 );
@@ -269,8 +269,8 @@ impl ResolveError {
                 span,
                 previous,
             } => {
-                return Diagnostic::error(msg![var(name), " is defined more than once"])
-                    .with_label(Label::primary(span.clone(), "redefined here"))
+                return Diagnostic::error(msg![var(name), " is defined twice"])
+                    .with_label(Label::primary(span.clone(), "defined again here"))
                     .with_label(Label::secondary(previous.clone(), "first defined here"));
             }
             ResolveError::PropNamedLikeField { name, span, field } => {
@@ -281,16 +281,17 @@ impl ResolveError {
                 ])
                 .with_label(Label::primary(span.clone(), "property defined here"))
                 .with_label(Label::secondary(field.clone(), "field defined here"))
-                .with_hint(msg![
+                .with_reason(msg![
                     "both are read as ",
-                    code(format!("x.{name}")),
-                    "; rename one, or make the property more visible than the field, so code that can't see the field reads the property"
+                    code(format!("x.{name}"))
+                ])
+                .with_advice(msg!["rename one, or make the property more visible than the field, so code that can't see the field reads the property"
                 ]);
             }
             ResolveError::PropGenerics { span } => {
                 return Diagnostic::error("a property can't have type parameters")
                     .with_label(Label::primary(span.clone(), "type parameters here"))
-                    .with_hint(msg![
+                    .with_advice(msg![
                         "for one with type parameters, use a method: ",
                         code("fn")
                     ]);
@@ -319,19 +320,19 @@ impl ResolveError {
                 label.push(Message::list(allowed, " or "));
                 return Diagnostic::error(msg![code(format!("@{name}")), " can't be above ", what])
                     .with_label(Label::primary(span.clone(), label))
-                    .with_hint(msg!["what it's for is said where it's declared: ", code(format!("@attribute({target})"))]);
+                    .with_reason(msg!["what it's for is said where it's declared: ", code(format!("@attribute({target})"))]);
             }
             ResolveError::AttributeTakesNothing { name, span } => {
                 return Diagnostic::error(msg![code(format!("@{name}")), " takes nothing"])
                     .with_label(Label::primary(span.clone(), "it's a trait, which has no fields to give"))
-                    .with_hint(msg!["leave out the parentheses: ", code(format!("@{name}"))]);
+                    .with_advice(msg!["leave out the parentheses: ", code(format!("@{name}"))]);
             }
             ResolveError::AttributeNeeds { name, needs, span } => {
                 let mut label = msg!["it needs "];
                 label.push(Message::list(needs.iter().map(|n| code(n.clone())), " and "));
                 return Diagnostic::error(msg![code(format!("@{name}")), " isn't given what it takes"])
                     .with_label(Label::primary(span.clone(), label))
-                    .with_hint(msg!["give it in parentheses: ", code(format!("@{name}({})", needs.join(", ")))]);
+                    .with_advice(msg!["give it in parentheses: ", code(format!("@{name}({})", needs.join(", ")))]);
             }
             ResolveError::NamedArguments { name, span } => {
                 return Diagnostic::error(msg![func(name), " takes its arguments by position"])
@@ -339,12 +340,12 @@ impl ResolveError {
                         span.clone(),
                         "only a variant's values are given by name",
                     ))
-                    .with_hint(msg!["leave out the names: ", code(format!("{name}(…)"))]);
+                    .with_advice(msg!["leave out the names: ", code(format!("{name}(…)"))]);
             }
             ResolveError::ConstNotKnown { span } => {
                 return Diagnostic::error("a constant's value has to be known while compiling")
                     .with_label(Label::primary(span.clone(), "only known when the program runs"))
-                    .with_hint("it's worked out while compiling, before the function runs: its parameters and variables don't have values yet");
+                    .with_reason("it's worked out while compiling, before the function runs: its parameters and variables don't have values yet");
             }
             ResolveError::NotBuiltin { span } => {
                 return Diagnostic::error(msg![
@@ -352,12 +353,12 @@ impl ResolveError {
                     " is only for the standard library's functions that the compiler makes"
                 ])
                 .with_label(Label::primary(span.clone(), "the compiler has nothing to put here"))
-                .with_hint("write what the function does");
+                .with_advice("write what the function does");
             }
             ResolveError::TestIsMethod { span } => {
                 return Diagnostic::error(msg![code("@test"), " is for a function of its own"])
                     .with_label(Label::primary(span.clone(), "a method"))
-                    .with_hint("move it out of the impl block");
+                    .with_advice("move it out of the impl block");
             }
             ResolveError::TestCalled {
                 name,
@@ -367,7 +368,7 @@ impl ResolveError {
                 return Diagnostic::error(msg![
                     func(name),
                     " is a test, run by ",
-                    code("som test")
+                    som_base::message::command("som test")
                 ])
                 .with_label(Label::primary(
                     span.clone(),
@@ -377,7 +378,7 @@ impl ResolveError {
                     defined_at.clone(),
                     msg![code("@test"), " here"],
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "move what's shared into a ",
                     code("fn"),
                     " without ",
@@ -386,7 +387,7 @@ impl ResolveError {
                 ]);
             }
             ResolveError::ConstCycle { name, span } => {
-                return Diagnostic::error(msg!["constant ", var(name), " is made of itself"])
+                return Diagnostic::error(msg!["constant ", var(name), " depends on itself"])
                     .with_label(Label::primary(span.clone(), "its value comes back to it"));
             }
             ResolveError::NotALoop {
@@ -409,11 +410,9 @@ impl ResolveError {
             }
         };
 
-        let mut diagnostic = Diagnostic::error(msg!["cannot find ", what, " ", name])
-            .with_label(Label::primary(span.clone(), "not found in this scope"));
-        if let Some(help) = help {
-            diagnostic = diagnostic.with_hint(help.clone());
-        }
+        let mut diagnostic = Diagnostic::error(msg!["can't find ", what, " ", name])
+            .with_label(Label::primary(span.clone(), ""));
+        diagnostic = diagnostic.with_notes(notes.clone());
         for fix in fixes {
             diagnostic = diagnostic.with_fix(fix.clone());
         }

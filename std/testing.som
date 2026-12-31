@@ -56,7 +56,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
         return true
     }
     if child < 0 {
-        c::printf("could not start the test\n")
+        c::printf("can't start the test\n")
         return finished(failed, name, at, 1)
     }
     let mut status = 0

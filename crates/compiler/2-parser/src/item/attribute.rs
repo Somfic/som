@@ -2,6 +2,7 @@
 //! what it's for, and `@for T in @Eq { impl Eq for T where T is @fields Eq { … } }`: impls for
 //! every struct or enum marked `@Eq`.
 
+use som_base::{advice, label};
 use som_ast::{
     Attribute, AttributeTargets, Bound, Expr, Func, Generic, Id, Ident, Item, Param, Path, Struct,
     TypeExpr, Visibility,
@@ -123,7 +124,7 @@ impl Parser<'_> {
                 self.error_at(
                     field.name.span.clone(),
                     "an attribute's field without a default can't come after one with a default",
-                    "they're given in this order: give it a default, or move it before those that have one",
+                    label("they're given in this order").advice("give it a default, or move it before those that have one"),
                 );
             }
             defaults |= field.default.is_some();
@@ -280,12 +281,12 @@ impl Parser<'_> {
             self.error_at(
                 name.span.clone(),
                 msg!["an ", code("@if"), " here asks what the marked type has"],
-                msg!["write ", code(format!("{} is …", param.unwrap_or_default()))],
+                advice(msg!["write ", code(format!("{} is …", param.unwrap_or_default()))]),
             );
             return None;
         }
         if self.ident_ahead(0) != Some(IS_KEYWORD) {
-            self.error_missing("expected `is` and what its fields have to be", "`is`, like `T is @fields Hash`");
+            self.error_missing("missing `is` and what its fields have to be", "`is`, like `T is @fields Hash`");
             return None;
         }
         self.advance();
@@ -347,10 +348,10 @@ impl Parser<'_> {
                 self.error_at(
                     self.current_span(),
                     msg!["a ", code(WHERE_KEYWORD), " can't compare a value"],
-                    msg![
+                    advice(msg![
                         "for one state, write its impl: ",
                         code(format!("impl File<{}> {{ … }}", self.ident_ahead(1).unwrap_or("Open")))
-                    ],
+                    ]),
                 );
                 return None;
             }

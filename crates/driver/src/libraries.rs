@@ -153,7 +153,7 @@ impl LibraryWarning {
             } => {
                 let import = format!("extern \"{library}\";");
                 let d = if *all {
-                    Diagnostic::warning(msg![
+                    Diagnostic::hint(msg![
                         m::path(header),
                         " already declares everything in this block"
                     ])
@@ -167,7 +167,7 @@ impl LibraryWarning {
                         &import,
                     ))
                 } else {
-                    let mut d = Diagnostic::warning(msg![
+                    let mut d = Diagnostic::hint(msg![
                         m::path(header),
                         format!(
                             " already declares {} of the functions in this block",
@@ -198,12 +198,12 @@ impl LibraryWarning {
                         edits,
                     })
                 };
-                let d = d.with_hint(generates(library, header));
+                let d = d.with_reason(generates(library, header));
                 match functions
                     .iter()
                     .find(|f| f.imported.rsplit("::").next() != Some(f.name.as_str()))
                 {
-                    Some(f) => d.with_hint(msg![
+                    Some(f) => d.with_reason(msg![
                         "imported, they're named in snake_case: ",
                         m::func(&f.name),
                         " is ",
@@ -219,7 +219,7 @@ impl LibraryWarning {
                 imported,
                 span,
                 declaration,
-            } => Diagnostic::warning(msg![
+            } => Diagnostic::hint(msg![
                 m::struct_name(name),
                 " is already declared in ",
                 m::path(header)
@@ -228,8 +228,8 @@ impl LibraryWarning {
                 span.clone(),
                 "the same fields as the header's",
             ))
-            .with_hint(generates(library, header))
-            .with_hint(msg![
+            .with_reason(generates(library, header))
+            .with_reason(msg![
                 "imported, it's ",
                 m::struct_name(imported),
                 ", which copies like plain data"
@@ -249,12 +249,13 @@ impl LibraryError {
                 module,
                 span,
                 looked,
-            } => Diagnostic::error(msg!["cannot find JavaScript module ", m::path(module)])
-                .with_label(Label::primary(span.clone(), "not found"))
-                .with_hint(msg![
+            } => Diagnostic::error(msg!["can't find JavaScript module ", m::path(module)])
+                .with_label(Label::primary(span.clone(), ""))
+                .with_reason(msg![
                     "looked for ",
-                    m::path(looked.display()),
-                    ": put it beside the file that names it"
+                    m::path(looked.display())
+                ])
+                .with_advice(msg!["put it beside the file that names it"
                 ]),
             LibraryError::LibraryNotFound {
                 library,
@@ -281,19 +282,19 @@ impl LibraryError {
                     looked.push(if i == 0 { "" } else { ", " });
                     looked.push(m::path(dir.display()));
                 }
-                let d = Diagnostic::error(msg!["cannot find library ", m::path(library)])
-                    .with_label(Label::primary(span.clone(), "not found"));
+                let d = Diagnostic::error(msg!["can't find library ", m::path(library)])
+                    .with_label(Label::primary(span.clone(), ""));
                 match (build, suggestion) {
                     _ if let Some(brew) = brew => d
-                        .with_hint(looked)
-                        .with_hint(crate::package::install_hint(brew)),
+                        .with_reason(looked)
+                        .with_advice(crate::package::install_hint(brew)),
                     (Some(command), _) => d
-                        .with_hint(looked)
-                        .with_hint(msg!["it isn't built yet: ", m::code(command)]),
-                    (None, Some(close)) => d.with_hint(msg!["did you mean ", m::path(close), "?"]),
+                        .with_reason(looked)
+                        .with_advice(msg!["build it first: ", m::code(command)]),
+                    (None, Some(close)) => d.with_advice(msg!["did you mean ", m::path(close), "?"]),
                     (None, None) => d
-                        .with_hint(looked)
-                        .with_hint("install it, or put it next to your program"),
+                        .with_reason(looked)
+                        .with_advice("install it, or put it next to your program"),
                 }
             }
             LibraryError::UnreadableLibrary {
@@ -301,7 +302,7 @@ impl LibraryError {
                 message,
                 span,
             } => Diagnostic::error(msg![
-                "cannot read library ",
+                "can't read library ",
                 m::path(path.display()),
                 format!(": {message}")
             ])
@@ -314,7 +315,7 @@ impl LibraryError {
                 span,
             } => Diagnostic::error(msg![m::func(function), " doesn't match ", m::path(header)])
                 .with_label(Label::primary(span.clone(), problem.clone()))
-                .with_hint(msg![
+                .with_reason(msg![
                     m::path(header),
                     " declares it as ",
                     m::code(declared_there)
@@ -336,7 +337,7 @@ impl LibraryError {
                     msg!["not in ", m::path(file.display())],
                 ));
                 match suggestion {
-                    Some(close) => d.with_hint(msg!["did you mean ", m::func(close), "?"]),
+                    Some(close) => d.with_advice(msg!["did you mean ", m::func(close), "?"]),
                     None => d,
                 }
             }

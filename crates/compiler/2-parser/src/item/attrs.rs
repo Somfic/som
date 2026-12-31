@@ -1,5 +1,6 @@
 //! `@require`, `@contract`, `@test` and the rest, said of the function below them.
 
+use som_base::{advice, label};
 use som_ast::Where;
 use som_base::message::code;
 use som_base::msg;
@@ -123,7 +124,7 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg!["only an attribute, like ", code("@Copy"), ", is for an enum"],
-                msg!["the others are said of a function: put them above a ", code("fn")],
+                label(msg!["the others are said of a function"]).advice(msg!["put them above a ", code("fn")]),
             );
             return;
         }
@@ -145,10 +146,12 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg!["only ", code("@contract"), " and an attribute, like ", code("@Copy"), ", are for a struct"],
-                msg![
-                    "the others are said of a function: put them above a ",
+                label(msg![
+                    "the others are said of a function"
+                ]).advice(msg![
+                    "put them above a ",
                     code("fn")
-                ],
+                ]),
             );
             return;
         }
@@ -181,7 +184,7 @@ impl Parser<'_> {
                     code("@test"),
                     " are for a function"
                 ],
-                msg!["put it on the line above a ", code("fn")],
+                advice(msg!["put it on the line above a ", code("fn")]),
             );
         }
     }
@@ -192,7 +195,7 @@ impl Parser<'_> {
             self.error_at(
                 self.current_span(),
                 msg![
-                    "expected a property of ",
+                    "missing a property of ",
                     code("self"),
                     ", like ",
                     code(".len")
@@ -216,7 +219,7 @@ impl Parser<'_> {
             _ => {
                 self.error_at(
                     self.current_span(),
-                    msg!["expected ", code("+="), ", ", code("-="), " or ", code("=")],
+                    msg!["missing ", code("+="), ", ", code("-="), " or ", code("=")],
                     msg![
                         "like ",
                         code("@effect .len += 1"),

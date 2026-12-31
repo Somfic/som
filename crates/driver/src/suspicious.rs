@@ -71,7 +71,7 @@ impl Suspicious {
                         at,
                         "every way through its body leaves on the first pass",
                     ))
-                    .with_hint(hint)
+                    .with_advice(hint)
             }
             SuspiciousKind::IntegerDivisionConverted => {
                 Diagnostic::warning("this divides integers, then converts what's left")
@@ -79,7 +79,7 @@ impl Suspicious {
                         at,
                         "an integer division: the fraction is gone before the conversion",
                     ))
-                    .with_hint(msg![
+                    .with_advice(msg![
                         "to keep the fraction, convert before dividing: ",
                         text
                     ])
@@ -87,7 +87,7 @@ impl Suspicious {
             SuspiciousKind::ComparedWithNan => {
                 Diagnostic::warning("a comparison with NaN is never true")
                     .with_label(Label::primary(at, "NaN equals nothing, itself included"))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "a NaN is never equal to, less or more than anything: ",
                         code("x != x"),
                         " is true only of a NaN"
@@ -96,7 +96,7 @@ impl Suspicious {
             SuspiciousKind::ComparedWithNanUnequal => {
                 Diagnostic::warning("a comparison with NaN is always true")
                     .with_label(Label::primary(at, "NaN equals nothing, itself included"))
-                    .with_hint(msg![code("x != x"), " is true only of a NaN"])
+                    .with_reason(msg![code("x != x"), " is true only of a NaN"])
             }
             SuspiciousKind::StrayDocComment => {
                 Diagnostic::warning("this doc comment documents nothing")
@@ -104,7 +104,7 @@ impl Suspicious {
                         at,
                         "nothing after it takes it as its documentation",
                     ))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "a ",
                         code("///"),
                         " comment says what the item right below it is; an ordinary comment is ",

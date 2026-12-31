@@ -12,7 +12,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
         } => {
             let arguments = |n: usize| if n == 1 { "argument" } else { "arguments" };
-            let given = if *found == 1 { "was" } else { "were" };
+            let given = if *found == 1 { "is" } else { "are" };
             let (count, last) = match takes.most {
                 None => (format!("at least {}", takes.least), takes.least),
                 Some(most) if most == takes.least => (most.to_string(), most),
@@ -27,7 +27,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             ])
             .with_label(Label::primary(
                 span.clone(),
-                format!("expected {count} {}", arguments(last)),
+                "",
             ))
         }
         TypeError::UnknownField {
@@ -39,7 +39,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
         } => {
             let d = Diagnostic::error(msg![struct_name(owner), " has no field ", field(name)])
-                .with_label(Label::primary(span.clone(), "unknown field"));
+                .with_label(Label::primary(span.clone(), ""));
             member_hints(d, name, span, None, false, available, props, methods)
         }
         TypeError::MissingField {
@@ -54,7 +54,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         ])
         .with_label(Label::primary(
             span.clone(),
-            msg![field(name), " is not given a value"],
+            msg![field(name), " isn't given a value"],
         )),
         TypeError::BaseOfVariant { variant, span } => Diagnostic::error(msg![
             "the rest of variant ",
@@ -62,7 +62,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             " can't come from another value"
         ])
         .with_label(Label::primary(span.clone(), "it could be another variant"))
-        .with_hint("give each of its fields"),
+        .with_advice("give each of its fields"),
         TypeError::DuplicateField { field: name, span } => {
             Diagnostic::error(msg!["field ", field(name), " is given twice"])
                 .with_label(Label::primary(span.clone(), "second value here"))
@@ -77,7 +77,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             bare_call,
         } => {
             let d = Diagnostic::error(msg![owner.clone(), " has no method ", func(method)])
-                .with_label(Label::primary(span.clone(), "unknown method"));
+                .with_label(Label::primary(span.clone(), ""));
             member_hints(
                 d,
                 method,
@@ -93,7 +93,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             name,
             ty: found,
             span,
-        } => Diagnostic::error(msg![var(name), " is not a function"]).with_label(Label::primary(
+        } => Diagnostic::error(msg![var(name), " isn't a function"]).with_label(Label::primary(
             span.clone(),
             msg!["this is ", found.clone()],
         )),
@@ -128,21 +128,21 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
         } => {
             let mut d = Diagnostic::error(msg!["ambiguous call to ", func(name)]).with_label(
-                Label::primary(span.clone(), "cannot determine which overload to use"),
+                Label::primary(span.clone(), "nothing here says which is meant"),
             );
             for (c, at) in candidates {
                 d = d.with_label(Label::secondary(at.clone(), msg!["candidate ", code(c)]));
             }
             let method = name.rsplit("::").next().unwrap_or(name);
             match traits.as_slice() {
-                [] => d.with_hint("specify a return type to indicate which overload to use"),
+                [] => d.with_advice("say which by giving the result a type"),
                 traits => {
                     let mut hint = msg!["each is a trait's: say which, "];
                     for (i, t) in traits.iter().enumerate() {
                         hint.push(if i == 0 { "" } else { " or " });
                         hint.push(code(format!("{t}::{method}(…)")));
                     }
-                    d.with_hint(hint)
+                    d.with_advice(hint)
                 }
             }
         }
@@ -178,12 +178,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             previous,
         } => Diagnostic::error(msg![
             func(name),
-            " is already defined with the same signature"
+            " is defined twice with the same signature"
         ])
-        .with_label(Label::primary(span.clone(), "and is defined again here"))
+        .with_label(Label::primary(span.clone(), "defined again here"))
         .with_label(Label::secondary(
             previous.clone(),
-            "was already defined here",
+            "first defined here",
         )),
         TypeError::MutOverload {
             name,
@@ -199,10 +199,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         ])
         .with_label(Label::primary(span.clone(), "the one that changes"))
         .with_label(Label::secondary(previous.clone(), "the one that reads"))
-        .with_hint(msg![
+        .with_reason(msg![
             "which one runs would depend on whether the caller has a ",
-            code("&mut"),
-            ": give the one that changes its own name"
+            code("&mut")
+        ])
+        .with_advice(msg!["give the one that changes its own name"
         ])
         .with_fix(fix.clone()),
         TypeError::FieldIsMethod { ty, name, span } => {
@@ -228,16 +229,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     edits: vec![(parens.clone(), String::new())],
                 }),
                 None => diagnostic
-                    .with_hint(msg!["a property takes no arguments: ", code(name.clone())]),
+                    .with_reason(msg!["a property takes no arguments: ", code(name.clone())]),
             }
         }
         TypeError::PropReturnsNothing { name, span } => {
             Diagnostic::error(msg!["property ", func(name.clone()), " returns nothing"])
                 .with_label(Label::primary(
                     span.clone(),
-                    "a property has to give a value",
+                    "a property has to return a value",
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "one that only does something is a method: ",
                     code(format!("fn {name}"))
                 ])
@@ -253,14 +254,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span.clone(),
             msg!["this is worked out when read; there's nowhere to assign to"],
         ))
-        .with_hint(msg![
+        .with_reason(msg![
             "a ",
             code("prop mut"),
             " names fields and whole-number indexes of ",
             code("self"),
             ", like ",
-            code(".items[0]"),
-            "; leave out ",
+            code(".items[0]")
+        ])
+        .with_advice(msg![
+            "leave out ",
             code("mut"),
             " for one that's only read"
         ]),
@@ -292,25 +295,29 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         } => Diagnostic::error(msg![var(param), " is an ", code("out"), " parameter"])
             .with_label(Label::primary(
                 span.clone(),
-                msg!["pass ", code(format!("out {param}")), " to get its value"],
+                msg!["given without ", code("out")],
             ))
-            .with_label(Label::secondary(declared_at.clone(), "declared here")),
+            .with_label(Label::secondary(declared_at.clone(), "declared here"))
+            .with_advice(msg!["pass ", code(format!("out {param}")), " to get its value"]),
         TypeError::MainReturns { ty, span, written } => {
             let d = Diagnostic::error(msg![
                 code(som_lang::ENTRY_POINT),
-                " can't give ",
+                " can't return ",
                 ty.clone()
             ])
             .with_label(Label::primary(
                 span.clone(),
-                "what it gives is the program's exit code: an integer, or nothing",
+                "what it returns is the program's exit code: an integer, or nothing",
             ));
             match written {
                 true => d,
                 // The script's last line: a value, not a statement.
                 false => d
-                    .with_hint(msg![
-                        "a program's last value is its exit code; to write it out, use ",
+                    .with_reason(msg![
+                        "a program's last value is its exit code"
+                    ])
+                    .with_advice(msg![
+                        "to write it out, use ",
                         code("println")
                     ])
                     .with_fix(Fix::replace(
@@ -326,7 +333,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     span.clone(),
                     "the program's arguments aren't passed here",
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "read them with ",
                     code("args()"),
                     " from ",
@@ -338,17 +345,17 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::TestSignature { span } => Diagnostic::error(msg![
             "a ",
             code("@test"),
-            " takes nothing and gives nothing back"
+            " takes nothing and returns nothing"
         ])
         .with_label(Label::primary(span.clone(), "called by the test runner"))
-        .with_hint(msg![
+        .with_advice(msg![
             "write it ",
             code("fn name()"),
             ", and check what it needs with ",
             code("assert")
         ]),
         TypeError::ConstructHandle { name, span } => {
-            Diagnostic::error(msg!["cannot create a ", struct_name(name), " in som"])
+            Diagnostic::error(msg!["can't create a ", struct_name(name), " in som"])
                 .with_label(Label::primary(
                     span.clone(),
                     msg![
@@ -357,7 +364,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         ": only C knows what's inside"
                     ],
                 ))
-                .with_hint("get one from the C library, or zeroed with `out`")
+                .with_advice("get one from the C library, or zeroed with `out`")
         }
         TypeError::NotInEveryVariant {
             ty: owner,
@@ -380,7 +387,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 struct_name(owner)
             ])
             .with_label(Label::primary(span.clone(), label))
-            .with_hint(msg![
+            .with_advice(msg![
                 "use ",
                 code("match"),
                 " to reach it in the variants that have it"

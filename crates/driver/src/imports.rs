@@ -1,3 +1,4 @@
+use som_base::{reason};
 use som_ast::Ast;
 use som_base::{Fix, message, msg};
 use som_resolve::ResolveError;
@@ -56,32 +57,32 @@ pub(crate) fn suggest_imports(ast: &Ast, errors: &mut [ResolveError], options: &
         let (ResolveError::UnboundVariable {
             name,
             span,
-            help,
+            notes,
             fixes,
         }
         | ResolveError::UnknownFunction {
             name,
             span,
-            help,
+            notes,
             fixes,
         }
         | ResolveError::UnknownStruct {
             name,
             span,
-            help,
+            notes,
             fixes,
         }
         | ResolveError::UnknownType {
             name,
             span,
-            help,
+            notes,
             fixes,
         }) = error
         else {
             continue;
         };
         // One said to be in what's imported isn't missing a `use`.
-        if help.is_some() {
+        if notes.label.is_some() || !notes.reasons.is_empty() || !notes.advice.is_empty() {
             continue;
         }
         let Some((module, item)) = name.split_once("::") else {
@@ -95,11 +96,7 @@ pub(crate) fn suggest_imports(ast: &Ast, errors: &mut [ResolveError], options: &
         let Some((line, shown)) = import_line(ast, found, module, item) else {
             continue;
         };
-        *help = Some(msg![
-            message::module(&shown),
-            " isn't imported: add ",
-            message::code(&line)
-        ]);
+        *notes = reason(msg![message::module(&shown), " isn't imported"]);
         fixes.push(Fix::add_line(
             msg!["add ", message::code(&line)],
             span.source.clone(),

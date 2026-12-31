@@ -115,7 +115,7 @@ fn an_if_around_items_says_what_they_are_for() {
 
     // Outside it, `open` isn't there on the web.
     let outside = format!("use som::c\n@if !WEB {{ {OPEN} }}\nfn main() {{ let _ = open() }}\n");
-    assert_eq!(unavailable(&outside), ["`open` is not available on `web`"]);
+    assert_eq!(unavailable(&outside), ["`open` isn't available on `web`"]);
     let guarded = format!(
         "use som::c\n@if !WEB {{ {OPEN} }}\nfn main() {{ @if !WEB {{ let _ = open() }} }}\n"
     );

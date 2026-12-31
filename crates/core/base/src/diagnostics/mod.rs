@@ -4,9 +4,11 @@ use std::sync::Arc;
 use crate::message::Message;
 use crate::{Source, Span};
 
+mod notes;
 mod palette;
 mod text;
 
+pub use notes::{Notes, advice, label, reason};
 pub use palette::*;
 pub use text::{closest_match, edit_distance, pascal_case, snake_case};
 
@@ -15,8 +17,12 @@ pub struct Diagnostic {
     pub severity: Severity,
     /// Lines from elsewhere, like a C compiler's output, shown as they are.
     pub trace: Vec<String>,
+    /// What's wrong, in one clause: not why, nor what to do.
     pub message: Message,
-    pub hints: Vec<Message>,
+    /// The rule behind it, or where it came up: what no label can say of one place.
+    pub reasons: Vec<Message>,
+    /// What to do about it, one thing each.
+    pub advice: Vec<Message>,
     pub labels: Vec<Label>,
     pub fixes: Vec<Fix>,
 }
@@ -59,7 +65,8 @@ impl Diagnostic {
             severity,
             trace: vec![],
             message: message.into(),
-            hints: vec![],
+            reasons: vec![],
+            advice: vec![],
             labels: vec![],
             fixes: vec![],
         }
@@ -90,8 +97,20 @@ impl Diagnostic {
         self
     }
 
-    pub fn with_hint(mut self, hint: impl Into<Message>) -> Self {
-        self.hints.push(hint.into());
+    pub fn with_reason(mut self, reason: impl Into<Message>) -> Self {
+        self.reasons.push(reason.into());
+        self
+    }
+
+    /// The reasons and advice of `notes`; its label is for a span the caller has.
+    pub fn with_notes(mut self, notes: Notes) -> Self {
+        self.reasons.extend(notes.reasons);
+        self.advice.extend(notes.advice);
+        self
+    }
+
+    pub fn with_advice(mut self, advice: impl Into<Message>) -> Self {
+        self.advice.push(advice.into());
         self
     }
 

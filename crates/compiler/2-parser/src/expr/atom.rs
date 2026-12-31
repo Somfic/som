@@ -1,6 +1,6 @@
 use som_ast::{Expr, Id, Ident, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
-use som_base::{Fix, msg};
+use som_base::{Fix, advice, msg, reason};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
@@ -58,10 +58,10 @@ impl Parser<'_> {
                 self.error_at(
                     span,
                     msg!["a character literal holds one character"],
-                    msg![
+                    advice(msg![
                         "for text, use double quotes: ",
                         code(format!("\"{inner}\""))
-                    ],
+                    ]),
                 );
                 Expr::Char('\0')
             }
@@ -140,7 +140,7 @@ impl Parser<'_> {
             kind if self.ctx.settled && primitive(kind).is_some() => Expr::Type(self.parse_type()?),
             kind if primitive(kind).is_some() => return Some(self.type_for_value(kind, start)),
             _ => {
-                self.error_missing("expected expression", "an expression");
+                self.error_missing("missing a value", "an expression");
                 return Some(self.ast.exprs.alloc(Expr::Hole, start));
             }
         };
@@ -166,7 +166,7 @@ impl Parser<'_> {
             self.error_at(
                 suffix,
                 msg![code(written), " has a fraction: it can't be an integer"],
-                "convert it with `as`, which drops the fraction",
+                advice("convert it with `as`, which drops the fraction"),
             );
         }
         let cast = self.alloc_expr(Expr::Cast { value: number, ty }, start);
@@ -184,8 +184,8 @@ impl Parser<'_> {
         {
             self.error_at(
                 start,
-                "number without digits",
-                &format!("`{}` needs digits after it", &text[..2]),
+                "missing the number's digits",
+                msg![code(&text[..2]), " needs digits after it"],
             );
             return Expr::Hole;
         }
@@ -194,8 +194,8 @@ impl Parser<'_> {
             None => {
                 self.error_at(
                     start,
-                    "integer literal is too large",
-                    "this does not fit in 128 bits",
+                    "this number doesn't fit in 128 bits",
+                    "",
                 );
                 Expr::Hole
             }
@@ -213,7 +213,7 @@ impl Parser<'_> {
         self.advance();
         let count = crate::int_value(&text);
         if count.is_none() {
-            self.error_at(span, "count is too large", "this does not fit in 128 bits");
+            self.error_at(span, "this number doesn't fit in 128 bits", "");
         }
         count
     }
@@ -259,7 +259,7 @@ impl Parser<'_> {
             self.error(
                 span,
                 msg![
-                    "elements are separated with ",
+                    "items are separated with ",
                     code(","),
                     ", not ",
                     code(";")
@@ -312,10 +312,10 @@ impl Parser<'_> {
         self.error_at(
             self.span_from(start),
             msg!["a jump after ", code("else"), " can't have its own ", code("if")],
-            msg![
+            advice(msg![
                 "write the condition out: ",
                 code("if c { return x; }")
-            ],
+            ]),
         );
     }
 
@@ -331,7 +331,7 @@ impl Parser<'_> {
                 self.error_at(
                     start.clone(),
                     msg![code("@name(f)"), " names a field of ", code("@for f in T")],
-                    msg!["use it inside ", code("@for f in T { … }")],
+                    advice(msg!["use it inside ", code("@for f in T { … }")]),
                 );
                 if self.eat(TokenKind::OpenParen) {
                     self.parse_expr()?;
@@ -353,8 +353,8 @@ impl Parser<'_> {
             .collect();
         self.error_at(
             span,
-            msg!["unknown built-in ", code(name.to_string())],
-            msg!["the built-ins are ", code(known.join(", "))],
+            msg!["can't find built-in ", code(name.to_string())],
+            reason(msg!["the built-ins are ", code(known.join(", "))]),
         );
     }
 
@@ -429,7 +429,7 @@ impl Parser<'_> {
     fn type_for_value(&mut self, kind: TokenKind, start: Span) -> Id<Expr> {
         self.report(
             start.clone(),
-            msg!["expected a value, found type ", code(kind.to_string())],
+            msg!["missing a value, found type ", code(kind.to_string())],
             "this is a type, where a value goes",
             None,
         );
@@ -574,7 +574,7 @@ impl Parser<'_> {
             count += 1;
             if base.is_some() {
                 p.error_missing(
-                    "expected }",
+                    "missing `}`",
                     "`}`: `..` and what the rest is from come last",
                 );
                 return None;

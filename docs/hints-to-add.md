@@ -6,7 +6,8 @@ catches a real mistake. Done so far: unused code, needless `mut`/`else`/`== true
 that are always true or never (`SettledCondition`, from the prover).
 
 A **warning** is shown always: the code very likely doesn't do what it reads like. A **hint**
-is shown with `--hints`: it means the same written more simply. Each should have a fix when
+is shown with `--hints`: it means the same written more simply. How each is worded is in
+`docs/messages.md`. Each should have a fix when
 there's one obvious rewrite, so `som check --fix` (with `--hints` for hints) applies it.
 
 ## Done since
@@ -27,7 +28,8 @@ Each with one test in `crates/driver/tests/`. A fix only where there's one obvio
 - A `///` above a statement or at the end of a block: documents nothing.
 - `x & 0`, `x * 0`, `x % 1`, `x | ~0`, `x ^ x`: the same whatever `x` is.
 
-**Hints**, from the prover: a `@require` or `@contract` that always holds; `x else y` where `x`
+**Hints**, from the prover: a condition that isn't needed, an `else if`, a loop's condition or a side of an
+`&&` or `||` that's always true (one that's never true is a warning); a `@require` or `@contract` that always holds; `x else y` where `x`
 always has a value; `xs.get(i) else …` with `i` always in range → `xs[i]`; an `else` that never
 runs.
 
@@ -100,7 +102,8 @@ A private struct's field that's set but never read: the field part of rustc's `d
 
 ### Whether unused code should be warnings
 
-Unused variables, functions and imports are hints now; Rust makes them warnings. An unused
+Code that's never reached and a value stored but never used are warnings: often a real mistake.
+Unused variables, functions and imports are hints; Rust makes them warnings. An unused
 variable often means a bug (a value worked out and then forgotten), but while editing they
 come and go. A middle way: an unused variable holding a worked-out value (not a parameter, not
 `_`-named) is a warning, the rest stay hints.

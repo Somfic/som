@@ -106,7 +106,7 @@ impl LoadError {
                 nearby,
             } => {
                 let mut d =
-                    Diagnostic::error(msg!["module ", m::module(name), " not found"]).with_label(
+                    Diagnostic::error(msg!["can't find module ", m::module(name)]).with_label(
                         Label::primary(span.clone(), msg!["looked in ", m::path(path.display())]),
                     );
                 // By the last part of the path: `som::ioo` is close to `som::io`, `som::vec`
@@ -117,7 +117,7 @@ impl LoadError {
                     .and_then(|l| nearby.iter().find(|n| last(n) == l));
                 if let Some(close) = close {
                     d = d
-                        .with_hint(msg!["did you mean ", m::module(close), "?"])
+                        .with_advice(msg!["did you mean ", m::module(close), "?"])
                         .with_fix(som_base::Fix::replace(
                             msg!["change to ", m::code(close)],
                             span.clone(),
@@ -131,11 +131,11 @@ impl LoadError {
                         }
                         hint.push(m::module(module));
                     }
-                    d = d.with_hint(hint);
+                    d = d.with_reason(hint);
                 }
                 // Libraries aren't looked for: where one is is said, once, at the root.
                 if !stdlib::is_std_module(name) && !name.contains("::") {
-                    d = d.with_hint(msg![
+                    d = d.with_reason(msg![
                         "a package says what it uses in its ",
                         m::code(som_lang::PACKAGE_FILE),
                         ": ",
@@ -148,7 +148,7 @@ impl LoadError {
                 }
                 // What people look for in the standard library is at its root, for everyone.
                 if stdlib::is_std_module(name) {
-                    d = d.with_hint(msg![
+                    d = d.with_reason(msg![
                         m::code("List"),
                         ", ",
                         m::code("Map"),
@@ -171,12 +171,14 @@ impl LoadError {
             LoadError::NoStandardLibrary { searched, span } => {
                 let searched: Vec<String> =
                     searched.iter().map(|p| p.display().to_string()).collect();
-                Diagnostic::error("cannot find the standard library")
+                Diagnostic::error("can't find the standard library")
                     .with_label(Label::primary(span.clone(), "needed here"))
-                    .with_hint(msg![
+                    .with_reason(msg![
                         "looked in ",
-                        searched.join(", "),
-                        "; set ",
+                        searched.join(", ")
+                    ])
+                    .with_advice(msg![
+                        "set ",
                         m::code("SOM_STD"),
                         " to its folder"
                     ])
@@ -189,10 +191,10 @@ impl LoadError {
                 }
                 ring.push(", which uses ");
                 ring.push(m::module(name));
-                let d = Diagnostic::error(msg!["module ", m::module(name), " uses itself"])
+                let d = Diagnostic::error(msg!["module ", m::module(name), " depends on itself"])
                     .with_label(Label::primary(span.clone(), "this completes a cycle"));
                 match cycle.len() > 1 {
-                    true => d.with_hint(ring),
+                    true => d.with_reason(ring),
                     false => d,
                 }
             }
@@ -201,19 +203,15 @@ impl LoadError {
                 message,
                 span,
             } => {
-                // `cannot find repository `x`: it needs a login`: what is wrong, then why, which the
-                // underline says where the editor shows only the first.
-                let (title, why) = message.split_once(": ").unwrap_or((message, ""));
-                let d = Diagnostic::error(title.to_string());
-                match span {
-                    Some(span) => d.with_label(Label::primary(span.clone(), why.to_string())),
-                    None => match why.is_empty() {
-                        true => d.with_hint(msg!["in ", m::path(file.display())]),
-                        false => d
-                            .with_hint(why.to_string())
-                            .with_hint(msg!["in ", m::path(file.display())]),
-                    },
-                }
+                let (title, why, instead) = clauses(message);
+                let d = Diagnostic::error(title);
+                let d = match span {
+                    Some(span) => d.with_label(Label::primary(span.clone(), why.unwrap_or_default())),
+                    None => why
+                        .map_or(d.clone(), |why| d.with_reason(why))
+                        .with_reason(msg!["in ", m::path(file.display())]),
+                };
+                instead.map_or(d.clone(), |instead| d.with_advice(instead))
             }
             LoadError::BuildFailed {
                 file,
@@ -239,7 +237,7 @@ impl LoadError {
                 span.clone(),
                 msg![m::module(name), " isn't part of it"],
             ))
-            .with_hint(msg![
+            .with_reason(msg![
                 "it's read before the packages it names are found, so it can't use one of them"
             ]),
             LoadError::PackageConflict {
@@ -256,13 +254,13 @@ impl LoadError {
                 span.clone(),
                 msg!["here, ", m::path(second.display())],
             ))
-            .with_hint(msg![
-                "it was ",
+            .with_reason(msg![
+                "it's already ",
                 m::path(first.display()),
-                " before: in a program, a name is one package"
+                ": in a program, a name is one package"
             ]),
             LoadError::Io { path, message } => Diagnostic::error(msg![
-                "could not read ",
+                "can't read ",
                 m::path(path.display()),
                 format!(": {message}")
             ]),
@@ -274,7 +272,7 @@ impl LoadError {
                 m::code(gives)
             ])
             .with_label(Label::primary(span.clone(), "what it goes through"))
-            .with_hint(msg![
+            .with_reason(msg![
                 "it goes through an array or a ",
                 m::code("List"),
                 ", of text, whole numbers, ",
@@ -292,11 +290,11 @@ impl LoadError {
                     looked.push(if i == 0 { "" } else { ", " });
                     looked.push(m::path(dir.display()));
                 }
-                let d = Diagnostic::error(msg!["cannot find header ", m::path(header)])
-                    .with_label(Label::primary(span.clone(), "not found"))
-                    .with_hint(looked);
+                let d = Diagnostic::error(msg!["can't find header ", m::path(header)])
+                    .with_label(Label::primary(span.clone(), ""))
+                    .with_reason(looked);
                 match brew {
-                    Some(brew) => d.with_hint(crate::package::install_hint(brew)),
+                    Some(brew) => d.with_advice(crate::package::install_hint(brew)),
                     None => d,
                 }
             }
@@ -320,7 +318,7 @@ impl LoadError {
                     span.clone(),
                     msg!["not in its ", m::code(som_lang::PACKAGE_FILE)],
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "add ",
                     m::code(entry),
                     " to its ",
@@ -333,7 +331,7 @@ impl LoadError {
                 header,
                 span,
                 message,
-            } => Diagnostic::error(msg!["cannot import ", m::path(header)])
+            } => Diagnostic::error(msg!["can't import ", m::path(header)])
                 .with_label(Label::primary(span.clone(), message.clone())),
         }
     }
@@ -1184,4 +1182,36 @@ pub(crate) fn is_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
         && path.file_name().is_none_or(|n| n != som_lang::PACKAGE_FILE)
+}
+
+/// What's said of a package, as its headline, why, and what to do: `can't find repository `x`: it
+/// needs a login`, with what to do on a line of its own. A `: ` in a path or a name, between
+/// backticks, isn't where it ends.
+fn clauses(message: &str) -> (&str, Option<&str>, Option<&str>) {
+    let (said, instead) = match message.split_once('\n') {
+        Some((said, instead)) => (said, Some(instead)),
+        None => (message, None),
+    };
+    let ends = (said.match_indices(": ")).find(|(at, _)| said[..*at].matches('`').count() % 2 == 0);
+    match ends {
+        Some((at, _)) => (&said[..at], Some(&said[at + 2..]), instead),
+        None => (said, None, instead),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clauses;
+
+    #[test]
+    fn a_package_error_is_split_outside_names() {
+        assert_eq!(
+            clauses("can't find folder `C: x`: relative to it"),
+            ("can't find folder `C: x`", Some("relative to it"), None)
+        );
+        assert_eq!(
+            clauses("can't find `x`\ndid you mean `y`?"),
+            ("can't find `x`", None, Some("did you mean `y`?"))
+        );
+    }
 }

@@ -10,6 +10,7 @@
 //! there, or a call to a function that waits at one, is an error. A function is followed with
 //! its parameters varying as what it's given does.
 
+use som_base::reason;
 use som_base::message::code;
 use som_base::msg;
 use som_mir::builtins::{Gpu, GpuValue, ImageRead};
@@ -181,7 +182,7 @@ impl Check<'_> {
                             true => "here, where only some go".into(),
                             false => msg!["here, where only some go: it waits at a barrier"],
                         },
-                        hint: Some(msg![
+                        notes: reason(msg![
                             "a barrier has to be reached by every thread of the group, the same number of times: \
                              not in an ",
                             code("if"),

@@ -100,7 +100,7 @@ fn an_unknown_built_in_in_an_at_for_is_the_only_error() {
             .to_diagnostic()
             .message
             .plain()
-            .contains("unknown built-in"),
+            .contains("can't find built-in"),
         "{:?}",
         analysis.errors
     );

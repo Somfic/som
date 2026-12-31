@@ -10,7 +10,7 @@ mod statements;
 use som_ast::Span;
 use som_base::foreign::{self, Foreign, Table};
 use som_base::message::{Message, code};
-use som_base::{Fix, msg};
+use som_base::{Fix, Notes, advice, msg, reason};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -33,7 +33,20 @@ impl Parser<'_> {
         foreign: &Foreign,
         fix: Option<Fix>,
     ) {
-        self.report(span, message, foreign.hint(), fix);
+        self.report_foreign_with(span, message, foreign, Notes::default(), fix);
+    }
+
+    /// `report_foreign`, with the reasons and advice of `notes` under it.
+    pub(crate) fn report_foreign_with(
+        &mut self,
+        span: Span,
+        message: Message,
+        foreign: &Foreign,
+        notes: Notes,
+        fix: Option<Fix>,
+    ) {
+        let label = Some(foreign.hint());
+        self.report(span, message, Notes { label, ..notes }, fix);
     }
 
     /// Reports the current token, `foreign`'s word, as what som writes: "som writes `pub`,
@@ -79,7 +92,7 @@ impl Parser<'_> {
                 length: comment.written.len(),
                 ..span.clone()
             };
-            let message = msg!["som writes a comment with ", code(comment.som)];
+            let message = msg!["som writes ", code(comment.som), ", not ", code(comment.written)];
             let fix = Fix::change_to(marker.clone(), comment.som);
             self.report_foreign(marker, message, comment, Some(fix));
         }
@@ -108,21 +121,19 @@ impl Parser<'_> {
     }
 
     pub(crate) fn expect_fn(&mut self, expected: &str) -> Option<()> {
-        self.expect_keyword(TokenKind::Fn, &foreign::FN, "functions", expected)
+        self.expect_keyword(TokenKind::Fn, &foreign::FN, expected)
     }
 
     pub(crate) fn expect_struct(&mut self, expected: &str) -> Option<()> {
-        self.expect_keyword(TokenKind::Struct, &foreign::STRUCT, "structs", expected)
+        self.expect_keyword(TokenKind::Struct, &foreign::STRUCT, expected)
     }
 
     /// Expects keyword `kind`, taking another language's word for it from `table` with an
-    /// error: `def area` is read as the `fn area` it means. `declares` is what the keyword
-    /// declares, for the message.
+    /// error: `def area` is read as the `fn area` it means.
     fn expect_keyword(
         &mut self,
         kind: TokenKind,
         table: &Table,
-        declares: &str,
         expected: &str,
     ) -> Option<()> {
         let Some(found) = self.foreign_keyword(0, table) else {
@@ -131,7 +142,7 @@ impl Parser<'_> {
         let span = self.current_span();
         let som = kind.to_string();
         let message = msg![
-            format!("som declares {declares} with "),
+            "som writes ",
             code(&som),
             ", not ",
             code(found.written)
@@ -171,7 +182,7 @@ impl Parser<'_> {
         let found = self.foreign_let()?;
         let span = self.current_span();
         let message = msg![
-            "som declares variables with ",
+            "som writes ",
             code(found.som),
             ", not ",
             code(found.written)
@@ -191,7 +202,7 @@ impl Parser<'_> {
         self.advance();
         let span = self.span_from(&start);
         let fixed = format!("let {} =", name.name);
-        let message = msg!["som declares variables with ", code("let")];
+        let message = msg!["som writes ", code("let"), ", not ", code(":=")];
         let fix = Fix::change_to(span.clone(), fixed);
         self.report_foreign(span, message, found, Some(fix));
         Some(name)
@@ -238,19 +249,16 @@ impl Parser<'_> {
                 continue;
             }
             let span = self.current_span();
-            let message = match found.written {
+            let message = msg!["som has no ", code(found.written)];
+            let why = match found.written {
                 STATIC => msg![
-                    "som has no ",
-                    code(STATIC),
-                    ": a function without ",
+                    "a function without ",
                     code("self"),
                     " is called on its type, as in ",
                     code("Type::name()")
                 ],
-                word => msg![
-                    "som has no ",
-                    code(word),
-                    ": everything is private unless it's ",
+                _ => msg![
+                    "everything is private unless it's ",
                     code("pub")
                 ],
             };
@@ -259,7 +267,7 @@ impl Parser<'_> {
                 self.with_space_after(&span),
                 "",
             );
-            self.report_foreign(span, message, found, Some(fix));
+            self.report_foreign_with(span, message, found, reason(why), Some(fix));
             self.advance();
         }
         public
@@ -283,14 +291,10 @@ impl Parser<'_> {
             length: span.start_offset + span.length - gap.start_offset,
             ..gap
         };
-        let message = msg![
-            "som has no ",
-            code(VOID),
-            ": a function returning nothing has no ",
-            code("->")
-        ];
+        let message = msg!["som has no ", code(VOID)];
+        let why = msg!["a function returning nothing has no ", code("->")];
         let fix = Fix::replace(msg!["remove ", code("-> void")], removed, "");
-        self.report_foreign(span, message, found, Some(fix));
+        self.report_foreign_with(span, message, found, reason(why), Some(fix));
         true
     }
 
@@ -344,15 +348,14 @@ impl Parser<'_> {
         };
         let span = self.current_span();
         let ty = self.ident_ahead(1).unwrap_or("Type").to_string();
-        let message = msg![
-            "som has no ",
-            code(NEW),
-            ": make a struct with ",
+        let message = msg!["som has no ", code(NEW)];
+        let instead = msg![
+            "make a struct with ",
             code(format!("{ty} {{ … }}")),
             ", or a function returning one, as in ",
             code(format!("{ty}::new(…)"))
         ];
-        self.report_foreign(span, message, found, None);
+        self.report_foreign_with(span, message, found, advice(instead), None);
         self.advance();
         true
     }
@@ -369,7 +372,7 @@ impl Parser<'_> {
         let prefix = self.current_span();
         self.report(
             prefix.clone(),
-            msg!["som's text has no ", code("f"), " in front"],
+            msg!["som has no ", code("f\"…\"")],
             msg!["any text writes the values in its ", code("{…}")],
             Some(Fix::replace(msg!["remove the ", code("f")], prefix, "")),
         );

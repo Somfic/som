@@ -51,6 +51,14 @@ pub enum UnusedKind {
     DeadStart,
 }
 
+impl UnusedKind {
+    /// Whether the code very likely doesn't do what was meant, a warning: what's after a
+    /// `return`, a value stored for nothing. The rest is only not needed, a hint.
+    pub fn is_likely_mistake(self) -> bool {
+        matches!(self, UnusedKind::Unreachable | UnusedKind::DeadStore)
+    }
+}
+
 impl Unused {
     pub fn to_diagnostic(&self) -> Diagnostic {
         let at = self.faded[0].clone();
@@ -58,10 +66,10 @@ impl Unused {
         let (message, label) = match self.kind {
             UnusedKind::UnusedVariable => (msg![name, " is never used"], "nothing reads it"),
             UnusedKind::NeedlessMut => (
-                msg![name, " doesn't need ", code("mut")],
+                msg!["the ", code("mut"), " of ", name, " isn't needed"],
                 "nothing changes it",
             ),
-            UnusedKind::UnusedImport => (msg![name, " isn't used"], "nothing is named through it"),
+            UnusedKind::UnusedImport => (msg![name, " is never used"], "nothing is named through it"),
             UnusedKind::UnusedFunction => (
                 msg!["function ", name, " is never used"],
                 "nothing calls it",
@@ -93,15 +101,19 @@ impl Unused {
                 "it's already a `bool`",
             ),
             UnusedKind::DeadStore => (
-                msg!["the value stored in ", name, " is never read"],
+                msg!["the value stored in ", name, " is never used"],
                 "it's overwritten before anything reads it",
             ),
             UnusedKind::DeadStart => (
-                msg!["the value ", name, " starts with is never read"],
+                msg!["the value ", name, " starts with is never used"],
                 "it's overwritten before anything reads it",
             ),
         };
-        let mut diagnostic = Diagnostic::hint(message).with_label(Label::primary(at, label));
+        let diagnostic = match self.kind.is_likely_mistake() {
+            true => Diagnostic::warning(message),
+            false => Diagnostic::hint(message),
+        };
+        let mut diagnostic = diagnostic.with_label(Label::primary(at, label));
         if let Some((title, edits)) = &self.fix {
             diagnostic = diagnostic.with_fix(Fix {
                 title: msg![title.clone()],

@@ -47,7 +47,7 @@ impl Builtin {
             }
             Builtin::Draft => {
                 "On a line above a function, or `@draft file` first in a file for all that's in it: what can't \
-                 be proven there is checked as the program runs, which stops where it doesn't \
+                 be proven there is checked when the program runs, which stops where it doesn't \
                  hold. An index, a divisor, an integer that has to fit a narrower type, and the \
                  `@require`s of what it calls. For trying something out: without it, each of those is an \
                  error again."

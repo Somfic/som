@@ -55,14 +55,14 @@ impl Hint {
         let (message, label) = match self.kind {
             HintKind::NeverFails => (
                 msg!["function ", name, " never fails"],
-                msg!["nothing in it fails: it can give ", instead],
+                msg!["nothing in it fails: it can return ", instead],
             ),
             HintKind::NeverNone => (
-                msg!["function ", name, " always gives a value"],
-                msg!["it never gives ", code("none"), ": it can give ", instead],
+                msg!["function ", name, " always returns a value"],
+                msg!["it never returns ", code("none"), ": it can return ", instead],
             ),
             HintKind::NeedlessMutRef => (
-                msg![name, " doesn't need to be ", code("&mut")],
+                msg!["the ", code("&mut"), " of ", name, " isn't needed"],
                 msg![
                     "nothing changes it, or passes it on to change: ",
                     instead,
@@ -78,7 +78,7 @@ impl Hint {
                 ],
             ),
             HintKind::IteratorShortcut => (
-                msg![name, " can be ", instead],
+                msg![name, " can be written ", instead],
                 msg!["it does the same in one call"],
             ),
             HintKind::NeedlessIndex => (
@@ -86,11 +86,11 @@ impl Hint {
                 msg!["nothing reads ", code(format!("{}.index", self.name))],
             ),
             HintKind::ConstAssert => (
-                msg!["this can be checked while compiling: ", instead],
-                msg!["it always holds"],
+                msg!["this can be written ", instead],
+                msg!["it always holds, so it can be checked while compiling"],
             ),
             HintKind::NamedConstant => (
-                msg![name, " is ", instead],
+                msg![name, " can be written ", instead],
                 msg!["the same value has a name"],
             ),
         };
@@ -462,7 +462,7 @@ fn never_fails(tree: &Tree, values: &HashSet<Id<Func>>, found: &mut Vec<Hint>) {
         let fix = caller_edits(tree, f, |g| gives(tree, g, Some(LangStruct::Outcome))).map(
             |mut edits| {
                 edits.push(edit);
-                (format!("make it give `{instead}`"), edits)
+                (format!("make it return `{instead}`"), edits)
             },
         );
         found.push(Hint {
@@ -563,7 +563,7 @@ fn never_none(tree: &Tree, values: &HashSet<Id<Func>>, found: &mut Vec<Hint>) {
         let ret_span = ast.types.span(ret).clone();
         let fix = caller_edits(tree, f, |g| gives(tree, g, None)).map(|mut edits| {
             edits.push((ret_span.clone(), inner_text.clone()));
-            (format!("make it give `{inner_text}`"), edits)
+            (format!("make it return `{inner_text}`"), edits)
         });
         found.push(Hint {
             kind: HintKind::NeverNone,

@@ -804,7 +804,7 @@ fn declarations_the_header_already_has_are_warned_about() {
     .last()
     .unwrap();
     assert!(
-        (block.to_diagnostic().hints.iter()).any(|h| h.plain()
+        (block.to_diagnostic().reasons.iter()).any(|h| h.plain()
             == "imported, they're named in snake_case: `AddNumbers` is `demo::add_numbers`"),
         "{block:?}"
     );

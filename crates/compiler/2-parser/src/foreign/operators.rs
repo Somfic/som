@@ -94,7 +94,7 @@ impl Parser<'_> {
         let target = self.ast.exprs.span(target).clone();
         let name = target.get_text();
         let fixed = format!("{name} = {name} {} 1", &written[..1]);
-        let message = msg!["som has no ", code(written), ": write ", code(&fixed)];
+        let message = msg!["som has no ", code(written)];
         let fix = Fix::change_to(target.merge(&span), fixed);
         self.report_foreign(span, message, found, Some(fix));
         true
@@ -113,7 +113,7 @@ impl Parser<'_> {
         let name = self.span_ahead(1);
         let span = start.merge(&name);
         let fixed = format!("{0} = {0} + 1", name.get_text());
-        let message = msg!["som has no ", code("++"), ": write ", code(&fixed)];
+        let message = msg!["som has no ", code("++")];
         let fix = Fix::change_to(span.clone(), fixed);
         self.report_foreign(span, message, found, Some(fix));
         self.advance();

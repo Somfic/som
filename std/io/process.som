@@ -96,7 +96,7 @@ impl Process {
     /// What it did, once it's done. Fails the program if `poll` already gave it.
     pub fn finish(self) -> Output {
         let mut process = self
-        if process.taken panic("what this process did was already taken")
+        if process.taken panic("what this process did is already taken")
         process.done(true) else @impossible
     }
 

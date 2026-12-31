@@ -20,7 +20,10 @@ fn problems(text: &str) -> Vec<(String, String, String)> {
             found.push((
                 error.kind(),
                 label.span.get_text().to_string(),
-                format!("{}: {}", diagnostic.message, label.message),
+                {
+                    let advice: Vec<String> = diagnostic.advice.iter().map(|a| a.plain()).collect();
+                    format!("{}: {}\n{}", diagnostic.message, label.message, advice.join("\n"))
+                },
             ));
         }
         if diagnostic.labels.is_empty() {
@@ -45,7 +48,7 @@ fn a_repository_said_without_its_owner_is_underlined_where_it_is_written() {
     assert_eq!(kind, "BadDependency");
     assert_eq!(underlined, "\"github.com/nothingsstb\"");
     assert!(
-        message.starts_with("cannot find repository `github.com/nothingsstb`"),
+        message.starts_with("can't find repository `github.com/nothingsstb`"),
         "{message}"
     );
     assert!(message.contains("host/owner/repo"), "{message}");
@@ -90,12 +93,12 @@ fn a_repository_that_cant_be_reached_and_a_file_that_isnt_there_are_each_underli
     let at = |text: &str| found.iter().find(|(_, underlined, _)| underlined == text);
     let url = at("\"example.invalid/me/libs\"").unwrap_or_else(|| panic!("{found:?}"));
     assert!(
-        url.2.starts_with("cannot reach `example.invalid/me/libs`"),
+        url.2.starts_with("can't reach `example.invalid/me/libs`"),
         "{found:?}"
     );
     let glue = at("\"missing.c\"").unwrap_or_else(|| panic!("{found:?}"));
     assert!(
-        glue.2.starts_with("cannot find file `missing.c`"),
+        glue.2.starts_with("can't find file `missing.c`"),
         "{found:?}"
     );
     // The one that's there isn't.
@@ -125,7 +128,7 @@ fn a_repository_that_isnt_there_is_underlined_at_its_url() {
     assert!(
         found[0]
             .2
-            .starts_with("cannot find repository `github.com/nothings/stbxx`"),
+            .starts_with("can't find repository `github.com/nothings/stbxx`"),
         "{found:?}"
     );
 }

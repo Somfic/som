@@ -77,7 +77,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error(msg!["expected ", expected.clone(), ", found ", found.clone()])
                 .with_label(Label::primary(span.clone(), label))
                 .expected_from(expected_from, expected)
-                .with_hint(msg![
+                .with_reason(msg![
                     code("&T?"),
                     " is an optional reference, ",
                     code("(&T)?"),
@@ -100,7 +100,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             takes,
         } => {
             let d = Diagnostic::error(msg![
-                "cannot apply ",
+                "can't apply ",
                 code(op),
                 " to ",
                 lhs.clone(),
@@ -113,7 +113,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         at.clone(),
                         msg![code(name), " might be ", code("none"), " here"],
                     ))
-                    .with_hint(msg![
+                    .with_advice(msg![
                         "check it first, as in ",
                         code(format!("if {name} {{ … }}")),
                         ", or give a fallback, as in ",
@@ -121,16 +121,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     ]),
                 None if let Some((trait_, param)) = implement => {
                     let d = d
-                        .with_label(Label::primary(span.clone(), "no such operation"))
+                        .with_label(Label::primary(span.clone(), ""))
                         .with_optional_fix(fix);
                     match param {
-                        Some(param) => d.with_hint(msg![
+                        Some(param) => d.with_advice(msg![
                             "to use ",
                             code(op),
                             ", require it: ",
                             code(format!("{param} is {trait_}"))
                         ]),
-                        None if let Some(attribute) = attribute => d.with_hint(msg![
+                        None if let Some(attribute) = attribute => d.with_advice(msg![
                             "to give it ",
                             code(op),
                             " from its fields, mark it ",
@@ -139,7 +139,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                             code(*trait_),
                             " for it"
                         ]),
-                        None => d.with_hint(msg![
+                        None => d.with_advice(msg![
                             "to give it ",
                             code(op),
                             ", implement ",
@@ -154,15 +154,15 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     hint.push(Message::list(takes.iter().map(code), " or "));
                     hint.push(" on the right");
                     let d = d
-                        .with_label(Label::primary(span.clone(), "no such operation"))
-                        .with_hint(hint);
+                        .with_label(Label::primary(span.clone(), ""))
+                        .with_reason(hint);
                     match fix {
                         Some(fix) => d.with_fix(fix.clone()),
                         None => d,
                     }
                 }
                 None => {
-                    let d = d.with_label(Label::primary(span.clone(), "no such operation"));
+                    let d = d.with_label(Label::primary(span.clone(), ""));
                     match fix {
                         Some(fix) => d.with_fix(fix.clone()),
                         None => d,
@@ -171,12 +171,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             }
         }
         TypeError::CannotDeref { ty: found, span } => {
-            Diagnostic::error(msg!["cannot dereference ", found.clone()]).with_label(
+            Diagnostic::error(msg!["can't dereference ", found.clone()]).with_label(
                 Label::primary(span.clone(), "only references can be dereferenced"),
             )
         }
         TypeError::NotAStruct { ty: found, span } => {
-            Diagnostic::error(msg![found.clone(), " is not a struct"]).with_label(Label::primary(
+            Diagnostic::error(msg![found.clone(), " isn't a struct"]).with_label(Label::primary(
                 span.clone(),
                 "only structs have fields and methods",
             ))
@@ -191,14 +191,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         ": fields are reached through one reference"
                     ],
                 ))
-                .with_hint(msg![
-                    "it was likely made with ",
+                .with_reason(msg![
+                    "it's likely made with ",
                     code("&"),
                     " or ",
                     code("&mut"),
-                    " of something that was a reference already: leave that out"
+                    " of something that's a reference already"
                 ])
-                .with_hint(msg![
+                .with_advice(msg!["leave that out"
+                ])
+                .with_advice(msg![
                     "to get a mutable reference from a call, give the variable its type: ",
                     code("let x: &mut T = …")
                 ])
@@ -214,15 +216,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     span.clone(),
                     msg![
                         "this is ",
-                        ty.clone(),
-                        ": check it holds a value before using it"
+                        ty.clone()
                     ],
                 ));
             optional_hints(d, object, *variable)
         }
         TypeError::StrIsString { span } => Diagnostic::error(msg![
-            "som's text is ",
-            code(som_lang::LangStruct::String.name())
+            "som writes ",
+            code(som_lang::LangStruct::String.name()),
+            ", not ",
+            code("str")
         ])
         .with_label(Label::primary(
             span.clone(),
@@ -240,20 +243,26 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ));
             let text = span.get_text();
             match what {
-                NotForC::Optional => d.with_hint(msg![
-                    "C has no optionals: check it first, as in ",
+                NotForC::Optional => d.with_reason(msg![
+                    "C has no optionals"
+                ])
+                .with_advice(msg![
+                    "check it first, as in ",
                     code(format!("if {text} {{ … }}")),
                     ", or give a fallback, as in ",
                     code(format!("({text} else 0)"))
                 ]),
-                NotForC::Reference => d.with_hint("C takes what it refers to").with_fix(Fix {
+                NotForC::Reference => d.with_reason("C takes what it refers to").with_fix(Fix {
                     title: msg!["pass ", code(format!("*{text}"))],
                     edits: vec![(span.before(), "*".to_string())],
                 }),
-                NotForC::Other => d.with_hint(msg![
+                NotForC::Other => d.with_reason(msg![
                     "C takes numbers, pointers and ",
                     code("cstr"),
-                    " here; to print it, use ",
+                    " here"
+                ])
+                .with_advice(msg![
+                    "to print it, use ",
                     code("println(\"{…}\")")
                 ]),
             }
@@ -271,7 +280,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 span.clone(),
                 msg!["this is a ", code(som_lang::LangStruct::String.name()), " already"],
             ))
-            .with_hint(msg![
+            .with_advice(msg![
                 "where a ",
                 code(som_lang::LangStruct::String.name()),
                 " is wanted, pass it as it is; ",
@@ -285,11 +294,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         TypeError::StrToC { span, for_c: true } => {
             let d = Diagnostic::error(msg![
-                "C can't take a ",
+                "C can't take ",
                 code(som_lang::LangStruct::String.name())
             ])
             .with_label(Label::primary(span.clone(), "C takes a `cstr`"))
-            .with_hint(msg![
+            .with_advice(msg![
                 "pass its ",
                 code(".c_str"),
                 ", valid as long as the string is; a literal becomes a ",
@@ -321,7 +330,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 code(format!("-> {}", som_lang::Builtin::Impossible.name()))
             ])
             .with_label(Label::primary(span.clone(), label))
-            .with_hint(msg![
+            .with_advice(msg![
                 "end every path in what never returns, like ",
                 code("panic(\"why\")"),
                 ", ",
@@ -340,7 +349,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Some(at) => d.with_label(Label::secondary(at.clone(), "declared to return this")),
                 None => d,
             };
-            d.with_hint(msg![
+            d.with_advice(msg![
                 "end every path in ",
                 code("return"),
                 ", or end the function with a value"
@@ -368,7 +377,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     .with_label(Label::primary(span.clone(), limit));
             match type_arg {
                 true => error,
-                false => error.with_hint(msg![
+                false => error.with_advice(msg![
                     "to wrap it on purpose, convert it: ",
                     code(format!("{value} as {ty}"))
                 ]),
@@ -379,14 +388,17 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             " isn't made like another type, so it has no methods of one to use"
         ])
         .with_label(Label::primary(span.clone(), "used here"))
-        .with_hint(msg!["a type made like another is written ", code(format!("type {ty} = distinct Vec3;"))]),
+        .with_advice(msg!["a type made like another is written ", code(format!("type {ty} = distinct Vec3;"))]),
         TypeError::MemberTypeUnwritten { name, span } => Diagnostic::error(msg![
             code(name),
-            " is only on some instances, so it has to say what it gives"
+            " is only on some instances, so it has to say what it returns"
         ])
         .with_label(Label::primary(span.clone(), "its type isn't written, and its body can't say it here"))
-        .with_hint(msg![
-            "its body uses what only those instances have, so it's checked for each of them, after it's used: write the type, ",
+        .with_reason(msg![
+            "its body uses what only those instances have, so it's checked for each of them, after it's used"
+        ])
+        .with_advice(msg![
+            "write the type, ",
             code(format!("pub prop {name}: f32 = …")),
             " or ",
             code("-> f32")
@@ -397,7 +409,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             "'s fields is only for the impls of an attribute's types"
         ])
         .with_label(Label::primary(span.clone(), "bound here"))
-        .with_hint(msg![
+        .with_advice(msg![
             "write the impl for each type marked with an attribute: ",
             code("@for T in @Eq { impl Eq for T where T is @fields Eq { … } }"),
             "; elsewhere, bound the type itself, ",
@@ -410,8 +422,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Some(at) => d.with_label(Label::secondary(at.clone(), "the one wanted, written here")),
                 None => d,
             };
-            d.with_hint(msg![
-                "what holds one closure can't hold another: give this one its own (another ",
+            d.with_reason(msg![
+                "what holds one closure can't hold another"
+            ])
+            .with_advice(msg![
+                "give this one its own (another ",
                 code("Kernel"),
                 ", say), or write the closure once, in a variable, and use it in both places"
             ])
@@ -420,8 +435,10 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error("a closure that captures a variable can't be a function")
                 .with_label(Label::primary(span.clone(), "a function is expected here"))
                 .with_label(Label::secondary(at.clone(), msg!["it captures ", code(name)]))
-                .with_hint(msg![
-                    "only one that uses nothing but its parameters can: give it what it needs \
+                .with_reason(msg![
+                    "only one that uses nothing but its parameters can"
+                ])
+                .with_advice(msg!["give it what it needs \
                      another way, as C does through a callback's ",
                     code("userdata"),
                     " pointer"
@@ -430,16 +447,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::LiteralNotExact { value, ty, nearest, span } => {
             Diagnostic::error(msg![code(value.to_string()), " isn't exactly an ", code(ty)])
                 .with_label(Label::primary(span.clone(), msg!["the nearest ", code(ty), " is ", code(nearest)]))
-                .with_hint(msg!["to round it on purpose, write it as a float: ", code(format!("{value}.0"))])
+                .with_advice(msg!["to round it on purpose, write it as a float: ", code(format!("{value}.0"))])
         }
         TypeError::CannotNegate { ty, span } => {
-            Diagnostic::error(msg!["cannot negate ", ty.clone()]).with_label(Label::primary(
+            Diagnostic::error(msg!["can't negate ", ty.clone()]).with_label(Label::primary(
                 span.clone(),
                 "only signed integers and floats have a `-`",
             ))
         }
         TypeError::CannotFlipBits { ty, span } => {
-            Diagnostic::error(msg!["cannot flip the bits of ", ty.clone()])
+            Diagnostic::error(msg!["can't flip the bits of ", ty.clone()])
                 .with_label(Label::primary(span.clone(), "only integers have a `~`"))
         }
         TypeError::ShiftPastWidth {
@@ -451,7 +468,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             fix,
         } => {
             let diagnostic = Diagnostic::error(msg![
-                "shifting a ",
+                "shifting ",
                 code(ty.clone()),
                 format!(" by {amount} leaves none of its bits")
             ])
@@ -461,30 +478,31 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             ));
             match (left, fix) {
                 (true, Some(fix)) => diagnostic.with_fix(fix.clone()),
-                (true, None) => diagnostic.with_hint("no integer type is wide enough for that"),
+                (true, None) => diagnostic.with_reason("no integer type is wide enough for that"),
                 (false, _) => {
-                    diagnostic.with_hint(format!("shift it by less than {bits}: by more, what's left is all 0s, or all 1s for a negative number"))
+                    diagnostic.with_advice(format!("shift it by less than {bits}"))
+                    .with_reason(format!("by more, what's left is all 0s, or all 1s for a negative number"))
                 }
             }
         }
         TypeError::InvalidCast { from, to, span } => {
-            Diagnostic::error(msg!["cannot convert ", from.clone(), " to ", to.clone()]).with_label(
+            Diagnostic::error(msg!["can't convert ", from.clone(), " to ", to.clone()]).with_label(
                 Label::primary(span.clone(), msg!["numbers convert with ", code("as"), ", and so do types with a ", code(LangTrait::Cast.name()), " or a ", code(LangTrait::From.name())]),
             )
         }
         TypeError::InvalidTryCast { from, to, span, why } => {
-            let d = Diagnostic::error(msg!["cannot ask ", from.clone(), " for ", to.clone()])
+            let d = Diagnostic::error(msg!["can't ask ", from.clone(), " for ", to.clone()])
                 .with_label(Label::primary(
                     span.clone(),
-                    msg![code("as?"), " asks a reference to a ", code("any"), " what it holds, and a type with ", code(LangTrait::Downcast.name()), " what it is"],
+                    msg![code("as?"), " asks a reference to an ", code("any"), " what it holds, and a type with ", code(LangTrait::Downcast.name()), " what it is"],
                 ));
             match why {
-                Some(why) => d.with_hint(why.clone()),
+                Some(why) => d.with_advice(why.clone()),
                 None => d,
             }
         }
         TypeError::NotIterable { ty, span, text } => {
-            let d = Diagnostic::error(msg!["cannot loop over ", ty.clone()]).with_label(
+            let d = Diagnostic::error(msg!["can't loop over ", ty.clone()]).with_label(
                 Label::primary(
                     span.clone(),
                     msg![
@@ -497,10 +515,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ),
             );
             if *text {
-                d.with_hint(msg![
-                    code("bytes()"),
-                    " gives the text's bytes to loop over"
-                ])
+                d.with_advice(msg!["to loop over its bytes, use ", code("bytes()")])
             } else {
                 d
             }
@@ -518,7 +533,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             .with_fix(Fix::change_to(span.clone(), format!("({range})")));
             match including {
                 Some(including) => {
-                    d.with_hint(msg!["up to and including its end: ", code(format!("({including})"))])
+                    d.with_advice(msg!["up to and including its end: ", code(format!("({including})"))])
                 }
                 None => d,
             }
@@ -528,29 +543,29 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 span.clone(),
                 "where it starts or stops isn't known here",
             ))
-            .with_hint(msg![
+            .with_reason(msg![
                 "only ",
                 code("slice"),
                 " knows where a range like ",
                 code("1.."),
                 " ends"
             ]),
-        TypeError::DerefSlice { span } => Diagnostic::error("cannot dereference a slice")
+        TypeError::DerefSlice { span } => Diagnostic::error("can't dereference a slice")
             .with_label(Label::primary(
                 span.clone(),
                 "how many elements it views isn't fixed",
             ))
-            .with_hint(msg!["use its methods instead, like ", code("get")]),
+            .with_advice(msg!["use its methods instead, like ", code("get")]),
         TypeError::NotCopyable { ty, span, repeat } => {
             let (message, hint) = if *repeat {
                 (
-                    msg!["cannot make copies of ", ty.clone()],
+                    msg!["can't make copies of ", ty.clone()],
                     msg!["write each element out, as in ", code("[a, b, c]")],
                 )
             } else {
                 (
-                    msg!["cannot copy ", ty.clone(), " out of the array"],
-                    msg![code("get_ref"), " borrows the element instead"],
+                    msg!["can't copy ", ty.clone(), " out of the array"],
+                    msg!["borrow the element instead, with ", code("get_ref")],
                 )
             };
             let d = Diagnostic::error(message)
@@ -558,19 +573,19 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     span.clone(),
                     "its values move rather than copy",
                 ))
-                .with_hint(hint);
+                .with_advice(hint);
             match &*span.get_text() == "get" {
                 true => d.with_fix(Fix::change_to(span.clone(), "get_ref")),
                 false => d,
             }
         }
         TypeError::OptionalBoolCondition { span } => {
-            Diagnostic::error(msg!["cannot use a ", code("bool?"), " as a condition"])
+            Diagnostic::error(msg!["can't use a ", code("bool?"), " as a condition"])
                 .with_label(Label::primary(
                     span.clone(),
                     "this could mean it holds a value, or that it's true",
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "write ",
                     code("!= none"),
                     " to check for a value, or ",
@@ -596,7 +611,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 msg![ty.clone(), " expected, which ", code("none"), " can't be"],
             ))
             .expected_from(expected_from, ty)
-            .with_hint(msg![
+            .with_reason(msg![
                 code("none"),
                 " is an optional without a value; a null pointer is ",
                 code("som::mem::null()")
@@ -616,14 +631,15 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 given.to_string()
             ])
             .with_label(Label::primary(span.clone(), msg!["called as ", code(called)]))
-            .with_hint(msg!["take ", count(*given), ": ", code(written)])
+            .with_advice(msg!["take ", count(*given), ": ", code(written)])
         }
         TypeError::CannotInfer { span } => {
-            Diagnostic::error("cannot infer the type of this expression")
-                .with_label(Label::primary(span.clone(), "add a type annotation"))
+            Diagnostic::error("can't infer the type of this expression")
+                .with_label(Label::primary(span.clone(), "nothing here says what it is"))
+                .with_advice("add a type annotation")
         }
         TypeError::IndexNotArray { ty, span, get } => {
-            Diagnostic::error(msg!["cannot index ", ty.clone(), " with ", code("[]")])
+            Diagnostic::error(msg!["can't index ", ty.clone(), " with ", code("[]")])
                 .with_label(Label::primary(
                     span.clone(),
                     msg![
@@ -631,7 +647,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         code(LangTrait::Index.name())
                     ],
                 ))
-                .with_hint(msg!["use ", code(get.clone()), ", which gives an optional"])
+                .with_advice(msg!["use ", code(get.clone()), ", which returns an optional"])
         }
         TypeError::EachNotList { ty, span } => {
             Diagnostic::error(msg![code("each"), " of ", ty.clone(), ", which has no elements"])
@@ -642,7 +658,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         code(LangTrait::Index.name())
                     ],
                 ))
-                .with_hint(msg![
+                .with_reason(msg![
                     code("each"),
                     " says something of every element: ",
                     code("@contract each .places < .len")
@@ -667,7 +683,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 span.clone(),
                 format!("the tuple holds {len} values"),
             ))
-            .with_hint(msg![
+            .with_reason(msg![
                 "its values are ",
                 code("[0]"),
                 " to ",
@@ -680,13 +696,13 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 span.clone(),
                 "each of its values can have a type of its own",
             ))
-            .with_hint(msg![
+            .with_advice(msg![
                 "write which one, ",
                 code("[0]"),
                 ", or use an array, whose values all have one type"
             ]),
         TypeError::IndexUnknownLength { len, span, get } => {
-            Diagnostic::error("cannot tell this index is in bounds")
+            Diagnostic::error("can't tell this index is in bounds")
                 .with_label(Label::primary(
                     span.clone(),
                     msg![
@@ -695,11 +711,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         ", isn't known here"
                     ],
                 ))
-                .with_hint(msg!["use ", code(get.clone()), ", which gives an optional"])
+                .with_advice(msg!["use ", code(get.clone()), ", which returns an optional"])
         }
         TypeError::UnusedValue { kind, span } => match kind {
             Unused::Comparison(assignment) => {
-                Diagnostic::error("the comparison's result is unused")
+                Diagnostic::error("the comparison's result is never used")
                     .with_label(Label::primary(
                         span.clone(),
                         "this compares, it doesn't assign",
@@ -710,18 +726,18 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                         assignment.clone(),
                     ))
             }
-            Unused::Failure => Diagnostic::error("this can fail, and nothing looks at whether it did")
+            Unused::Failure => Diagnostic::error("this can fail, and nothing looks at whether it does")
                 .with_label(Label::primary(span.clone(), "a failure here would go unseen"))
-                .with_hint(msg![
+                .with_advice(msg![
+                    "pass the failure on with ",
                     code("?"),
-                    " passes it on; ",
-                    code("else …"),
-                    " says what to do instead"
+                    ", or say what to do instead with ",
+                    code("else …")
                 ])
                 .with_fix(Fix::replace(msg!["pass it on: ", code("?")], span.after(), "?")),
             Unused::Task => Diagnostic::error("this task is dropped right away, so it may never be done")
                 .with_label(Label::primary(span.clone(), "nothing keeps it"))
-                .with_hint(msg![
+                .with_advice(msg![
                     "keep it until it's done: ",
                     code("let task = …"),
                     ", then ",
@@ -729,12 +745,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     " or ",
                     code("task.finish()")
                 ]),
-            Unused::Value => Diagnostic::error("this value is unused")
+            Unused::Value => Diagnostic::error("this value is never used")
                 .with_label(Label::primary(
                     span.clone(),
                     "working it out does nothing else",
                 ))
-                .with_hint(msg![
+                .with_advice(msg![
                     "use it, or if dropping it is the point, ",
                     code("drop(…)"),
                     " it"

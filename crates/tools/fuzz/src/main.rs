@@ -199,7 +199,7 @@ const PROVER_SAYS: &[&str] = &[
     "is false here",
     "might be 0",
     "not known",
-    "cannot be proven",
+    "can't be proven",
     "can't tell",
     "might not fit",
     "may not fit",

@@ -1,5 +1,6 @@
 //! Types on the GPU: what each of the program's is in WGSL, and its values.
 
+use som_base::{Notes, advice, reason};
 use som_base::message::{code, ty as ty_part};
 use som_base::msg;
 use som_lang::LangStruct;
@@ -68,14 +69,14 @@ impl Translator<'_> {
             Ty::Float(FloatTy::F64) => {
                 return Err(NoGpu::new(
                     code("f64"),
-                    Some(msg!["its numbers are 32 bits: use ", code("f32")]),
+                    reason(msg!["its numbers are 32 bits"]).advice(msg!["use ", code("f32")]),
                 ));
             }
             Ty::Int(int) => {
                 let instead = if int.is_signed() { "i32" } else { "u32" };
                 return Err(NoGpu::new(
                     code(int.name()),
-                    Some(msg!["its integers are 32 bits: use ", code(instead)]),
+                    reason(msg!["its integers are 32 bits"]).advice(msg!["use ", code(instead)]),
                 ));
             }
             _ => return Ok(None),
@@ -219,7 +220,7 @@ impl Translator<'_> {
             _ => {
                 return Err(NoGpu::new(
                     msg!["a ", code("gpu::Written"), " texture of ", code(kept.unwrap_or_default())],
-                    Some(msg!["a kernel writes four channels of bytes or halves, or floats"]),
+                    reason(msg!["a kernel writes four channels of bytes or halves, or floats"]),
                 ));
             }
         })
@@ -271,7 +272,7 @@ impl Translator<'_> {
                     code("gpu::Image"),
                     "s passed around"
                 ],
-                Some(msg![
+                advice(msg![
                     "read a buffer's items where it's captured, ",
                     code("cells.get(i)"),
                     ", and pass those"
@@ -284,23 +285,23 @@ impl Translator<'_> {
             Ty::Array { element, len } => {
                 let n = self.mir.types.len(len);
                 if n == 0 {
-                    return Err(NoGpu::new("empty arrays", None));
+                    return Err(NoGpu::new("empty arrays", Notes::default()));
                 }
                 Ok(format!("array<{}, {n}>", self.ty(element)?))
             }
-            Ty::Str | Ty::CStr => Err(NoGpu::new("text", None)),
-            Ty::Char => Err(NoGpu::new(code("char"), None)),
-            Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_) => Err(NoGpu::new("pointers", None)),
+            Ty::Str | Ty::CStr => Err(NoGpu::new("text", Notes::default())),
+            Ty::Char => Err(NoGpu::new(code("char"), Notes::default())),
+            Ty::Pointer | Ty::Ptr(_) | Ty::PtrSlice(_) => Err(NoGpu::new("pointers", Notes::default())),
             Ty::Slice(_) => Err(NoGpu::new(
                 "slices",
-                Some("use an array, whose length is known while compiling".into()),
+                advice("use an array, whose length is known while compiling"),
             )),
             Ty::Ref { to, .. } if matches!(self.mir.types.get(to), Ty::Slice(_) | Ty::Str) => {
                 self.ty(to)
             }
             Ty::Ref { .. } => Err(NoGpu::new(
                 "references to keep",
-                Some(msg![
+                reason(msg![
                     "a shader can pass a ",
                     code("&"),
                     " to a function, and nothing else"
@@ -308,7 +309,7 @@ impl Translator<'_> {
             )),
             Ty::Fn { .. } | Ty::FnItem(..) | Ty::Closure(..) => Err(NoGpu::new(
                 "function values",
-                Some("call the function by its name".into()),
+                advice("call the function by its name"),
             )),
             other => unreachable!("lowered code has concrete types: {other:?}"),
         }
@@ -324,7 +325,7 @@ impl Translator<'_> {
                 if s.handle {
                     return Err(NoGpu::new(
                         msg![code(&s.name), ", which only C sees inside"],
-                        None,
+                        Notes::default(),
                     ));
                 }
                 enum_ = s.variants.is_some();
@@ -384,14 +385,14 @@ impl Translator<'_> {
             _ => unreachable!("only these are structs"),
         };
         if self.is_lang(ty, LangStruct::String) {
-            return Err(NoGpu::new("text", None));
+            return Err(NoGpu::new("text", Notes::default()));
         }
         let mut lines = Vec::new();
         for (name, member_ty, _) in self.members(ty)? {
             if self.is_handle(member_ty) && !self.is_listed(member_ty) {
                 return Err(NoGpu::new(
                     msg!["a ", code(self.display(member_ty)), " inside a struct"],
-                    Some(msg![
+                    reason(msg![
                         "a texture is a field of the shader's uniforms, and passed to functions as a ",
                         code("&Texture")
                     ]),
@@ -399,11 +400,10 @@ impl Translator<'_> {
             }
             // Said of the struct: what it holds is likely out of sight.
             let t = self.ty(member_ty).map_err(|inner| {
-                let mut hint = msg![code(self.display(ty)), " holds ", inner.what];
-                if let Some(more) = inner.hint {
-                    hint.push(msg!["; ", more]);
-                }
-                NoGpu::new(code(self.display(ty)), Some(hint))
+                let mut notes = reason(msg![code(self.display(ty)), " holds ", inner.what]);
+                notes.reasons.extend(inner.notes.reasons);
+                notes.advice.extend(inner.notes.advice);
+                NoGpu::new(code(self.display(ty)), notes)
             })?;
             lines.push(self.member_line(&name, &t));
         }
@@ -579,10 +579,10 @@ impl Translator<'_> {
             ConstKind::Unit => Ok(String::new()),
             ConstKind::Zeroed => self.zero(c.ty),
             ConstKind::Aggregate(parts) => self.aggregate(c.ty, parts),
-            ConstKind::Str(_) | ConstKind::Bytes(_) => Err(NoGpu::new("text", None)),
+            ConstKind::Str(_) | ConstKind::Bytes(_) => Err(NoGpu::new("text", Notes::default())),
             ConstKind::Func(_) => Err(NoGpu::new(
                 "function values",
-                Some("call the function by its name".into()),
+                advice("call the function by its name"),
             )),
             ConstKind::Pending(init) => {
                 let work_out = &mut self.work_out;
@@ -642,7 +642,7 @@ fn float(x: f64) -> Result<String, NoGpu> {
     if !x.is_finite() {
         return Err(NoGpu::new(
             "constants that aren't finite",
-            Some("work out infinity or NaN when the shader runs".into()),
+            advice("work out infinity or NaN when the shader runs"),
         ));
     }
     let text = format!("{:?}", x as f32);

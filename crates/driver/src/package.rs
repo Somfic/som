@@ -317,7 +317,7 @@ pub(crate) fn dependencies(
                 match place.is_dir() {
                     true => Ok(place),
                     false => Err(format!(
-                        "cannot find folder `{}`: relative to the `@package.som`",
+                        "can't find folder `{}`: relative to the `@package.som`",
                         path.display()
                     )),
                 }
@@ -391,7 +391,7 @@ pub(crate) fn dependencies(
         if let Some(find) = library {
             errors.push(Error::Load(crate::LoadError::BadDependency {
                 file: file.clone(),
-                message: format!("`{name}` is a package it uses too: give the library another `name`"),
+                message: format!("`{name}` is a package it uses too\ngive the library another `name`"),
                 span: locate(&file, options, &find),
             }));
             continue;
@@ -756,9 +756,9 @@ fn shown(step: &BuildStep) -> String {
 
 /// Whether what's said of fetching is about the tag, branch or commit, not the repository.
 pub(crate) fn blames_at(message: &str) -> bool {
-    message.starts_with("cannot find tag or branch")
+    message.starts_with("can't find tag or branch")
         || message.starts_with("no tag, branch or commit")
-        || message.starts_with("cannot find commit")
+        || message.starts_with("can't find commit")
 }
 
 /// Where a value of the `@package.som` at `file` is written, as text with its quotes: the last of
@@ -922,11 +922,11 @@ pub(crate) fn fetch_in(
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 {
         return Err(format!(
-            "cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"
+            "can't find repository `{url}`\nsay it as `host/owner/repo`, then the folder in it if only that is wanted"
         ));
     }
     if at.is_empty() {
-        return Err("no tag, branch or commit: say which".to_string());
+        return Err("no tag, branch or commit\nsay which".to_string());
     }
     let (repo, inside) = parts.split_at(3);
     let remote = format!("https://{}", repo.join("/"));
@@ -949,7 +949,7 @@ pub(crate) fn fetch_in(
     match place.is_dir() {
         true => Ok((place, repo)),
         false => Err(format!(
-            "cannot find folder `{}`: in the repository",
+            "can't find folder `{}`: in the repository",
             inside.join("/")
         )),
     }
@@ -1054,8 +1054,8 @@ const NEEDS_LOGIN: &str = "it isn't there, or it needs a login";
 /// A repository that can't be asked, as a message: `repo` is `host/owner/repo`.
 fn unreachable(repo: &str, said: &str) -> String {
     match said == NEEDS_LOGIN {
-        true => format!("cannot find repository `{repo}`: {said}"),
-        false => format!("cannot reach `{repo}`: {said}"),
+        true => format!("can't find repository `{repo}`: {said}"),
+        false => format!("can't reach `{repo}`: {said}"),
     }
 }
 
@@ -1116,13 +1116,13 @@ fn ref_names(refs: &[(String, String)]) -> Vec<String> {
 /// That `repo` has no tag or branch `at`, as a message: with the one that is close, if there is one.
 fn no_such_ref(repo: &str, at: &str, names: &[String]) -> String {
     match som_base::diagnostics::closest_match(at, names, 2) {
-        Some(close) => format!("cannot find tag or branch `{at}`: did you mean `{close}`?"),
+        Some(close) => format!("can't find tag or branch `{at}`\ndid you mean `{close}`?"),
         None if at.chars().all(|c| c.is_ascii_hexdigit()) && at.len() >= 7 => {
             format!(
-                "cannot find tag or branch `{at}`: a commit is written whole, all 40 characters"
+                "can't find tag or branch `{at}`: a commit is written whole, all 40 characters"
             )
         }
-        None => format!("cannot find tag or branch `{at}`: in {repo}"),
+        None => format!("can't find tag or branch `{at}`: in {repo}"),
     }
 }
 
@@ -1171,7 +1171,7 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
             return Err(match e == NEEDS_LOGIN {
                 true => unreachable(remote.trim_start_matches("https://"), &e),
                 false => format!(
-                    "cannot fetch `{}` at `{}`: {e}",
+                    "can't fetch `{}` at `{}`: {e}",
                     remote.trim_start_matches("https://"),
                     &commit[..commit.len().min(10)]
                 ),
@@ -1285,7 +1285,7 @@ pub fn linked(url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
     let folder = crate::load::tidy(&file.parent()?.join(written));
     if !folder.is_dir() {
         return Some(Err(format!(
-            "cannot find folder `{written}`: where `{}` says `{repo}` is",
+            "can't find folder `{written}`: where `{}` says `{repo}` is",
             file.display()
         )));
     }
@@ -1293,7 +1293,7 @@ pub fn linked(url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
     Some(match place.is_dir() {
         true => Ok(place),
         false => Err(format!(
-            "cannot find folder `{}`: where `{}` says `{repo}` is",
+            "can't find folder `{}`: where `{}` says `{repo}` is",
             place.display(),
             file.display()
         )),
@@ -1672,8 +1672,8 @@ fn updated_by_name(
                 all.sort();
                 all.dedup();
                 match all.is_empty() {
-                    true => format!("there's no package `{name}`: it uses none"),
-                    false => format!("there's no package `{name}`: it uses {}", all.join(", ")),
+                    true => format!("can't find package `{name}`: it uses none"),
+                    false => format!("can't find package `{name}`: it uses {}", all.join(", ")),
                 }
             }
             false if named.iter().all(|u| u.git.is_none()) => {
@@ -1784,7 +1784,7 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
             Dependency::Local(path) => {
                 if !crate::load::tidy(&folder.join(path)).is_dir() {
                     let message = format!(
-                        "cannot find folder `{}`: relative to the `@package.som`",
+                        "can't find folder `{}`: relative to the `@package.som`",
                         path.display()
                     );
                     say(vec![path.display().to_string()], message);
@@ -1861,12 +1861,12 @@ fn remote_problem(url: &str, at: &str, root: &Path) -> Option<(bool, String)> {
         return Some((
             false,
             format!(
-                "cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"
+                "can't find repository `{url}`\nsay it as `host/owner/repo`, then the folder in it if only that is wanted"
             ),
         ));
     };
     if at.is_empty() {
-        return Some((true, "no tag, branch or commit: say which".into()));
+        return Some((true, "no tag, branch or commit\nsay which".into()));
     }
     if cached_checkout(url, at, root).is_some() {
         return None;

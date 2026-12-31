@@ -20,14 +20,14 @@ fn colour_has_no_backticks_and_one_colour_per_kind() {
 
 #[test]
 fn diagnostics_render_plain_without_colour() {
-    let d = Diagnostic::error(msg!["cannot find ", func("helpr")]).with_hint(msg![
+    let d = Diagnostic::error(msg!["can't find ", func("helpr")]).with_advice(msg![
         "did you mean ",
         func("helper"),
         "?"
     ]);
     assert_eq!(
         plain(&d),
-        "error: cannot find `helpr`\n\n     ┆ did you mean `helper`?\n"
+        "error: can't find `helpr`\n\n     ┆ did you mean `helper`?\n"
     );
     let coloured = diagnostic::render(&d, RenderOptions { color: true, highlight: None });
     assert!(coloured.contains('\x1b'));
@@ -37,7 +37,7 @@ fn diagnostics_render_plain_without_colour() {
 fn fixes_render_as_a_diff_of_the_changed_node() {
     let source = Arc::new(Source::from_raw("fn main() {\n    init_windw(1, 2);\n}\n"));
     let name = Span::from_range(16..26, source.clone());
-    let diagnostic = Diagnostic::error("cannot find function `init_windw`")
+    let diagnostic = Diagnostic::error("can't find function `init_windw`")
         .with_label(Label::primary(name.clone(), "not found"))
         .with_fix(Fix::replace("change to `init_window`", name, "init_window"))
         .with_fix(Fix::add_line("add `use raylib;`", source, "use raylib;"));

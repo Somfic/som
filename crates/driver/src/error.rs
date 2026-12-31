@@ -70,7 +70,7 @@ impl Error {
                 diagnostic
                     .message
                     .0
-                    .insert(0, format!("in `{instance}`: ").into());
+                    .splice(0..0, msg!["in ", code(instance.clone()), ": "].0);
                 diagnostic.with_label(Label::secondary(
                     used_at.clone(),
                     msg![code(instance.clone()), " is used here"],
@@ -242,7 +242,7 @@ impl Warning {
             }
             Warning::CouldBeSelf(span) => {
                 let own = som_lang::SELF_TYPE;
-                Diagnostic::hint(msg![code(span.get_text().to_string()), " can be ", code(own)])
+                Diagnostic::hint(msg![code(span.get_text().to_string()), " can be written ", code(own)])
                     .with_label(Label::primary(span.clone(), "the type this impl block is for"))
                     .with_fix(Fix::replace(msg!["write ", code(own)], span.clone(), own.to_string()))
             }
@@ -315,8 +315,8 @@ impl Warning {
                 | Warning::NeedlessComma(_)
                 | Warning::NeedlessQualifier(_)
                 | Warning::NeedlessModule(_)
-                | Warning::Unused(_)
-        ) || matches!(self, Warning::NeedlessImplParams(p) if !p.needless.is_empty())
+        ) || matches!(self, Warning::Unused(u) if !u.kind.is_likely_mistake())
+            || matches!(self, Warning::NeedlessImplParams(p) if !p.needless.is_empty())
     }
 }
 
@@ -344,9 +344,9 @@ fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
     // true.
     if matches!((settled.kind, settled.truth), (Kind::If, true)) {
         let known = settled.span.get_text().to_string();
-        let mut d = Diagnostic::warning("this condition is redundant")
+        let mut d = Diagnostic::hint("this condition isn't needed")
             .with_label(Label::primary(settled.span.clone(), "it holds here already"))
-            .with_hint(msg![
+            .with_reason(msg![
                 code(known),
                 " is known before it: what it guards always runs"
             ]);
@@ -379,12 +379,20 @@ fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
             "this side of the `||` is never true",
             "the other side alone says the same",
         ),
-        (Kind::Value, true) => ("this will always be true", "it's the same as `true`"),
-        (Kind::Value, false) => ("this will always be false", "it's the same as `false`"),
+        (Kind::Value, true) => ("this is always true", "it's the same as `true`"),
+        (Kind::Value, false) => ("this is always false", "it's the same as `false`"),
     };
-    let mut d = Diagnostic::warning(message)
-        .with_label(Label::primary(settled.span.clone(), label))
-        .with_hint(hint);
+    // What it guards never running is likely a mistake; one that's only redundant isn't.
+    let redundant = matches!(
+        (settled.kind, settled.truth),
+        (Kind::ElseIf | Kind::While, true) | (Kind::Side, _)
+    );
+    let mut d = match redundant {
+        true => Diagnostic::hint(message),
+        false => Diagnostic::warning(message),
+    }
+    .with_label(Label::primary(settled.span.clone(), label))
+    .with_reason(hint);
     if let Some(fix) = &settled.fix {
         d = d.with_fix(fix.clone());
     }
@@ -435,30 +443,31 @@ fn could_be_const_diagnostic(w: &som_comptime::CouldBeConst) -> Diagnostic {
     };
     let mut d = Diagnostic::hint(msg![
         code(w.call.clone()),
-        " could be computed during compilation"
+        " can be written ",
+        code(w.fix.clone())
     ])
     .with_label(Label::primary(
         w.span.clone(),
-        msg!["will always be ", result.clone(),],
+        msg!["it's always ", result.clone()],
     ));
     for (name, value, set_at) in &w.known {
         d = d.with_label(Label::secondary(
             set_at.clone(),
-            msg![code(name.clone()), " will always be ", code(value.clone())],
+            msg![code(name.clone()), " is always ", code(value.clone())],
         ));
     }
-    d.with_hint(msg![
+    d.with_reason(msg![
         code(w.call.clone()),
-        " is a pure function, its arguments will never change, so its value won't either: ",
+        " is a pure function and its arguments never change, so its value doesn't either: ",
         result.clone()
     ])
-    .with_hint(msg![
+    .with_reason(msg![
         code(w.fix.clone()),
-        " would compute it during compilation, and use ",
+        " works it out while compiling, and uses ",
         result,
         " instead"
     ])
-    .with_hint("if this should run each time (it's quick, or it's being timed), leave it as it is")
+    .with_advice("if this should run each time (it's quick, or it's being timed), leave it as it is")
     .with_fix(Fix::replace(
         msg!["work it out while compiling: ", code(w.fix.clone())],
         w.span.clone(),
@@ -495,12 +504,12 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             Diagnostic::warning(msg![
                 "this ",
                 code(op.clone()),
-                " always goes past what a ",
+                " always goes past what ",
                 code(ty.clone()),
                 " holds"
             ])
             .with_label(Label::primary(span.clone(), label))
-            .with_hint("wherever it's worked out, the program stops there")
+            .with_reason("wherever it's worked out, the program stops there")
         }
         Found::ShiftedOut { span, op, ty, bits } => {
             let gives = match op.as_str() {
@@ -519,12 +528,12 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     msg![
                         "it's always by at least ",
                         bits.to_string(),
-                        ", the bits a ",
+                        ", the bits ",
                         code(ty.clone()),
                         " has"
                     ],
                 ))
-                .with_hint(gives)
+                .with_reason(gives)
         }
         Found::LossyCast {
             span,
@@ -541,11 +550,11 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     code(most.to_string())
                 ],
             };
-            Diagnostic::warning(msg!["this cast to ", code(to.clone()), " always loses bits"])
+            Diagnostic::warning(msg!["this conversion to ", code(to.clone()), " always loses bits"])
                 .with_label(Label::primary(span.clone(), is))
-                .with_hint(msg![
+                .with_reason(msg![
                     code(from.clone()),
-                    " is never a value a ",
+                    " is never a value ",
                     code(to.clone()),
                     " holds: only its low bits are kept"
                 ])
@@ -560,11 +569,11 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     code(end.clone())
                 ],
             ))
-            .with_hint("the loop never runs: a range counts up, from its start to its end"),
+            .with_reason("the loop never runs: a range counts up, from its start to its end"),
         Found::NeverHolds { span, of } => {
             let hint = match of {
                 Attribute::Require { func } => msg![code(func.clone()), " can never be called"],
-                Attribute::Contract { func } => msg![code(func.clone()), " can never give a value"],
+                Attribute::Contract { func } => msg![code(func.clone()), " can never return a value"],
                 Attribute::StructContract { strukt } => {
                     msg!["no ", code(strukt.clone()), " can ever be made"]
                 }
@@ -574,7 +583,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     span.clone(),
                     "the types, and what's said before it, say it never does",
                 ))
-                .with_hint(hint)
+                .with_reason(hint)
         }
         Found::AlwaysHolds { span, of, fix } => {
             let hint = match of {
@@ -587,7 +596,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     msg![
                         "it says nothing of what ",
                         code(func.clone()),
-                        " gives that isn't known already"
+                        " returns that isn't known already"
                     ]
                 }
                 Attribute::StructContract { strukt } => {
@@ -603,7 +612,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     span.clone(),
                     "the types, and what's said before it, say it always does",
                 ))
-                .with_hint(hint);
+                .with_reason(hint);
             match fix {
                 Some(fix) => d.with_fix(fix.clone()),
                 None => d,
@@ -620,9 +629,9 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     msg![code(func.clone()), " never fails"],
                     msg![
                         code(func.clone()),
-                        " gives a ",
+                        " returns a ",
                         code("T!"),
-                        " but nothing in it fails: it could give the value itself"
+                        " but nothing in it fails: it could return the value itself"
                     ],
                 ),
                 None => (
@@ -632,17 +641,17 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             };
             let d = Diagnostic::hint("this `else` never runs")
                 .with_label(Label::primary(span.clone(), label))
-                .with_hint(hint);
+                .with_reason(hint);
             match fix {
                 Some(fix) => d.with_fix(fix.clone()),
                 None => d,
             }
         }
         Found::NeedlessBound { span, call, fix } => {
-            Diagnostic::hint(msg![code(call.clone()), " changes nothing here"])
+            Diagnostic::hint(msg![code(call.clone()), " isn't needed here"])
                 .with_label(Label::primary(
                     span.clone(),
-                    "what's known here says it gives the value it is called on",
+                    "what's known here says it returns the value it's called on",
                 ))
                 .with_fix(fix.clone())
         }
@@ -652,27 +661,27 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             plain,
             saturates,
             fix,
-        } => Diagnostic::hint(msg![code(op.clone()), " is needless here"])
+        } => Diagnostic::hint(msg![code(op.clone()), " isn't needed here"])
             .with_label(Label::primary(
                 span.clone(),
                 match saturates {
-                    true => "it never goes past an end of its type, so there is nothing to keep it at",
-                    false => "it never goes past an end of its type, so there is nothing to wrap",
+                    true => "it never goes past an end of its type, so there's nothing to keep it at",
+                    false => "it never goes past an end of its type, so there's nothing to wrap",
                 },
             ))
-            .with_hint(msg![code(plain.clone()), " stops the program if that ever changes"])
+            .with_reason(msg![code(plain.clone()), " stops the program if that ever changes"])
             .with_fix(fix.clone()),
         Found::NeedlessTry { span, func } => {
-            Diagnostic::hint(msg!["this ", code("?"), " has nothing to pass on"])
+            Diagnostic::hint(msg!["this ", code("?"), " isn't needed"])
                 .with_label(Label::primary(
                     span.clone(),
                     msg![code(func.clone()), " never fails"],
                 ))
-                .with_hint(msg![
+                .with_reason(msg![
                     code(func.clone()),
-                    " gives a ",
+                    " returns a ",
                     code("T!"),
-                    " but nothing in it fails: it could give the value itself"
+                    " but nothing in it fails: it could return the value itself"
                 ])
         }
         Found::NeverEnds { span, condition } => {
@@ -690,7 +699,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             let d = Diagnostic::hint(msg!["the arm ", code(pattern.clone()), " is never taken"])
                 .with_label(Label::primary(
                     span.clone(),
-                    "what's known of the value here says it is never this",
+                    "what's known of the value here says it's never this",
                 ));
             match fix {
                 Some(fix) => d.with_fix(fix.clone()),
@@ -698,12 +707,12 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
             }
         }
         Found::NeedlessClamp { span, call, fix } => {
-            Diagnostic::hint(msg![code(call.clone()), " has no index to clamp here"])
+            Diagnostic::hint(msg![code(call.clone()), " isn't needed here"])
                 .with_label(Label::primary(
                     span.clone(),
                     "what's known here says the index is always inside",
                 ))
-                .with_hint("`get` reads the item without clamping the index")
+                .with_reason("`get` reads the item without clamping the index")
                 .with_fix(fix.clone())
         }
         Found::GetInRange { span, get, fix } => {
@@ -712,7 +721,7 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                     span.clone(),
                     "what's known here says the index is always inside",
                 ))
-                .with_hint("indexing says the same, without the `else`")
+                .with_reason("indexing says the same, without the `else`")
                 .with_fix(fix.clone())
         }
     }

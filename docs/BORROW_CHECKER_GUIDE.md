@@ -309,7 +309,7 @@ error: use of moved value: `x`
 
 **ConflictingBorrow:**
 ```
-error: cannot borrow `x` as mutable because it is already borrowed as immutable
+error: can't borrow `x` as mutable because it's also borrowed as immutable
    │
  2 │ let r1 = &x;
    │          ── immutable borrow occurs here

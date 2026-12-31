@@ -85,7 +85,7 @@ fn exit_code(main: &Path) -> i32 {
     let dir = tempfile::tempdir().unwrap();
     let exe = som_driver::build(&checked, &dir.path().join("program"), &Default::default())
         .unwrap_or_else(|e| panic!("build failed:\n{}", som_term::plain(&e.to_diagnostic())));
-    let status = som_driver::run(&checked, &exe, &[]).expect("could not start the program");
+    let status = som_driver::run(&checked, &exe, &[]).expect("can't start the program");
     status.code().expect("program was killed by a signal")
 }
 
@@ -556,7 +556,7 @@ fn a_package_the_manifest_doesnt_name_isnt_found() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("module `unnamed` not found")),
+            .any(|e| e.contains("can't find module `unnamed`")),
         "{errors:#?}"
     );
 }
@@ -593,7 +593,7 @@ fn a_package_where_there_is_no_folder_is_said() {
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.contains("cannot find folder")),
+        errors.iter().any(|e| e.contains("can't find folder")),
         "{errors:#?}"
     );
 }
@@ -672,7 +672,7 @@ fn packages_using_each_other_are_an_error_naming_them() {
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.contains("uses itself")
+        errors.iter().any(|e| e.contains("depends on itself")
             && e.contains("`cycle_a`, which uses `cycle_b`, which uses `cycle_a`")),
         "{errors:#?}"
     );

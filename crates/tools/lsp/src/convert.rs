@@ -36,7 +36,7 @@ fn severity_to_lsp(severity: &SomSeverity) -> DiagnosticSeverity {
 }
 
 /// A diagnostic on its primary label, with its labels as related information, and each of
-/// its hints as an information diagnostic of its own. With the file it's in.
+/// its reasons and advice as an information diagnostic of its own. With the file it's in.
 pub fn som_diagnostic_to_lsp(diag: &SomDiagnostic) -> Option<(String, Vec<lsp_types::Diagnostic>)> {
     let severity = severity_to_lsp(&diag.severity);
     let primary = diag
@@ -75,11 +75,11 @@ pub fn som_diagnostic_to_lsp(diag: &SomDiagnostic) -> Option<(String, Vec<lsp_ty
         ..Default::default()
     }];
 
-    for hint in &diag.hints {
+    for line in diag.reasons.iter().chain(&diag.advice) {
         diagnostics.push(lsp_types::Diagnostic {
             range,
             severity: Some(DiagnosticSeverity::INFORMATION),
-            message: hint.plain(),
+            message: line.plain(),
             source: Some("som".to_string()),
             ..Default::default()
         });

@@ -112,7 +112,7 @@ impl Prover<'_> {
         let get_fix = (get && !never).then(|| {
             let get = format!("{object_text}.get({index_text})");
             Fix::replace(
-                msg!["use ", code(get.clone()), ", which gives an optional"],
+                msg!["use ", code(get.clone()), ", which returns an optional"],
                 self.ast.exprs.span(id).clone(),
                 get,
             )
@@ -216,7 +216,7 @@ impl Prover<'_> {
         {
             return msg![
                 code(index_text.to_string()),
-                " is a ",
+                " is of type ",
                 code(int.name()),
                 ", which can be up to ",
                 code(int.max().to_string()),

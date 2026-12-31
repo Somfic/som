@@ -354,7 +354,7 @@ impl NoCLibrary {
         let mut d = if self.is_zig {
             Diagnostic::error(msg![
                 m::command(&self.cc),
-                " cannot compile for ",
+                " can't compile for ",
                 m::code(&self.triple)
             ])
         } else {
@@ -363,7 +363,7 @@ impl NoCLibrary {
                 " has no C library for ",
                 m::code(&self.triple)
             ])
-            .with_hint(msg![
+            .with_advice(msg![
                 "use ",
                 m::command("--cc \"zig cc\""),
                 ", which brings one for every target, or point ",

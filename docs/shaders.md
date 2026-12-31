@@ -679,7 +679,7 @@ the program's own are.
 multiplying ones that don't fit is a type error, saying what does:
 
 ```
-error: cannot apply `*` to `Matrix<2, 4>` and `Matrix<4, 4>`
+error: can't apply `*` to `Matrix<2, 4>` and `Matrix<4, 4>`
      ┆ `Matrix<2, 4>` has `*` with `Vector<2, f32>`, `Matrix<C, 2>` or `f32` on the right
 ```
 

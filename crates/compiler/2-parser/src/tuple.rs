@@ -3,6 +3,7 @@
 //! `(a, b)` is made as `som::Tuple2 { 0: a, 1: b }`, its names kept beside it, and `(x, 0)`
 //! matches as `som::Tuple2 { 0: x, 1: 0 }`. What the names are, the type checker works out.
 
+use som_base::advice;
 use som_ast::{
     Expr, Id, Ident, Path, Pattern, PatternFields, Span, Stmt, TupleNames, TypeExpr,
 };
@@ -41,7 +42,7 @@ impl Parser<'_> {
                 self.error_at(
                     name.span.clone(),
                     format!("two of the tuple's values are named `{}`", name.name),
-                    "give each value a name of its own",
+                    advice("give each value a name of its own"),
                 );
             }
         }

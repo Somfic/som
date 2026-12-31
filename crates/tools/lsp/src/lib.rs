@@ -26,7 +26,7 @@ const AT_ONCE: usize = 64;
 pub fn serve() {
     // What a constant prints as it's worked out would go into what's sent to the editor.
     som_driver::hide_printing();
-    let runtime = tokio::runtime::Runtime::new().expect("could not start the async runtime");
+    let runtime = tokio::runtime::Runtime::new().expect("can't start the async runtime");
     runtime.block_on(async {
         let (service, socket) = LspService::new(SomLanguageServer::new);
         Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
