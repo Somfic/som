@@ -918,8 +918,34 @@ impl Body<'_> {
         }
     }
 
+    /// The path of the texture or buffer `place` is in a copy of one of the uniforms' structs, as
+    /// `Mirror { part, ..mirror }` makes: the one that's bound, which is all the copy can hold.
+    fn copied_handle(&self, t: &Translator, place: &Place) -> Option<String> {
+        let mut ty = self.local_ty(place.local);
+        let mut path = None;
+        for &projection in &place.projection {
+            path = match projection {
+                // Through the reference a closure captures a buffer by: the buffer.
+                Projection::Deref if path.is_some() => path,
+                Projection::Field(index) => match t.uniform_paths.get(&ty) {
+                    Some(Some(prefix)) => {
+                        let Ty::Struct(def, args) = t.mir.types.get(ty) else { return None };
+                        Some(format!("{prefix}{}", t.mir.struct_def(*def, args).fields[index].0))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            ty = t.mir.project(ty, projection)?;
+        }
+        path.filter(|path| t.uniform_nodes.get(path).is_some_and(|node| t.is_handle(node.ty)))
+    }
+
     fn uniform_path(&self, t: &Translator, place: &Place) -> Option<String> {
-        let mut path = self.uniform.get(&place.local)?.clone();
+        let Some(path) = self.uniform.get(&place.local) else {
+            return self.copied_handle(t, place);
+        };
+        let mut path = path.clone();
         // A `Shared` local: the memory itself.
         if place.projection.is_empty() && t.is_lang(t.uniform_nodes[&path].ty, LangStruct::Shared) {
             return Some(path);

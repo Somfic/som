@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// A shader that changes a copy of a struct among its uniforms can still give the struct's
+/// texture to a function: it's the one that's bound, whichever copy it's read through.
+use som::gpu
+
+@Copy
+struct Mirror { picture: gpu::Texture, wide: f32, part: f32 }
+
+fn seen(picture: &gpu::Texture, at: Vec2) -> Color<Translucent> = picture.sample(at)
+
+impl Mirror {
+    fn at(&self, uv: Vec2) -> Color<Translucent> = seen(&.picture, uv * (.part * .wide))
+}
+
+fn main() {
+    let mirror = Mirror { picture: gpu::Texture { id: 0, width: 1, height: 1 }, wide: 2.0, part: 0.0 }
+    let shade = (frag: Fragment) => {
+        let own = Mirror { part: frag.uv.x, ..mirror }
+        own.at(frag.uv)
+    }
+    assert(gpu::Compiled::closure(&shade).wgsl.len > 0)
+}
