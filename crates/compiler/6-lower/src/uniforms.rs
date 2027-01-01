@@ -1,6 +1,6 @@
-//! `som::gpu::each_uniform`, written for each type of uniforms: a struct's fields (going into
+//! `som::shader::each_uniform`, written for each type of uniforms: a struct's fields (going into
 //! the program's own structs among them, `camera.pos`) or a shader closure's captures, each
-//! one's index, name and value as a `som::gpu::Uniform` passed to the host's `set`. The
+//! one's index, name and value as a `som::shader::Uniform` passed to the host's `set`. The
 //! names are the GPU's: the shader's uniforms, as `som_shader` declares them.
 
 use std::collections::HashSet;
@@ -235,7 +235,7 @@ impl Lowerer<'_> {
         depth: usize,
         in_array: bool,
     ) {
-        // A `gpu::Shaders`: the vertex shader's captures, then the fragment shader's, each
+        // A `shader::Shaders`: the vertex shader's captures, then the fragment shader's, each
         // closure gone into as one at the top is.
         if depth == 0
             && let Ty::Struct(def, args) = self.mir.types.get(ty).clone()
@@ -277,7 +277,7 @@ impl Lowerer<'_> {
                     let s = self.mir.struct_def(def, &args);
                     let plain = s.variants.is_none() && !s.handle;
                     let module = &self.ast.modules[self.names.def(def).module];
-                    // The standard library's plain data, `gpu::Area`, too: all its fields `pub`.
+                    // The standard library's plain data, `shader::Area`, too: all its fields `pub`.
                     let open = !som_lang::is_std_module(&module.name)
                         || (self.ast.structs[id].fields.iter())
                             .all(|f| f.visibility == som_ast::Visibility::Public);

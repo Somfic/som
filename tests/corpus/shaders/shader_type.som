@@ -1,8 +1,8 @@
 // expect: exit 0
 
-/// `gpu::Compiled::fragment(shader)`: the shader's WGSL, worked out from the shader; `each`
+/// `shader::Compiled::fragment(shader)`: the shader's WGSL, worked out from the shader; `each`
 /// gives each uniform's index, name and value, for the host to set.
-use som::gpu;
+use som::shader;
 
 struct Uniforms {
     pub time: f32,
@@ -15,8 +15,8 @@ fn tinted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
 }
 
 fn main() -> i32 {
-    let compiled = gpu::Compiled::fragment(tinted);
-    if compiled.wgsl != gpu::fragment(tinted) { return 1; }
+    let compiled = shader::Compiled::fragment(tinted);
+    if compiled.wgsl != shader::fragment(tinted) { return 1; }
 
     // Each uniform, with its index and name: written out per field, no list.
     let names = ["time", "count", "tint"];
@@ -24,9 +24,9 @@ fn main() -> i32 {
         let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         let fits = match value {
-            gpu::Uniform::Float(t) => i == 0 && t == 1.5,
-            gpu::Uniform::Int(n) => i == 1 && n == 7,
-            gpu::Uniform::Vec4(v) => i == 2 && v[1] == 0.5,
+            shader::Uniform::Float(t) => i == 0 && t == 1.5,
+            shader::Uniform::Int(n) => i == 1 && n == 7,
+            shader::Uniform::Vec4(v) => i == 2 && v[1] == 0.5,
             _ => false,
         };
         assert(fits);

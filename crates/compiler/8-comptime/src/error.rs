@@ -180,7 +180,7 @@ pub enum ComptimeError {
         what: &'static str,
         span: Span,
     },
-    /// A shader asked for (`gpu::fragment(f)`, …) that can't be compiled for the GPU.
+    /// A shader asked for (`shader::fragment(f)`, …) that can't be compiled for the GPU.
     Shader(som_shader::ShaderError),
 }
 

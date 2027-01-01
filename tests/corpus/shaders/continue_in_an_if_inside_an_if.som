@@ -3,9 +3,9 @@
 /// A `continue` in an `if` inside another `if`, which goes round again past what's after the
 /// outer one, is a plain WGSL loop, not a jump table: in a `while`, and in a `for`, where it
 /// goes to the step first (the loop's `continuing`).
-use som::gpu
+use som::shader
 
-fn whiles(b: &gpu::Buffer<u32>) -> u32 {
+fn whiles(b: &shader::Buffer<u32>) -> u32 {
     let mut n: u32 = 0
     let mut x = b.len as u32
     while n < 8 {
@@ -19,7 +19,7 @@ fn whiles(b: &gpu::Buffer<u32>) -> u32 {
     x
 }
 
-fn fors(b: &gpu::Buffer<u32>) -> u32 {
+fn fors(b: &shader::Buffer<u32>) -> u32 {
     let mut x = b.len as u32
     for i in 0..8 {
         if x > 5 {
@@ -32,12 +32,12 @@ fn fors(b: &gpu::Buffer<u32>) -> u32 {
 }
 
 fn main() -> i32 {
-    let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
+    let cells: shader::Buffer<u32> = shader::Buffer { id: 1, len: 4 }
     if whiles(&cells) != 18 || fors(&cells) != 18 { return 2 }
     let first = (i: usize) => whiles(&cells)
     let second = (i: usize) => fors(&cells)
-    let a = gpu::compute(&first)
-    let b = gpu::compute(&second)
+    let a = shader::compute(&first)
+    let b = shader::compute(&second)
     if a.contains(&"switch (bb)") || b.contains(&"switch (bb)") { return 1 }
     if !b.contains(&"continuing") { return 3 }
     0

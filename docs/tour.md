@@ -1027,7 +1027,7 @@ io::println("{sum(&numbers)} {last(&numbers)} {table[at]} {c.count}")   // 14 5 
 
 What a function's `@contract` says of its result is known wherever the call is used: `table[slot(13, table.len)]` needs no `let`.
 
-`@contract f(i) => i < n` is said of a parameter that's a function: what it's called with. A closure written for it knows it, so `sum_below(numbers.len, (i) => numbers[i])` needs no check. Where the function calls `f` itself, each call is proven to keep it. The graphics library says it of a kernel's index: `gpu.fill(&mut items, (i) => …)` knows `i < items.len` (but where the kernel waits at a `gpu::barrier()`, which every thread of the last group reaches).
+`@contract f(i) => i < n` is said of a parameter that's a function: what it's called with. A closure written for it knows it, so `sum_below(numbers.len, (i) => numbers[i])` needs no check. Where the function calls `f` itself, each call is proven to keep it. The graphics library says it of a kernel's index: `gpu.fill(&mut items, (i) => …)` knows `i < items.len` (but where the kernel waits at a `shader::barrier()`, which every thread of the last group reaches).
 
 `each` in a `@contract` says something of every element: `@contract each .sparse < .dense.len` holds of every position in `sparse`, skipping `none`s. Reading `.sparse[i]` gives what it says; writing a value there has to keep it true by the end of the method. Any other method that changes the list forgets it, unless it's marked `@unchanged each` (as `push`, `pop`, `clear` and `swap` are), which says it adds only what it's given.
 
@@ -1202,7 +1202,7 @@ raylib::close_window()
 Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
 ```som live
-use som::gpu
+use som::shader
 use sdl
 use wgpu
 
@@ -1211,7 +1211,7 @@ struct Waves { pub time: f32 }
 
 /// Runs on the GPU for each pixel. It's compiled to WGSL while compiling, and it's still an
 /// ordinary som function: callable, and testable, on the CPU.
-fn stripes(frag: gpu::Fragment, u: &Waves) -> Color {
+fn stripes(frag: shader::Fragment, u: &Waves) -> Color {
     let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     rgb(k, k * 0.5, 1.0 - k)
 }
@@ -1237,7 +1237,7 @@ A shader pays for all the code in it, on some GPUs even for an `if` it never tak
 ```som
 struct Ground { sea: bool, kind: u32 }
 
-fn shade(frag: gpu::Fragment, ground: &Ground) -> Color {
+fn shade(frag: shader::Fragment, ground: &Ground) -> Color {
     @variant if ground.sea { return waves(frag) }
     @variant match ground.kind { 0 => rock(frag), 1 => sand(frag), _ => grass(frag) }
 }

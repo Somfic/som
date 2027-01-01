@@ -6,7 +6,7 @@
 //! other, and tiles the screen. A pixel's number over frames is the number moved on by the golden ratio each frame, as `per_frame` does with
 //! `gradient`: a pixel's own frames are spread evenly, and its neighbours at any one frame are blue.
 
-use som::gpu
+use som::shader
 
 /// How many pixels a blue noise picture is across and down; it repeats every `BLUE` pixels.
 pub @const BLUE: i32 = 64

@@ -2,7 +2,7 @@
 
 /// A shader can capture a matrix and multiply by it: each column a `vec4` in the uniform
 /// buffer, 16 bytes apart, given to the host as `Uniform::Matrix`.
-use som::gpu;
+use som::shader;
 
 fn main() -> i32 {
     let turn = Mat4::rotation_z(0.5);
@@ -12,11 +12,11 @@ fn main() -> i32 {
         let q = squash * frag.uv;
         vec4(p.x, p.y, q.y, 1.0)
     };
-    let shader = gpu::Compiled::closure(&shade);
+    let shader = shader::Compiled::closure(&shade);
     if shader.wgsl.len == 0 { return 1; }
     shader.each(&shade, (i, name, value) => {
         match value {
-            gpu::Uniform::Matrix(m) => assert(m.count == 4 - 2 * i as i32 && m.size == 4 - i as i32),
+            shader::Uniform::Matrix(m) => assert(m.count == 4 - 2 * i as i32 && m.size == 4 - i as i32),
             _ => @impossible,
         }
     });

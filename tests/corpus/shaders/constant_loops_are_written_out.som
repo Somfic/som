@@ -4,11 +4,11 @@
 /// written out, is written out once for each value: no WGSL `loop`, so what it adds up stays in
 /// registers. One with a bound known only as it runs, or one that leaves with `continue`, stays a
 /// loop. The CPU's copy is the loop either way, and both give the same.
-use som::gpu
+use som::shader
 
 @const SIDE: i32 = 3
 
-fn square(b: &gpu::Buffer<u32>) -> i32 {
+fn square(b: &shader::Buffer<u32>) -> i32 {
     let mut sum = b.len as i32
     for y in -1..2 {
         for x in 0..SIDE { sum += x * 10 + y }
@@ -16,19 +16,19 @@ fn square(b: &gpu::Buffer<u32>) -> i32 {
     sum
 }
 
-fn listed(b: &gpu::Buffer<u32>) -> i32 {
+fn listed(b: &shader::Buffer<u32>) -> i32 {
     let mut sum = b.len as i32
     for (k, w) in [(1, 2), (3, 4), (5, 6)] { sum += k * w }
     sum
 }
 
-fn counted(b: &gpu::Buffer<u32>) -> i32 {
+fn counted(b: &shader::Buffer<u32>) -> i32 {
     let mut sum = 0
     for i in 0..b.len as i32 { sum += i }
     sum
 }
 
-fn skipping(b: &gpu::Buffer<u32>) -> i32 {
+fn skipping(b: &shader::Buffer<u32>) -> i32 {
     let mut sum = b.len as i32
     for i in 0..4 {
         if i == 2 { continue }
@@ -38,7 +38,7 @@ fn skipping(b: &gpu::Buffer<u32>) -> i32 {
 }
 
 fn main() -> i32 {
-    let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
+    let cells: shader::Buffer<u32> = shader::Buffer { id: 1, len: 4 }
     if square(&cells) != 4 + 90 || listed(&cells) != 4 + 44 || counted(&cells) != 6 || skipping(&cells) != 8 {
         return 1
     }
@@ -46,7 +46,7 @@ fn main() -> i32 {
     let second = (i: usize) => listed(&cells)
     let third = (i: usize) => counted(&cells)
     let fourth = (i: usize) => skipping(&cells)
-    if gpu::compute(&first).contains(&"loop {{") || gpu::compute(&second).contains(&"loop {{") { return 2 }
-    if !gpu::compute(&third).contains(&"loop {{") || !gpu::compute(&fourth).contains(&"loop {{") { return 3 }
+    if shader::compute(&first).contains(&"loop {{") || shader::compute(&second).contains(&"loop {{") { return 2 }
+    if !shader::compute(&third).contains(&"loop {{") || !shader::compute(&fourth).contains(&"loop {{") { return 3 }
     0
 }

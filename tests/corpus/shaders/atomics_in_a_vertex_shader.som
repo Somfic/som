@@ -1,17 +1,17 @@
 // expect: error Shader
 
 /// A vertex shader can't change an `Atomic`: WebGPU only lets a kernel or a fragment shader.
-use som::gpu;
+use som::shader;
 
 struct Corner { pub pos: Vec2 }
 struct Out { pub shade: f32 }
-struct Scene { pub seen: gpu::Atomic<u32> }
+struct Scene { pub seen: shader::Atomic<u32> }
 
-fn place(c: Corner, s: &Scene) -> gpu::Vertex<Out> {
+fn place(c: Corner, s: &Scene) -> shader::Vertex<Out> {
     if 0 < s.seen.len { s.seen.add(0, 1); }
-    gpu::Vertex { position: vec4(c.pos.x, c.pos.y, 0.0, 1.0), passed: Out { shade: 1.0 } }
+    shader::Vertex { position: vec4(c.pos.x, c.pos.y, 0.0, 1.0), passed: Out { shade: 1.0 } }
 }
 
 fn main() {
-    let source = gpu::vertex(place);
+    let source = shader::vertex(place);
 }

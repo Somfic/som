@@ -762,11 +762,11 @@ fn a_use_nothing_is_named_through_is_unused() {
     let found = unused(&[
         (
             "main.som",
-            "use som::io\nuse som::gpu\nuse shapes\nfn main() { io::println(\"{shapes::area()}\") }\n",
+            "use som::io\nuse som::shader\nuse shapes\nfn main() { io::println(\"{shapes::area()}\") }\n",
         ),
         ("shapes/lib.som", "pub fn area() -> i32 = 1\n"),
     ]);
-    assert_eq!(kinds(&found, "UnusedImport"), ["use som::gpu"]);
+    assert_eq!(kinds(&found, "UnusedImport"), ["use som::shader"]);
 }
 
 #[test]

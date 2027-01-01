@@ -79,7 +79,7 @@ impl Body<'_> {
                     message: msg![code("Shared"), " memory that isn't in a variable of its own"],
                     span: self.span.clone(),
                     label: "made here".into(),
-                    notes: advice(msg!["give it a name first, ", code("let tile: gpu::Shared<f32, 64> = gpu::shared()")]),
+                    notes: advice(msg!["give it a name first, ", code("let tile: shader::Shared<f32, 64> = shader::shared()")]),
                 });
             }
             (
@@ -114,7 +114,7 @@ impl Body<'_> {
                     "only a shader's copy for a GPU that has ray queries traces one: ask with ",
                     code("@if GPU_SUPPORTS_RAY_QUERIES { … }"),
                     ", which ",
-                    code("gpu::fragment_with_ray_queries"),
+                    code("shader::fragment_with_ray_queries"),
                     " compiles"
                 ]),
             });
@@ -141,7 +141,7 @@ impl Body<'_> {
             Stage::Compute => " outside a kernel",
         };
         Err(Problem {
-            message: msg![code(format!("gpu::{name}()")), outside],
+            message: msg![code(format!("shader::{name}()")), outside],
             span: self.span.clone(),
             label: "called here".into(),
             notes: reason(why),

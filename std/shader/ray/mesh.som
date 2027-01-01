@@ -1,6 +1,6 @@
 //! A shape's triangles and the tree over them (`Mesh`), where a ray meets a triangle, and a mesh placed in a scene.
 
-use som::gpu
+use som::shader
 
 /// A shape's triangles, and the tree over them.
 pub struct Mesh {

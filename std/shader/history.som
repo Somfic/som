@@ -8,7 +8,7 @@ use som::mem
 /// A picture of one frame (`age` 0) is only the frame there is. Two `Image`s, or two `Texture`s.
 ///
 /// ```
-/// let mut history: gpu::History<gpu::Texture<Color<Linear>>> = gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), 8)
+/// let mut history: shader::History<shader::Texture<Color<Linear>>> = shader::History::new(gpu.blank(1, 1), gpu.blank(1, 1), 8)
 /// // each frame, counted from 1:
 /// let mut step = gpu.step(&mut history, frame)   // sized; `step.fresh` is whether `step.before` is of no use
 /// // read `step.before`, write `step.now`, blending the two by `step.blend()`

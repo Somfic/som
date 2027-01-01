@@ -3,7 +3,7 @@
 /// Uniforms can hold a struct of the program's own, set by each of its fields (`camera.pos`),
 /// and arrays of vectors and of numbers, set all at once. Two to four numbers are a vector,
 /// `vec3<i32>`.
-use som::gpu;
+use som::shader;
 
 struct Camera { pub pos: Vec2, pub dir: Vec2 }
 
@@ -30,7 +30,7 @@ fn lit(frag: Fragment, u: &Uniforms) -> Color {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Compiled::fragment(lit);
+    let shader = shader::Compiled::fragment(lit);
     let names = ["camera.pos", "camera.dir", "time", "lights", "weights", "cell"];
     let lights = [vec4(0.0, 0.0, 0.0, 1.0), vec4(1.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, 0.0, 2.0)];
     let u = Uniforms {
@@ -44,19 +44,19 @@ fn main() -> i32 {
         let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         match value {
-            gpu::Uniform::Numbers(n) => {
+            shader::Uniform::Numbers(n) => {
                 let fits = (i == 3 && n.size == 4 && n.count == 3 && !n.ints)
                     || (i == 4 && n.size == 1 && n.count == 6 && !n.ints)
                     || (i == 5 && n.size == 3 && n.count == 1 && n.ints);
                 assert(fits);
             }
-            gpu::Uniform::Vec2(_) => assert(i < 2),
-            gpu::Uniform::Float(_) => assert(i == 2),
+            shader::Uniform::Vec2(_) => assert(i < 2),
+            shader::Uniform::Float(_) => assert(i == 2),
             _ => assert(false),
         }
     });
     // On the CPU too.
-    let c = lit(gpu::Fragment { uv: vec2(0.5, 0.5), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0), size: vec2(100.0, 100.0) }, &u);
+    let c = lit(shader::Fragment { uv: vec2(0.5, 0.5), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0), size: vec2(100.0, 100.0) }, &u);
     if c.r <= 0.0 { return 3; }
     0
 }

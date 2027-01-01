@@ -179,7 +179,7 @@ impl Prover<'_> {
             Expr::Borrow { expr: inner, .. } => return self.value_of(inner, subst),
             // `width()` of `fn width() -> i32 = 60;`.
             Expr::Call { .. } if let Some(n) = self.constant_call(expr) => Value::number(n),
-            // `gpu::lane()` of `@contract result < GROUP`: what's said of what it gives.
+            // `shader::lane()` of `@contract result < GROUP`: what's said of what it gives.
             Expr::Call { .. } | Expr::MethodCall { .. } => self.call_result(expr, subst)?,
             Expr::Binary {
                 op: op @ (BinOp::Add | BinOp::Subtract),

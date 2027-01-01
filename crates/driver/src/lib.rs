@@ -100,7 +100,7 @@ pub struct LeftUnproven {
     pub functions: usize,
 }
 
-/// A shader, compiled for the GPU: what a `gpu::vertex`, `gpu::fragment` or `gpu::compute` asks for.
+/// A shader, compiled for the GPU: what a `shader::vertex`, `shader::fragment` or `shader::compute` asks for.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Shader {
     /// The function's name, without its module: `stripes`.

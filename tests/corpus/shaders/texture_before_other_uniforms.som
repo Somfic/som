@@ -2,9 +2,9 @@
 
 /// A `Texture` that isn't the uniforms' last field: the fields after it are still read as
 /// themselves, and a color channel of what's sampled is read with `.r`.
-use som::gpu;
+use som::shader;
 
-struct Uniforms { pub image: gpu::Texture, pub time: f32, pub tint: Vec4 }
+struct Uniforms { pub image: shader::Texture, pub time: f32, pub tint: Vec4 }
 
 fn shaded(frag: Fragment, u: &Uniforms) -> Color {
     let c = u.image.sample(frag.uv);
@@ -12,7 +12,7 @@ fn shaded(frag: Fragment, u: &Uniforms) -> Color {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Compiled::fragment(shaded);
+    let shader = shader::Compiled::fragment(shaded);
     if shader.wgsl.len == 0 { return 1; }
     0
 }

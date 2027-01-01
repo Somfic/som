@@ -8,27 +8,27 @@ only shader language.*
 A shader is ordinary som code that runs on the GPU: for each corner of a mesh (a vertex
 shader), each pixel (a fragment shader) or each item of a buffer (a compute kernel). It's a
 closure written where it's used, or an ordinary function. Which it is, the place that asks
-for it says: `gpu::vertex(f)`, `gpu::fragment(f)` or `gpu::compute(f)` give its WGSL, and
+for it says: `shader::vertex(f)`, `shader::fragment(f)` or `shader::compute(f)` give its WGSL, and
 `wgpu`'s `Shader`, `Material` and `gpu.fill` ask for it so. It's compiled for the GPU while
 compiling, everything it calls with it, and it still runs (and can be tested) on the CPU.
 
 ## What's where
 
 - **The language** (`crates/compiler/shader`, lowering, the compile-time pass): what
-  `gpu::vertex`, `gpu::fragment` and `gpu::compute` ask for, and `@if GPU`; compiling a function and what it calls to WGSL; `each_uniform`'s
+  `shader::vertex`, `shader::fragment` and `shader::compute` ask for, and `@if GPU`; compiling a function and what it calls to WGSL; `each_uniform`'s
   body for each struct or closure; `mem::size_of<T>()`. It knows nothing of a window or a GPU
   API: what it makes is WGSL text and a way to walk the uniforms.
-- **`som::gpu`** (`std/gpu`): what shaders are written with and what a host needs, on both
-  sides. `Fragment`, `Texture`, `Buffer<T>`, `Grid`, `Cells`; `gpu::fragment(f)` and
-  `gpu::compute(f)`, a shader's WGSL (worked out while compiling); `gpu::Compiled<U>`, the WGSL
-  and a `U`'s uniforms, given to a host as `gpu::Uniform`s.
+- **`som::shader`** (`std/shader`): what shaders are written with and what a host needs, on both
+  sides. `Fragment`, `Texture`, `Buffer<T>`, `Grid`, `Cells`; `shader::fragment(f)` and
+  `shader::compute(f)`, a shader's WGSL (worked out while compiling); `shader::Compiled<U>`, the WGSL
+  and a `U`'s uniforms, given to a host as `shader::Uniform`s.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
 - **`wgpu`** (a package, not std): a host. A window and its input (SDL3) and the GPU
   (wgpu-native), both imported from their headers; `Gpu` and `Shader` load the WGSL and
   pack the uniforms; `Painter` draws flat shapes and text. It's a package of its
   own, named in a program's `@package.som` (see below), and opinionated: std has no native libraries to
-  need. Any other host could be written against `som::gpu` the same way.
+  need. Any other host could be written against `som::shader` the same way.
 
 ## A closure: what it captures are its uniforms
 
@@ -58,13 +58,13 @@ capture instead, except a `Buffer` or `Texture`, which is bound the same either 
 Each closure written out is its own shader (its own type), compiled once. `wgpu::Shader`
 loads it the first time it's drawn, which is why `Shader::empty()` is written before the loop
 and the closure inside it. `(frag) =>` needs no type: `empty()` is in an impl bounded by
-`U is fn(Fragment) -> P`, `P` a `gpu::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
+`U is fn(Fragment) -> P`, `P` a `shader::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
 part of the window instead (in pixels; `gpu.scale` is pixels to a point).
 
 ## A fragment shader function and a struct of uniforms
 
 ```som
-struct Stripes { pub time: f32, pub tint: Color, pub image: gpu::Texture }
+struct Stripes { pub time: f32, pub tint: Color, pub image: shader::Texture }
 
 fn stripes(frag: Fragment, u: &Stripes) -> Color {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
@@ -81,13 +81,13 @@ at the bottom right of what's drawn; `color`; `position`, in pixels), a `&` to a
 uniforms, or both, and gives the pixel's colour, which is blended over what's there by its
 alpha.
 
-## `gpu::Compiled<U>` and the uniforms
+## `shader::Compiled<U>` and the uniforms
 
-A `gpu::Compiled<U>` is a shader's WGSL (`wgsl`, made while compiling: `gpu::fragment(f)` costs
+A `shader::Compiled<U>` is a shader's WGSL (`wgsl`, made while compiling: `shader::fragment(f)` costs
 nothing when it runs) and the type of its uniforms, `U`: a struct, or the closure.
 `shader.each(&u, (i, name, value) => …)` calls back with each uniform's index, its name and
-its value as a `gpu::Uniform` (`Float`, `Int`, `Uint`, `Bool`, `Vec2`–`Vec4`, `Texture`,
-`Buffer`, or `Numbers` for an array or an integer vector). It's `gpu::each_uniform`, whose
+its value as a `shader::Uniform` (`Float`, `Int`, `Uint`, `Bool`, `Vec2`–`Vec4`, `Texture`,
+`Buffer`, or `Numbers` for an array or an integer vector). It's `shader::each_uniform`, whose
 body the compiler writes for each `U` (`crates/compiler/6-lower/src/uniforms.rs`): a
 struct's fields, going into the program's own structs among them, or a closure's captures;
 each value made with `Uniform::from(&field)`. No list, no loop.
@@ -123,7 +123,7 @@ array among them in the function's own memory for each pixel.
 ## Meshes: a vertex shader and what it passes on
 
 A vertex shader runs for each corner of a mesh. It takes a struct of the corner's numbers
-and may take a `&` to a struct of uniforms; it gives a `gpu::Vertex<S>`: where the corner
+and may take a `&` to a struct of uniforms; it gives a `shader::Vertex<S>`: where the corner
 lands, in clip space, and `passed`, an `S` of the program's own. The fragment shader drawn
 with it takes that `S`, each field blended between the triangle's corners for the pixel:
 
@@ -131,9 +131,9 @@ with it takes that `S`, each field blended between the triangle's corners for th
 struct Corner { pub pos: Vec3, pub normal: Vec3 }
 struct Surface { pub world: Vec3, pub normal: Vec3 }
 
-fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
+fn place(c: Corner, s: &Scene) -> shader::Vertex<Surface> {
     let world = s.model * vec4(c.pos, 1.0)
-    gpu::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: … } }
+    shader::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: … } }
 }
 
 fn shade(surface: Surface, s: &Scene) -> Color<Linear> { … }
@@ -153,17 +153,17 @@ shader takes: a mismatch is a type error. Both take the same uniforms.
 - **What's passed on** is the same: numbers and vectors. Each field is `@location(i)` of
   `SomVaryings`, declared alike in both modules, since both are made from `S`. Integers are
   taken from the first corner (`@interpolate(flat)`) rather than blended.
-- **The two modules** are compiled apart, `gpu::vertex(place)` and `gpu::fragment(shade)`: a
+- **The two modules** are compiled apart, `shader::vertex(place)` and `shader::fragment(shade)`: a
   vertex module with `vs_main`, and a fragment module with `fs_main` taking `SomVaryings`. A
   fragment shader taking a `Fragment` instead keeps its own vertex shader, over a rectangle.
 - **Depth**: `wgpu` keeps a depth buffer the size of the window, cleared by the first
   `Material` drawn each frame, so nearer pixels hide those behind.
 
-### Both written as closures: `gpu::Shaders`
+### Both written as closures: `shader::Shaders`
 
 A vertex shader and a fragment shader can both be closures, written where they're drawn, as
-a `gpu::Shaders { vertex, fragment }`. What each captures are the uniforms of both: each is
-compiled, `gpu::vertex(&shaders)` and `gpu::fragment(&shaders)`, declaring one `SomUniforms`
+a `shader::Shaders { vertex, fragment }`. What each captures are the uniforms of both: each is
+compiled, `shader::vertex(&shaders)` and `shader::fragment(&shaders)`, declaring one `SomUniforms`
 of the vertex shader's captures and then the fragment shader's, and `each_uniform(&shaders, …)`
 gives them in that order, so the two modules read one buffer:
 
@@ -172,8 +172,8 @@ let mut lit = wgpu::Material::closures()
 while window.frame() {
     let camera = view_projection(time)
     let tint = vec3(1.0, 0.6, 0.3)
-    lit.draw(&mut gpu, wgpu::SCREEN, &ball, gpu::Shaders {
-        vertex: (c: Corner) => gpu::Vertex { position: camera * vec4(c.pos, 1.0), passed: c.normal }
+    lit.draw(&mut gpu, wgpu::SCREEN, &ball, shader::Shaders {
+        vertex: (c: Corner) => shader::Vertex { position: camera * vec4(c.pos, 1.0), passed: c.normal }
         fragment: (normal: Vec3) => {
             let lit = normal.dot(sun).max(0.0)
             rgb(tint.x * lit, tint.y * lit, tint.z * lit)
@@ -200,8 +200,8 @@ that kind:
 |---|---|
 | a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
 | light, `Color<A, Linear>` | a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
-| any `T` a texture reads | a `&mut gpu::Texture<T, S>` of the same `T` (`gpu.blank`), kept as numbers; an opaque colour to one of the translucent colour too, its alpha then 1 where it's drawn |
-| a struct `T` | a `&mut gpu::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
+| any `T` a texture reads | a `&mut shader::Texture<T, S>` of the same `T` (`gpu.blank`), kept as numbers; an opaque colour to one of the translucent colour too, its alpha then 1 where it's drawn |
+| a struct `T` | a `&mut shader::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
 | `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
 
 So a material drawn where it can't draw, light to the screen, or to an image of other items,
@@ -223,18 +223,18 @@ draw to it each frame clears it (`gpu.clear(&texture)` for the next). A shader r
 texture, `sample(uv)`, or `get(p)` for a pixel as it is:
 
 ```som
-let mut light: gpu::Texture<Color<Translucent, Linear>> = gpu.blank_multisampled(width, height)
+let mut light: shader::Texture<Color<Translucent, Linear>> = gpu.blank_multisampled(width, height)
 lit.draw(&mut gpu, &mut light, &mesh, uniforms)
 gpu.fill(&mut picture, (p) => light.get(p))
 ```
 
 ### Draws the GPU counts
 
-`draw_counted` draws a mesh as many times as the first item of a `gpu::Atomic<u32>` says when
+`draw_counted` draws a mesh as many times as the first item of a `shader::Atomic<u32>` says when
 the GPU gets to the draw: a number a kernel worked out, never read back. The particles do: the
 step kernel adds each particle alive after it to a list, `alive.set(alive_count.add(0, 1), i)`,
 and the sprites are drawn `alive_count` times, each reading which particle it is from the list
-by `gpu::instance()`, so a dead slot costs nothing:
+by `shader::instance()`, so a dead slot costs nothing:
 
 ```som
 sprites.draw_counted(&mut gpu, &mut target, &square, Sprites { alive: pool.alive.plain(), … }, &pool.alive_count)
@@ -281,11 +281,11 @@ smooth to rough, metal and not, all in som.
 
 A kernel is a closure given an index, `(i) => …`, run on the GPU once for each item of the
 buffer it fills, giving that item. What it captures are its uniforms, as a shader's are, and
-a `gpu::Buffer<T>` among them is read with `get`:
+a `shader::Buffer<T>` among them is read with `get`:
 
 ```som
-let input = gpu.upload(&numbers)                 // a gpu::Buffer<f32>
-let mut output: gpu::Buffer<f32> = gpu.buffer(1000)
+let input = gpu.upload(&numbers)                 // a shader::Buffer<f32>
+let mut output: shader::Buffer<f32> = gpu.buffer(1000)
 gpu.fill(&mut output, (i) => input.get(i) * 2.0 + 1.0)
 gpu.read(&output, &mut back)
 ```
@@ -298,7 +298,7 @@ Two buffers a kernel goes back and forth between, reading one and filling the ot
 swapped with `mem::swap(&mut now, &mut next)`.
 
 `gpu.read` waits for the GPU to finish everything it's been given. What's read every frame
-is read without waiting instead: `gpu.read_later(&buffer)` starts a `gpu::Reading`, after the
+is read without waiting instead: `gpu.read_later(&buffer)` starts a `shader::Reading`, after the
 work given so far, and `gpu.take(reading, &mut into)` copies it out once the GPU's done.
 Taking gives the reading up: it's given back while the GPU isn't done, and `none` once it's
 copied out, so a reading can't be taken twice. What's taken is a frame or so old, and later
@@ -317,7 +317,7 @@ way. Each invocation only sees its own item, so they can all run at once. One th
 other items of the buffer, like `example/life`'s step reading a cell's neighbours, fills
 another buffer instead.
 
-For pixels or a board's cells there's `gpu::Image<T>`, `gpu.image(W, H)`: `width` × `height`
+For pixels or a board's cells there's `shader::Image<T>`, `gpu.image(W, H)`: `width` × `height`
 items, row after row. `fill` and `update` of an image give the kernel each item's position, a
 `Vec2i` column and row, instead of its index (`(p) => …`, `(p, item) => …`), and an image a
 kernel or shader captures is read with `get(p)` or `get(x, y)`, or at a fragment's `uv` with
@@ -327,7 +327,7 @@ a kernel or shader too (`image.width as f32`), to find a place in it, as a kerne
 where a surface was a frame before does:
 
 ```som
-let mut now: gpu::Image<i32> = gpu.image(W, H)
+let mut now: shader::Image<i32> = gpu.image(W, H)
 step.fill(&mut gpu, &mut next, (p) => {
     let left = now.get((p.x + W as i32 - 1) % W as i32, p.y)
     …
@@ -344,14 +344,14 @@ uniform.
 
 ### Atomics: many runs changing the same place
 
-A `gpu::Atomic<T>`, `gpu.atomics(len)`, is `len` `u32`s, `i32`s or `f32`s that many runs of a kernel
+A `shader::Atomic<T>`, `gpu.atomics(len)`, is `len` `u32`s, `i32`s or `f32`s that many runs of a kernel
 change at once, each change whole, so none is lost to another made at the same moment, as it
 would be in a `Buffer`: `add`, `sub`, `min`, `max`, `and_bits`, `or_bits`, `xor_bits` and
 `exchange`, each giving the item as it was, and `get` and `set`. A kernel that only does this
 gives nothing, and is run a number of times with `each`:
 
 ```som
-let counts: gpu::Atomic<u32> = gpu.atomics(256)
+let counts: shader::Atomic<u32> = gpu.atomics(256)
 gpu.each(pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1) })
 gpu.read(&counts.plain(), &mut histogram)
 gpu.clear(&mut counts)
@@ -381,8 +381,8 @@ one:
 
 ```som
 struct Cells {
-    pub light: gpu::Atomic<f32>,
-    pub shadow: gpu::Atomic<f32>,
+    pub light: shader::Atomic<f32>,
+    pub shadow: shader::Atomic<f32>,
 }
 
 fn splat(cells: &Cells, i: usize, light: f32) {
@@ -394,28 +394,28 @@ gpu.each(BODIES, (i) => splat(&cells, place(i), 0.5))
 
 ### Groups: shared memory and barriers
 
-A kernel's threads run in groups of `gpu::GROUP`, 64. `gpu::lane()` is a thread's place in its
-group and `gpu::group()` the group's. Memory a group shares, `gpu::Shared<T, N>`, is made in
-the kernel with `gpu::shared()`, and read and set with `get` and `set`; `gpu::barrier()` waits
+A kernel's threads run in groups of `shader::GROUP`, 64. `shader::lane()` is a thread's place in its
+group and `shader::group()` the group's. Memory a group shares, `shader::Shared<T, N>`, is made in
+the kernel with `shader::shared()`, and read and set with `get` and `set`; `shader::barrier()` waits
 for every thread of the group to get there, and for what each set before it to be there for
 all. So a group can fetch a tile of a buffer together, a thread an item, and then each read
 all of it, rather than every thread reading every item from the buffer:
 
 ```som
 step.fill(&mut gpu, &mut next, (i) => {
-    let tile: gpu::Shared<Vec2, 64> = gpu::shared()
+    let tile: shader::Shared<Vec2, 64> = shader::shared()
     let mut pull = vec2(0.0, 0.0)
-    for t in 0..(BODIES / gpu::GROUP) {
-        tile.set(gpu::lane(), bodies.get(t * gpu::GROUP + gpu::lane()).pos)
-        gpu::barrier()
-        for j in 0..gpu::GROUP { pull = pull + pulled_by(me, tile.get(j)) }
-        gpu::barrier()
+    for t in 0..(BODIES / shader::GROUP) {
+        tile.set(shader::lane(), bodies.get(t * shader::GROUP + shader::lane()).pos)
+        shader::barrier()
+        for j in 0..shader::GROUP { pull = pull + pulled_by(me, tile.get(j)) }
+        shader::barrier()
     }
     …
 })
 ```
 
-Each `gpu::shared()` is a `var<workgroup>` array of its own; a function given a `&` to one is
+Each `shader::shared()` is a `var<workgroup>` array of its own; a function given a `&` to one is
 bound to it, as to a captured buffer. A kernel that waits at a barrier runs for every thread
 of each group, the last group's past the end too, so all reach it; only the items there are
 are stored. (One run with `each` gets indexes up to the group's end: check them.)
@@ -428,17 +428,17 @@ those or set where only some threads go), and a barrier, or a call to a function
 one, where a branch whose condition varies decides whether it runs (before the paths join;
 an early `return` too) is an error, at the barrier.
 
-`gpu::tiled(&items, start, (acc, j, item) => …)` does that dance for any buffer: it goes
+`shader::tiled(&items, start, (acc, j, item) => …)` does that dance for any buffer: it goes
 through every item in order, each tile fetched by the group together, folding what `step`
 works out from `start`, and it handles a last tile that isn't full. Given a `pick` too,
-`gpu::tiled(&items, pick, start, step)`, the tile holds only what `pick` makes of each item, so
+`shader::tiled(&items, pick, start, step)`, the tile holds only what `pick` makes of each item, so
 less is fetched and kept; `example/nbody` shares only each body's position and mass this way,
 and it's faster than its hand-written tiles were (2.6 ms against 2.9 for 8192 bodies). Every
 thread of the group has to call it, as it waits at barriers.
 
 ```som
 let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
-let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other))
+let pull = shader::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other))
 ```
 
 A kernel is timed by running it through a `wgpu::Span`, kept from frame to frame:
@@ -458,7 +458,7 @@ the GPU refuses (a buffer is either read or written in one dispatch), is stopped
 run, with "a kernel can't read the buffer it fills": through a copy, the borrow checker
 can't see it, as it can't for a texture drawn to and read in one draw.
 
-`gpu::compute(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
+`shader::compute(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
 at `i` for each `i` below the buffer's length (or a function, taking the
 index, the item if it updates, and a `&` to a struct of uniforms). A shader can capture a buffer too: `example/life`
 steps the Game of Life with kernels and draws it with a shader, all reading buffers that
@@ -496,7 +496,7 @@ The window is another package's, [`sdl`](https://github.com/som-language/sdl) (`
 width, height)` opens it, and `wgpu::Gpu::open(&window)` the GPU that draws to it (`brew install
 wgpu-native`; for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
 `wgpu-native`, the fork the flake builds too). Neither needs the other: the window is a
-`gpu::Window`, a trait in `som::gpu` that says what the system calls it and how big it is, and
+`window::Surface`, a trait in `som::shader` that says what the system calls it and how big it is, and
 `Gpu::headless()` is a GPU with no window at all. Each frame is `window.frame()` (false once it's
 closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present()`. Also:
 
@@ -519,7 +519,7 @@ still slow it down. `@variant` before an `if` or a `match` has a version compile
 @Copy
 struct Ground { sea: bool, kind: u32, time: f32 }
 
-fn shade(frag: gpu::Fragment, ground: &Ground) -> Color {
+fn shade(frag: shader::Fragment, ground: &Ground) -> Color {
     @variant if ground.sea { return waves(frag, ground.time) }
     @variant match ground.kind {
         0 => rock(frag)
@@ -585,11 +585,11 @@ something else, so it's said and left as it was, as is a shader added or one no 
 for; code the CPU runs isn't swapped at all. A save with an error shows the error, and the
 program goes on as it was.
 
-How: the program is built with each function that gives a shader's source (`gpu::fragment(f)`
+How: the program is built with each function that gives a shader's source (`shader::fragment(f)`
 and the rest) noting it under a name that doesn't move with the lines, `main.shade` (its file's
 and its function's, or `main.closure`, `main.closure_2` for closures, in the order they're
 written). `som run` writes each new source into `.build/hot/<name>.wgsl` beside the program,
-then the count of swaps into `generation`. A host asks `gpu::current(source)` each time it
+then the count of swaps into `generation`. A host asks `shader::current(source)` each time it
 draws, with the source it has: the newest swapped in for that shader, at the same place until
 the next is, so a host that keeps its pipelines by where their source is makes a new one then.
 Outside `--hot` it's `source` itself. `wgpu`'s `Material`, `Shader` and kernels ask; the
@@ -633,7 +633,7 @@ WGSL's own; on the CPU, ordinary code.
   from the top left, `frag.from_middle` from the middle, and `frag.centered` from -1 to 1 up
   the height with the width kept square: a ray through it is `vec3(frag.centered, -1.0)`, and
   no `aspect` uniform is needed.
-- **A fragment shader gives** a colour (`gpu::Pixel`), in the space of what it's drawn to: a
+- **A fragment shader gives** a colour (`shader::Pixel`), in the space of what it's drawn to: a
   screen colour (`Color`) for the window and pictures shown as they are, light
   (`Color<Linear>`) for a 16-bit float target a renderer adds light up in. An opaque one is
   drawn with an alpha of 1; a `Color<Translucent>` or `Color<Linear, Translucent>` is blended
@@ -651,7 +651,7 @@ WGSL's own; on the CPU, ordinary code.
 
 ## Areas: a width × height of anything kept row after row
 
-`gpu::Area { width, height }` is the shape of items kept row after row in something one long,
+`shader::Area { width, height }` is the shape of items kept row after row in something one long,
 a `Buffer`, an `Atomic`, or a struct of them all read at the same index:
 `area.index(x, y)` (or `index(at: Vec2i)`) is the index of a column and row, `none` off the
 edge; `area.around(p)` the four items round a point, where item `(x, y)`'s middle is at
@@ -693,26 +693,26 @@ operations are std's own code, translated like any other.
 
 ## Textures
 
-A `gpu::Texture` among the uniforms is a texture to sample: `u.image.sample(uv)` gives its
+A `shader::Texture` among the uniforms is a texture to sample: `u.image.sample(uv)` gives its
 colour at `uv` (each from 0 to 1), and `get(p)` its pixel at column and row `p`, unfiltered.
-`Texture<T, S>` says what a shader reads a pixel as, `T`, a `gpu::Texel` (`Color`,
+`Texture<T, S>` says what a shader reads a pixel as, `T`, a `shader::Texel` (`Color`,
 `Color<Translucent>`, the default, `Color<Linear>`, `f32`, `Vec2`, `Vec4`), and how it's kept,
-`S`: `gpu::Byte` (each channel a byte from 0 to 1), `gpu::Half` and `gpu::Float` (16- and
-32-bit floats), as many channels as `T` has; `gpu::Rgb10A2`, 10 bits for each of a colour's channels and 2 for its alpha in 4 bytes, for a `Color`, `Color<Translucent>` or `Vec4` from 0 to 1 that wants finer steps than a byte's (a packed normal), alpha in four steps, drawn to but not stored to by a kernel; a mask in one byte is `Texture<f32, gpu::Byte>` and a pair of halves `Texture<Vec2, gpu::Half>`; or, for a picture loaded, compressed in blocks of 4
-by 4 pixels: `gpu::Bc1` (a `Color` or `Vec4`), `Bc3` (with alpha), `Bc4` (an `f32`), `Bc5` (a
+`S`: `shader::Byte` (each channel a byte from 0 to 1), `shader::Half` and `shader::Float` (16- and
+32-bit floats), as many channels as `T` has; `shader::Rgb10A2`, 10 bits for each of a colour's channels and 2 for its alpha in 4 bytes, for a `Color`, `Color<Translucent>` or `Vec4` from 0 to 1 that wants finer steps than a byte's (a packed normal), alpha in four steps, drawn to but not stored to by a kernel; a mask in one byte is `Texture<f32, shader::Byte>` and a pair of halves `Texture<Vec2, shader::Half>`; or, for a picture loaded, compressed in blocks of 4
+by 4 pixels: `shader::Bc1` (a `Color` or `Vec4`), `Bc3` (with alpha), `Bc4` (an `f32`), `Bc5` (a
 `Vec2`: a normal map's x and y). Left out, `S` is `T`'s own: bytes for colours a screen shows,
 `Half` for light, `Float` for numbers, as the CPU has them. A picture loaded with
 `gpu.load(path)` or `gpu.texture_of(&picture)` is kept as its type says,
-`let stone: gpu::Texture<Color, gpu::Bc1> = gpu.load("stone.png")?`, as bytes where the GPU
+`let stone: shader::Texture<Color, shader::Bc1> = gpu.load("stone.png")?`, as bytes where the GPU
 has no blocks; one whose kind is found out when it's loaded, a model's, is a
-`Texture<T, gpu::Chosen>` from `gpu.load_as(path, gpu::Stored::Bc5)`. It's bound on its own, used where it's named, since WGSL
-can't put a texture in a struct; helpers take a `&gpu::Texture`. A struct of the program's own
+`Texture<T, shader::Chosen>` from `gpu.load_as(path, shader::Stored::Bc5)`. It's bound on its own, used where it's named, since WGSL
+can't put a texture in a struct; helpers take a `&shader::Texture`. A struct of the program's own
 among the uniforms can hold one, and reading it there reads the binding. One of the uniforms can't be
 kept in a variable, and only the GPU samples one: on the CPU, `sample` fails. A struct the uniforms hold twice can't have its texture read, which is said
 where it's read.
 
 **In a buffer.** A texture among the uniforms is bound on its own, and there's room for 48 of those and buffers together. One
-anywhere else, in the items of a `gpu::Buffer`, passed on by a vertex shader, kept in a variable from either, is its `id`, width
+anywhere else, in the items of a `shader::Buffer`, passed on by a vertex shader, kept in a variable from either, is its `id`, width
 and height, and is found by its `id` in one list of every picture loaded: `materials.clamped(i).colour.sample_smooth(uv)`. So a
 buffer of materials holds as many as it likes, each pixel can pick its own, and nothing is bound for each. `sample_smooth` wants one
 texture for a whole triangle. A texture of nought is a white pixel. In WGSL the list is `som_textures`, a
@@ -721,15 +721,15 @@ the host to bind it. It's of pictures loaded: not of textures drawn to, nor of w
 that holds a texture is among the uniforms or in a buffer, not both in one shader.
 
 **Written by a kernel.** `texture.written()` is the texture for a kernel (or a fragment
-shader) to store to, a `gpu::Written<T, S>`: `out.set(p, value)` makes pixel `p` `value`, and
+shader) to store to, a `shader::Written<T, S>`: `out.set(p, value)` makes pixel `p` `value`, and
 past an edge does nothing. It has no `get`: a pass writes a texture or reads it, never both,
 as WebGPU has it, and binding one both ways stops the program. Only a texture kept as a kernel
-can write it has `written()`, `S: gpu::Writable<T>`: four channels of bytes or halves, or floats
-of any, made by `gpu.blank`. A mask in one byte, `Texture<f32, gpu::Byte>`, has none, and is
+can write it has `written()`, `S: shader::Writable<T>`: four channels of bytes or halves, or floats
+of any, made by `gpu.blank`. A mask in one byte, `Texture<f32, shader::Byte>`, has none, and is
 drawn to instead.
 
 ```
-let light: gpu::Texture<Color<Linear>> = gpu.blank(w, h)
+let light: shader::Texture<Color<Linear>> = gpu.blank(w, h)
 let lit = light.written()
 gpu.each((w * h) as usize, (i) => {
     let p = vec2i(i as i32 % w, i as i32 / w)
@@ -740,19 +740,19 @@ gpu.each((w * h) as usize, (i) => {
 
 **A struct of textures.** A material whose fragment shader gives a struct draws each field to a
 texture of its own, at once, when they're the fields of a struct marked `@Targets`, with one
-`gpu::DepthMap` among them for the depths the draw is tested against. Each texture is kept as its
-own `Texture<T, S>` says (`Texture<Vec2, gpu::Half>`, `Texture<f32, gpu::Byte>`,
-`Texture<Color<Translucent>, gpu::Rgb10A2>`), and has no depth of its own. The fields of what the
+`shader::DepthMap` among them for the depths the draw is tested against. Each texture is kept as its
+own `Texture<T, S>` says (`Texture<Vec2, shader::Half>`, `Texture<f32, shader::Byte>`,
+`Texture<Color<Translucent>, shader::Rgb10A2>`), and has no depth of its own. The fields of what the
 fragment shader gives go to the textures in the order the struct has them, which is checked the
 first time it's drawn: how many, and how many numbers each is (a colour of three goes to a texture of
-four). A `Texture<u32>` is kept as 32-bit unsigned integers (`gpu::Unsigned`) and a `Texture<i32>`, `<Vec2i>` or `<Vec4i>` as signed ones (`gpu::Signed`), which a fragment shader gives as a `u32`, `i32`, `Vec2i` or `Vec4i`: for what is packed into bits and read back exactly with `get`; they aren't sampled. The depth map of a struct of textures is *reversed* (`DepthMap::reversed`): the greater depth is the nearer, 0 is what's not drawn, and a vertex shader gives it by `Camera::clip_reversed`. Floats are finest near 0, so a far depth keeps its fineness, which a depth that is 0 at the near plane and 1 at the far doesn't (the depth maps of `gpu.depth_map`, which a shadow map is, are that).
+four). A `Texture<u32>` is kept as 32-bit unsigned integers (`shader::Unsigned`) and a `Texture<i32>`, `<Vec2i>` or `<Vec4i>` as signed ones (`shader::Signed`), which a fragment shader gives as a `u32`, `i32`, `Vec2i` or `Vec4i`: for what is packed into bits and read back exactly with `get`; they aren't sampled. The depth map of a struct of textures is *reversed* (`DepthMap::reversed`): the greater depth is the nearer, 0 is what's not drawn, and a vertex shader gives it by `Camera::clip_reversed`. Floats are finest near 0, so a far depth keeps its fineness, which a depth that is 0 at the near plane and 1 at the far doesn't (the depth maps of `gpu.depth_map`, which a shadow map is, are that).
 
 ```
 @Targets
 struct Surfaces {
-    pub depth: gpu::DepthMap
-    pub normal: gpu::Texture<Vec2, gpu::Half>
-    pub rough: gpu::Texture<f32, gpu::Byte>
+    pub depth: shader::DepthMap
+    pub normal: shader::Texture<Vec2, shader::Half>
+    pub rough: shader::Texture<f32, shader::Byte>
 }
 let mut surfaces: Surfaces = gpu.targets(width, height)    // gpu.fit_targets(&mut surfaces) each frame
 material.draw(gpu, &mut surfaces, &mesh, uniforms)         // the first draw of a frame clears all of it
@@ -782,13 +782,13 @@ from binding 3.
 
 ## Grids: the same data on both sides
 
-`gpu::Grid` is a grid of numbers from 0 to 255, `Grid::of(w, h, &cells)`, kept on the CPU and
+`shader::Grid` is a grid of numbers from 0 to 255, `Grid::of(w, h, &cells)`, kept on the CPU and
 loaded onto the GPU as `grid.texture` (`gpu.load_grid(&mut grid)`, a pixel per cell, the
-number its red). Both a `Grid` and a `Texture` are `gpu::Cells`, with `cell(x, y)` (0
-outside), so code written for any `M: gpu::Cells` runs on both:
+number its red). Both a `Grid` and a `Texture` are `shader::Cells`, with `cell(x, y)` (0
+outside), so code written for any `M: shader::Cells` runs on both:
 
 ```som
-fn raycast<M is gpu::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit { … map.cell(x, y) … }
+fn raycast<M is shader::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit { … map.cell(x, y) … }
 
 raycast(&g.level, a, dir)          // the game: line of sight, against its Grid
 raycast(&u.map, u.camera.pos, ray) // the shader: the same function, on the texture
@@ -811,14 +811,14 @@ pub fn sin(rads: f32) -> f32 {
 
 What can run where is worked out over the call graph by the same check as for OSes
 (`driver/src/targets.rs`): a function named where a shader is asked for,
-`gpu::fragment(chatty)`, has to run on the GPU, so one that reaches
+`shader::fragment(chatty)`, has to run on the GPU, so one that reaches
 `c::printf` is reported with the chain, `chatty → helper → println → c::printf`, and calling
 `wgsl::floor` from `main` is reported as not available on `macos`. A function passed on to be
 asked for in generic code, as `Material::new(vertex, fragment)` does, isn't seen by it: the
 shader compiler says what it can't compile, without the chain.
 
 Unlike an OS `@if`, `@if GPU` isn't decided while loading, because a shader is compiled for
-both in one build: for the GPU by `gpu::fragment` (or `vertex`, or `compute`), and for the CPU as an ordinary function.
+both in one build: for the GPU by `shader::fragment` (or `vertex`, or `compute`), and for the CPU as an ordinary function.
 Both branches are resolved and type-checked (`Ast::gpu_ifs`); lowering makes a GPU copy of
 each function a shader reaches (`Mir::gpu`), taking the GPU's branch there and the other
 branch in the CPU's copy. C codegen leaves the GPU copies out. On the GPU, an OS `@if` takes
@@ -838,7 +838,7 @@ which calls:
 
 ## How it's compiled (`crates/compiler/shader`)
 
-`gpu::vertex`, `gpu::fragment` and `gpu::compute` are standard library functions the
+`shader::vertex`, `shader::fragment` and `shader::compute` are standard library functions the
 compile-time interpreter recognises (`Mir::wgsl`): lowering records which shader each instance
 is for, and which stage the request says it is (`Mir::stages`), because a
 function passed by name holds no value. The driver compiles each with
@@ -851,7 +851,7 @@ The translation is MIR → WGSL, function by function:
 | struct / enum / optional / range | struct (an enum's tag is a `u32`; its members most aligned first, since its layout is the GPU's own) |
 | `Vector<N, T>`, `[T; 2..4]` | WGSL's own `vecN<T>`; std's `+ - * /` (of two vectors, or a vector and a number either way round), `.x`/`.xy`…, `magnitude`, `normalized` are WGSL's operators, swizzles, `length` and `normalize`; `vec3(0.5)` is `vec3<f32>(0.5)`; `dot`, `cross`, `mix`, `clamp`, `min`, `max`, `abs`, `pow`, `sqrt`, `floor`, `ceil`, `fract`, `exp`, `sin` and `cos` are WGSL's functions, given vectors for a number where WGSL wants them |
 | `[T; N]` | `array<T, N>` |
-| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `gpu::fragment(f)` needs while constants are still being worked out is worked out first |
+| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `shader::fragment(f)` needs while constants are still being worked out is worked out first |
 | `&T` param | `T` (a copy: nothing changes it during the call) |
 | `&mut T` param | `ptr<function, T>`, given `&place` and read through `(*p)` |
 | local reference | the place it refers to, written out; indexes it reads are copied where it's made |
@@ -860,11 +860,11 @@ The translation is MIR → WGSL, function by function:
 
 ## Not yet
 
-- A vertex shader without a fragment shader written as a closure; `gpu::Shaders` drawn to
+- A vertex shader without a fragment shader written as a closure; `shader::Shaders` drawn to
   depths.
 - Index buffers of `u16`s, more than one vertex buffer; a number of draws the GPU counts, in place of leaving some
   of a list's out (`choose`).
-- The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).
+- The facing in a fragment shader taking what's passed on (the pixel is `shader::pixel()`).
 
 ## Next
 

@@ -2,11 +2,11 @@
 
 /// A depth map is a `texture_depth_2d_array`, compared with a sampler of its own at binding 3:
 /// which moves the textures bound after it on by one, and only where there's a depth map.
-use som::gpu
+use som::shader
 
 struct Light {
-    pub shadows: gpu::DepthMap,
-    pub picture: gpu::Texture,
+    pub shadows: shader::DepthMap,
+    pub picture: shader::Texture,
     pub bias: f32,
 }
 
@@ -18,7 +18,7 @@ fn shade(frag: Fragment, light: &Light) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(shade)
+    let wgsl = shader::fragment(shade)
     if !wgsl.contains(&"texture_depth_2d_array") { return 1 }
     if !wgsl.contains(&"@group(0) @binding(3) var som_sampler_compare: sampler_comparison;") { return 2 }
     if !wgsl.contains(&"textureSampleCompareLevel(") { return 3 }

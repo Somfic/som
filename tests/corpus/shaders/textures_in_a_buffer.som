@@ -1,22 +1,22 @@
 // expect: exit 0
 
-/// A `gpu::Texture` that isn't one of the uniforms, but in a buffer's items or what a vertex shader passes on, is read from
+/// A `shader::Texture` that isn't one of the uniforms, but in a buffer's items or what a vertex shader passes on, is read from
 /// the one list of them by its number: in a kernel too, kept in a variable, and given to a function. One that is, is bound on its own.
-use som::gpu
+use som::shader
 
 @Copy
-struct Look { pub colour: gpu::Texture, pub rough: gpu::Texture<f32, gpu::Bc4>, pub strength: f32 }
+struct Look { pub colour: shader::Texture, pub rough: shader::Texture<f32, shader::Bc4>, pub strength: f32 }
 
 struct Corner { pub position: Vec2, pub look: u32 }
 
 struct Passed { pub uv: Vec2, pub look: u32 }
 
 /// Both ways: `t` is one bound, or one of the list.
-fn red(t: &gpu::Texture, uv: Vec2) -> f32 = t.sample(uv).r * t.width as f32
+fn red(t: &shader::Texture, uv: Vec2) -> f32 = t.sample(uv).r * t.width as f32
 
-struct Drawn { pub looks: gpu::Buffer<Look>, pub bound: gpu::Texture }
+struct Drawn { pub looks: shader::Buffer<Look>, pub bound: shader::Texture }
 
-fn corner(c: Corner, d: &Drawn) -> gpu::Vertex<Passed> = gpu::Vertex {
+fn corner(c: Corner, d: &Drawn) -> shader::Vertex<Passed> = shader::Vertex {
     position: vec4(c.position, 0.0, 1.0)
     passed: Passed { uv: c.position, look: c.look }
 }
@@ -33,9 +33,9 @@ fn surface(p: Passed, d: &Drawn) -> Color<Translucent> {
 fn count(text: &string, part: string) -> usize = text.split(&part).len - 1
 
 fn main() -> i32 {
-    let looks: gpu::Buffer<Look> = gpu::Buffer { id: 1, len: 4 }
-    let wgsl = gpu::fragment(surface)
-    if gpu::vertex(corner).contains(&"som_textures") { return 7 }
+    let looks: shader::Buffer<Look> = shader::Buffer { id: 1, len: 4 }
+    let wgsl = shader::fragment(surface)
+    if shader::vertex(corner).contains(&"som_textures") { return 7 }
     if !wgsl.contains(&"binding_array<texture_2d<f32>>") { return 1 }
     if !wgsl.contains(&"// textures\n") { return 2 }
     if count(&wgsl, "var som_sampler:") != 1 { return 3 }
@@ -43,16 +43,16 @@ fn main() -> i32 {
     if count(&wgsl, "texture_2d<f32>") != 2 { return 8 }
 
     // Nothing bound but the buffer: the samplers are declared for the list.
-    let alone = gpu::fragment(&(frag: Fragment) => looks.clamped(0).colour.sample(frag.uv))
+    let alone = shader::fragment(&(frag: Fragment) => looks.clamped(0).colour.sample(frag.uv))
     if count(&alone, "var som_sampler:") != 1 { return 4 }
 
     // One captured is bound, and needs no list.
-    let first: gpu::Texture = gpu::Texture { id: 3, width: 1, height: 1 }
-    let captured = gpu::fragment(&(frag: Fragment) => first.sample(frag.uv))
+    let first: shader::Texture = shader::Texture { id: 3, width: 1, height: 1 }
+    let captured = shader::fragment(&(frag: Fragment) => first.sample(frag.uv))
     if captured.contains(&"som_textures") { return 9 }
 
     // A kernel.
-    let kernel = gpu::compute(&(i: usize) => {
+    let kernel = shader::compute(&(i: usize) => {
         let look = looks.clamped(i)
         look.colour.get(vec2i(look.colour.width - 1, 0)).r
             + look.colour.sample_grad(vec2(0.5, 0.5), vec2(0.1, 0.0), vec2(0.0, 0.1)).g
@@ -60,7 +60,7 @@ fn main() -> i32 {
     if !kernel.contains(&"som_textures") { return 5 }
 
     // One that reads none has no list.
-    let plain = gpu::fragment(&(frag: Fragment) => vec4(frag.uv.x, 0.0, 0.0, 1.0))
+    let plain = shader::fragment(&(frag: Fragment) => vec4(frag.uv.x, 0.0, 0.0, 1.0))
     if plain.contains(&"som_textures") || plain.contains(&"// textures\n") { return 6 }
     0
 }

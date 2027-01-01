@@ -251,7 +251,7 @@ impl Machine<'_, '_> {
 }
 
 impl Machine<'_, '_> {
-    /// `gpu::fragment(f)`, `gpu::vertex(f)` or `gpu::compute(f)`: its WGSL source, as text, into `dest`.
+    /// `shader::fragment(f)`, `shader::vertex(f)` or `shader::compute(f)`: its WGSL source, as text, into `dest`.
     fn shader_source(
         &mut self,
         shader: Option<FuncId>,

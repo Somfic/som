@@ -2,11 +2,11 @@
 
 /// A texture a kernel writes, `written()`, is a `texture_storage_2d` of its format: light in
 /// halves `rgba16float`, numbers in floats `rg32float`. `set` stores to it, nothing past its edge.
-use som::gpu
+use som::shader
 
 struct Out {
-    pub light: gpu::Written<Color<Linear>>,
-    pub numbers: gpu::Written<Vec2>,
+    pub light: shader::Written<Color<Linear>>,
+    pub numbers: shader::Written<Vec2>,
 }
 
 fn write(i: usize, u: &Out) {
@@ -16,7 +16,7 @@ fn write(i: usize, u: &Out) {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::compute(write)
+    let wgsl = shader::compute(write)
     if !wgsl.contains(&"var tex_light: texture_storage_2d<rgba16float, write>;") { return 1 }
     if !wgsl.contains(&"var tex_numbers: texture_storage_2d<rg32float, write>;") { return 2 }
     if !wgsl.contains(&"textureStore(tex_light, ") { return 3 }

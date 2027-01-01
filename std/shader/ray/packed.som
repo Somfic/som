@@ -1,7 +1,7 @@
 //! A scene laid out for the GPU (`Packed`): its lists, read by place by the code the GPU runs (`Layout`), uploaded
 //! as buffers (`Traced`) and traced through there.
 
-use som::gpu
+use som::shader
 
 /// How many nodes, items and placed meshes are kept for a scene's own tree, ahead of the
 /// meshes'.

@@ -1,7 +1,7 @@
 //! What a program built to have its shaders swapped while it runs (`som run --hot`, `Mir::hot`)
 //! does with each shader's source: the function giving it notes it under the shader's name for
-//! the runtime in `hot.c`, which `gpu::current` asks for the one swapped in. In any other
-//! program, `gpu::current` is told there's none.
+//! the runtime in `hot.c`, which `shader::current` asks for the one swapped in. In any other
+//! program, `shader::current` is told there's none.
 
 use crate::Emitter;
 use crate::names::local_names;
@@ -25,10 +25,10 @@ void* som_hot_wgsl(struct som_hot_slot* slot, const char* name, void* text);
 
 const RUNTIME: &str = include_str!("hot.c");
 
-/// What `gpu::current` asks in a program that isn't built to swap its shaders.
+/// What `shader::current` asks in a program that isn't built to swap its shaders.
 const NONE: &str = "void* som_hot_current(uint8_t* source) { (void)source; return 0; }\n";
 
-/// What `gpu::current` asks, once in the program: the runtime, if `mir` is built to swap its
+/// What `shader::current` asks, once in the program: the runtime, if `mir` is built to swap its
 /// shaders, or what says there's nothing swapped.
 pub(crate) fn runtime(mir: &Mir) -> String {
     match mir.hot.is_empty() {

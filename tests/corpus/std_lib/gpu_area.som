@@ -1,12 +1,12 @@
 // expect: exit 0
 
-/// `gpu::Area`: where a column and row of a width × height area are, kept row after row, or
+/// `shader::Area`: where a column and row of a width × height area are, kept row after row, or
 /// `none` off its edge; and the four items round a point between them, with how much each
 /// counts in blending them.
-use som::gpu;
+use som::shader;
 
 fn main() -> i32 {
-    let area = gpu::Area { width: 4, height: 3 };
+    let area = shader::Area { width: 4, height: 3 };
     if area.len != 12 { return 1; }
     if area.index(3, 2) != 11 { return 2; }
     if area.index(4, 0) != none || area.index(vec2i(0, -1)) != none { return 3; }

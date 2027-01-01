@@ -2,15 +2,15 @@
 
 /// A barrier waits for every thread of the group: one in an `if` that depends on what each
 /// thread read is reached by only some, and would wait for the rest forever.
-use som::gpu;
+use som::shader;
 
 fn main() {
-    let input: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 128 };
+    let input: shader::Buffer<u32> = shader::Buffer { id: 1, len: 128 };
     let step = (i: usize) => {
         if i < input.len && input.get(i) > 5 {
-            gpu::barrier();
+            shader::barrier();
         }
         0
     };
-    let source = gpu::compute(&step);
+    let source = shader::compute(&step);
 }

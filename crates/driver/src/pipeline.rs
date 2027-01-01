@@ -385,7 +385,7 @@ impl<'a> Passes<'a> {
 }
 
 impl Passes<'_> {
-    /// Each shader asked for (`gpu::vertex`, `gpu::fragment`, `gpu::compute`), compiled for
+    /// Each shader asked for (`shader::vertex`, `shader::fragment`, `shader::compute`), compiled for
     /// the GPU: what `--emit wgsl` writes. One that can't be is an error.
     ///
     /// Each request then gives its shader's source when it runs too, so code generic over a

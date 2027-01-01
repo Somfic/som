@@ -15,7 +15,7 @@ use crate::{Translator, UniformKind, UniformNode};
 /// viewport, which the host sets to where the shader goes): `uv` from (0, 0) at its top left
 /// to (1, 1) at its bottom right.
 /// Which pixel a fragment shader is drawing, in pixels from the top left of what's drawn to: set
-/// where `fs_main` starts, for `gpu::pixel()` anywhere below it.
+/// where `fs_main` starts, for `shader::pixel()` anywhere below it.
 pub(crate) const PIXEL: &str = "som_pixel";
 
 const VERTEX: &str = "struct SomVertex {
@@ -312,7 +312,7 @@ impl Translator<'_> {
             };
             ("@location(0) vec4<f32>", format!("return {colour};"))
         };
-        // Which pixel is being drawn, where any function can read it (`gpu::pixel()`).
+        // Which pixel is being drawn, where any function can read it (`shader::pixel()`).
         globals.push_str(&format!("var<private> {PIXEL}: vec2<f32>;\n"));
         let main = match varyings {
             Some(_) => format!(
@@ -380,7 +380,7 @@ impl Translator<'_> {
                         what(),
                         reason(msg![
                             "a uniform's type needs an ",
-                            code(format!("impl From<&{}> for gpu::Uniform", self.display(unset_ty))),
+                            code(format!("impl From<&{}> for shader::Uniform", self.display(unset_ty))),
                             ", which says how it's set"
                         ]),
                     ));
@@ -447,7 +447,7 @@ impl Translator<'_> {
     }
 
     /// The structs the uniforms are made of, each with where it is in them: `uniforms` itself,
-    /// at `""`, or for a `gpu::Shaders`, each closure's captures, the vertex shader's first, at
+    /// at `""`, or for a `shader::Shaders`, each closure's captures, the vertex shader's first, at
     /// `"vertex."` and `"fragment."`.
     fn uniform_groups(&self, uniforms: Option<TypeId>) -> Vec<(TypeId, String)> {
         let Some(ty) = uniforms else {
@@ -462,7 +462,7 @@ impl Translator<'_> {
         }
     }
 
-    /// A `gpu::Shaders`' two closures.
+    /// A `shader::Shaders`' two closures.
     fn shaders_of(&self, ty: TypeId) -> Option<(TypeId, TypeId)> {
         match self.mir.types.get(ty) {
             Ty::Struct(def, args)
@@ -475,12 +475,12 @@ impl Translator<'_> {
     }
 
     /// Whether the group of uniforms at `prefix` is the shader's own captures, not the other
-    /// shader's of a `gpu::Shaders`.
+    /// shader's of a `shader::Shaders`.
     fn own_group(&self, prefix: &str) -> bool {
         prefix.is_empty() || prefix == self.own_prefix()
     }
 
-    /// Where the shader's own captures are among the uniforms of a `gpu::Shaders`.
+    /// Where the shader's own captures are among the uniforms of a `shader::Shaders`.
     fn own_prefix(&self) -> &'static str {
         match self.mir.stages.get(&self.entry) {
             Some(som_lang::Stage::Vertex) => "vertex.",
@@ -488,7 +488,7 @@ impl Translator<'_> {
         }
     }
 
-    /// For a shader asked for as one of a `gpu::Shaders`: its uniforms are the `Shaders`, and
+    /// For a shader asked for as one of a `shader::Shaders`: its uniforms are the `Shaders`, and
     /// its own captures, `uniforms`, are read where they are in it. Otherwise `uniforms`.
     pub(crate) fn paired(&self, uniforms: Option<TypeId>) -> (Option<TypeId>, String) {
         match self.mir.paired.get(&self.entry) {
@@ -634,7 +634,7 @@ impl Translator<'_> {
     /// Uniforms `ty`'s declarations; where each part of them is read from goes in `uniform_nodes`.
     ///
     /// Every uniform but a texture is a member of one struct, `SomUniforms`, in one buffer
-    /// (binding 0), in the order `som::gpu::each_uniform` gives them to the host, which lays
+    /// (binding 0), in the order `som::shader::each_uniform` gives them to the host, which lays
     /// them out by WGSL's rules for a uniform buffer: each at the next multiple of its
     /// alignment, 4 for a number, 8 for a `vec2`, 16 for a `vec3` or `vec4`. An array's items
     /// are 16 bytes apart, so one of numbers or `vec2`s is of `vec4`s, using the first of
@@ -742,7 +742,7 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Written) {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
-                    msg![code("gpu::Written"), " textures in a vertex shader"],
+                    msg![code("shader::Written"), " textures in a vertex shader"],
                     reason(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
                 ));
             }
@@ -757,7 +757,7 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Volume) || self.is_lang(ty, LangStruct::WrittenVolume) {
             if self.is_lang(ty, LangStruct::WrittenVolume) && self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
-                    msg![code("gpu::WrittenVolume"), "s in a vertex shader"],
+                    msg![code("shader::WrittenVolume"), "s in a vertex shader"],
                     reason(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
                 ));
             }
@@ -806,7 +806,7 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Atomic) {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
-                    msg![code("gpu::Atomic"), "s in a vertex shader"],
+                    msg![code("shader::Atomic"), "s in a vertex shader"],
                     reason(msg![
                         "WebGPU only lets a kernel or a fragment shader change one"
                     ]),
@@ -823,7 +823,7 @@ impl Translator<'_> {
                 _ => {
                     return Err(NoGpu::new(
                         msg![
-                            code("gpu::Atomic"),
+                            code("shader::Atomic"),
                             "s of anything but ",
                             code("u32"),
                             "s, ",
@@ -866,7 +866,7 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Scattered) {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
-                    msg![code("gpu::Scattered"), " buffers in a vertex shader"],
+                    msg![code("shader::Scattered"), " buffers in a vertex shader"],
                     reason(msg!["WebGPU only lets a kernel or a fragment shader write one"]),
                 ));
             }

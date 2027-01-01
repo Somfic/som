@@ -49,7 +49,7 @@ pub(crate) const TALLIES: &str = "som_tallies";
 pub(crate) const TALLIED: &str = "som_tallied";
 pub(crate) const TALLIED_LEN: &str = "som_tallied_len";
 
-/// The line that tells the host a shader reads its list of textures, by a `gpu::Texture` that isn't one of its
+/// The line that tells the host a shader reads its list of textures, by a `shader::Texture` that isn't one of its
 /// uniforms: it binds the list at `@group(1) @binding(0)`.
 pub(crate) const LISTED: &str = "// textures\n";
 
@@ -412,7 +412,7 @@ pub(crate) struct Translator<'a> {
     /// Set while a wide buffer's load function is made: its words are read from the 16-byte
     /// parts it loaded first, `w0` on.
     reading_wide: bool,
-    /// The buffer an item's store function writes: the kernel's own, or a `gpu::Scattered`'s
+    /// The buffer an item's store function writes: the kernel's own, or a `shader::Scattered`'s
     /// while its `set` function is made.
     writing_to: String,
     /// How many textures and buffers are bound after the sampler.

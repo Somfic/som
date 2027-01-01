@@ -3,11 +3,11 @@
 /// A texture of layers is a `texture_2d_array<f32>`, sampled with a layer number; a cube is a
 /// `texture_cube<f32>`, sampled with a direction: both as a texture is, through the samplers the host
 /// binds.
-use som::gpu
+use som::shader
 
 struct Look {
-    pub pictures: gpu::TextureArray,
-    pub sky: gpu::Cube,
+    pub pictures: shader::TextureArray,
+    pub sky: shader::Cube,
     pub roughness: f32,
 }
 
@@ -21,7 +21,7 @@ fn shade(frag: Fragment, look: &Look) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(shade)
+    let wgsl = shader::fragment(shade)
     if !wgsl.contains(&"var layers_pictures: texture_2d_array<f32>;") { return 1 }
     if !wgsl.contains(&"var cube_sky: texture_cube<f32>;") { return 2 }
     if !wgsl.contains(&"textureSample(layers_pictures, som_sampler_smooth, ") { return 3 }

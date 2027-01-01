@@ -1,7 +1,7 @@
 // expect: error CantRun
 
 use som::io;
-use som::gpu;
+use som::shader;
 
 fn helper(x: f32) -> f32 {
     io::println("hi");
@@ -12,4 +12,4 @@ fn chatty(frag: Fragment) -> Vector<4, f32> {
     Vector::new([helper(frag.uv.x), 0.0, 0.0, 1.0])
 }
 
-fn main() { let s = gpu::fragment(chatty); }
+fn main() { let s = shader::fragment(chatty); }

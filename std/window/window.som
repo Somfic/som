@@ -1,5 +1,5 @@
-//! What a library that makes windows (the `sdl` package) is to one that draws to them (the `wgpu` package), so that
-//! neither needs the other: a `System` that is a `gpu::Window` too is what `wgpu::open` opens, and goes through the
+//! What a library that makes windows (the `sdl` package) is to one that draws to them (the `gpu` package), so that
+//! neither needs the other: a `System` that is a `window::Surface` too is what `gpu::open` opens, and goes through the
 //! frames of.
 
 /// A window as a windowing library has it, with its input.

@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// A constant without a written type whose value is a number written out is whatever number
 /// type each use needs, as the number written there would be: a `usize` to count, an `f32`
@@ -27,6 +27,6 @@ fn main() -> i32 {
     if count != 230400 || id != 640 || plain != 640 { return 1; }
     if (aspect * 1000.0) as i32 != 1777 || (scaled * 10000.0) as i32 != 1570 { return 2; }
     if big != 5000000000 || precise != 320.0 { return 3; }
-    if gpu::fragment(shaded).len < 100 { return 4; }
+    if shader::fragment(shaded).len < 100 { return 4; }
     0
 }

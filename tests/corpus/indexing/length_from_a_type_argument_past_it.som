@@ -1,10 +1,10 @@
 // expect: error MaybeOutOfBounds
 
 /// A `Synced` of 8 has no item 8.
-use som::gpu;
+use som::shader;
 
 fn main() -> i32 {
-    let mut s = gpu::Synced::new(1, [0 as i32; 8]);
+    let mut s = shader::Synced::new(1, [0 as i32; 8]);
     s[8] = 1;
     0
 }

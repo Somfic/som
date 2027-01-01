@@ -1,6 +1,6 @@
 // expect: error Shader
 
-/// A vertex shader gives a `gpu::Vertex<S>`: where the corner lands, and what the fragment
+/// A vertex shader gives a `shader::Vertex<S>`: where the corner lands, and what the fragment
 /// shader takes.
 struct Corner { pub pos: Vec3 }
 
@@ -8,4 +8,4 @@ fn place(c: Corner) -> Vec4 {
     vec4(c.pos, 1.0)
 }
 
-fn main() { let s = som::gpu::vertex(place); }
+fn main() { let s = som::shader::vertex(place); }

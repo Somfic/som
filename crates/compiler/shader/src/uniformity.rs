@@ -1,9 +1,9 @@
-//! Whether every `gpu::barrier()` in a kernel is reached by every thread of its group, as
+//! Whether every `shader::barrier()` in a kernel is reached by every thread of its group, as
 //! WGSL requires and naga doesn't check: a barrier some threads skip waits for them forever,
 //! or does whatever the GPU happens to do.
 //!
 //! What can differ between a group's threads, *varies*: the item's index (and the item as it
-//! is, for a kernel that updates it), `gpu::lane()`, what an `Atomic` or `Shared` memory gives,
+//! is, for a kernel that updates it), `shader::lane()`, what an `Atomic` or `Shared` memory gives,
 //! a buffer's item at an index that varies, and whatever is worked out from those or set where
 //! only some threads go. A block runs for only some threads when a branch whose condition
 //! varies leads to it, before the paths join again (the branch's post-dominators). A barrier
@@ -172,7 +172,7 @@ impl Check<'_> {
                 }
                 if some_only.contains(&id) {
                     let what = match barrier {
-                        true => code("gpu::barrier()"),
+                        true => code("shader::barrier()"),
                         false => code(format!("{}(…)", crate::short_fn(&name))),
                     };
                     return Err(Problem {
@@ -189,7 +189,7 @@ impl Check<'_> {
                             ", a loop or after a ",
                             code("return"),
                             " that depends on the item's index, ",
-                            code("gpu::lane()"),
+                            code("shader::lane()"),
                             ", or what's read at them"
                         ]),
                     });

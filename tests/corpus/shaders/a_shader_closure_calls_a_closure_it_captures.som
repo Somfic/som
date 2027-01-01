@@ -2,15 +2,15 @@
 
 /// A shader that calls a closure it captured, `light(x)`, as a function that takes one does: the closure's own
 /// captures are uniforms too, named after it, `light.gain`, and the host sets them.
-use som::gpu
+use som::shader
 
 fn shade<L is fn(f32) -> f32>(light: L) -> i32 {
-    let draw = (frag: gpu::Fragment) => {
+    let draw = (frag: shader::Fragment) => {
         let seen = light(frag.uv.x)
         rgba(seen, seen, 0.0, 1.0)
     }
-    let shader = gpu::fragment(&draw)
-    gpu::each_uniform(&draw, (i, name, value) => {
+    let shader = shader::fragment(&draw)
+    shader::each_uniform(&draw, (i, name, value) => {
         assert(i == 0)
         assert(string::from_c(name) == "light.gain")
     })

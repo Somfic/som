@@ -2,6 +2,6 @@
 
 /// A shader is asked for by a function's name, or a closure written as one: asking, while
 /// compiling, for a number to be one fails.
-use som::gpu
+use som::shader
 
-fn main() { let s = @gpu::fragment(5) }
+fn main() { let s = @shader::fragment(5) }

@@ -182,7 +182,7 @@ named_enum! {
         WrittenVolume = "WrittenVolume",
         /// A depth picture a shader compares against, a `texture_depth_2d_array`: a shadow map.
         DepthMap = "DepthMap",
-        /// A uniform's value, as `gpu::each_uniform` gives it to the host.
+        /// A uniform's value, as `shader::each_uniform` gives it to the host.
         Uniform = "Uniform",
         /// Items on the GPU, in a storage buffer: what a compute kernel fills, and a shader
         /// can read.

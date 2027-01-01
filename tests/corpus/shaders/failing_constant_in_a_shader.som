@@ -1,6 +1,6 @@
 // expect: error ConstFailed
 
-use som::gpu;
+use som::shader;
 
 /// A constant a shader uses that can't be worked out is said once: where it fails, not
 /// again as the shader's.
@@ -14,6 +14,6 @@ fn tint() -> Vec3 {
 fn tinted(frag: Fragment) -> Vector<4, f32> = vec4(TINT, 1.0);
 
 fn main() -> i32 {
-    let source = gpu::fragment(tinted);
+    let source = shader::fragment(tinted);
     source.len as i32
 }

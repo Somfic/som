@@ -131,7 +131,7 @@ impl Copy for Sending {}
 /// any buffer's items, through `plain()`: the same memory, as a `Buffer`.
 ///
 /// ```
-/// let counts: gpu::Atomic<u32> = gpu.atomics(256);
+/// let counts: shader::Atomic<u32> = gpu.atomics(256);
 /// histogram.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
 /// ```
 @Copy
@@ -219,11 +219,11 @@ pub fn shared<T, N: usize>() -> Shared<T, N> = @builtin
 /// Every thread of the group has to call it, as it waits at barriers.
 ///
 /// ```
-/// let pull = gpu::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
+/// let pull = shader::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
 /// ```
 pub fn tiled<T is Copy, A is Copy, F is fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
     let tile: Shared<T, 64> = shared()
-    let lane = gpu::lane()
+    let lane = shader::lane()
     let mut acc = start
     let mut first: usize = 0
     while first < items.len {
@@ -231,12 +231,12 @@ pub fn tiled<T is Copy, A is Copy, F is fn(A, usize, T) -> A>(items: &Buffer<T>,
         if at < items.len {
             tile.set(lane, items.get(at))
         }
-        gpu::barrier()
+        shader::barrier()
         for j in 0..GROUP {
             break if first + j >= items.len
             acc = step(acc, first + j, tile.get(j))
         }
-        gpu::barrier()
+        shader::barrier()
         first = first + GROUP
     }
     acc
@@ -252,7 +252,7 @@ pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize,
     step: F
 ) -> A {
     let tile: Shared<S, 64> = shared()
-    let lane = gpu::lane()
+    let lane = shader::lane()
     let mut acc = start
     let mut first: usize = 0
     while first < items.len {
@@ -260,12 +260,12 @@ pub fn tiled<T is Copy, S is Copy, A is Copy, P is fn(T) -> S, F is fn(A, usize,
         if at < items.len {
             tile.set(lane, pick(items.get(at)))
         }
-        gpu::barrier()
+        shader::barrier()
         for j in 0..GROUP {
             break if first + j >= items.len
             acc = step(acc, first + j, tile.get(j))
         }
-        gpu::barrier()
+        shader::barrier()
         first = first + GROUP
     }
     acc

@@ -2,7 +2,7 @@
 
 /// `for x, i in xs`: each value, and its place, a `usize` from 0. The place moves on first
 /// thing each time round, so `continue` doesn't skip it; on the GPU too.
-use som::gpu;
+use som::shader;
 
 fn main() -> i32 {
     let xs = [10, 20, 30, 40];
@@ -37,6 +37,6 @@ fn main() -> i32 {
         for w, i in weights { s = s + w * (i + n) as f32; }
         s
     };
-    if gpu::compute(&k).len == 0 { return 5; }
+    if shader::compute(&k).len == 0 { return 5; }
     0
 }

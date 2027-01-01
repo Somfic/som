@@ -3,11 +3,11 @@
 /// WGSL's atomics are whole numbers: an `Atomic` of `f32`s holds their bits, and changes one
 /// by comparing and exchanging until no other thread got there first. A struct of `Atomic`s
 /// is lent to a closure or a function as one is, each field bound by itself.
-use som::gpu;
+use som::shader;
 
 struct Light {
-    pub sums: gpu::Atomic<f32>,
-    pub hits: gpu::Atomic<u32>,
+    pub sums: shader::Atomic<f32>,
+    pub hits: shader::Atomic<u32>,
 }
 
 fn shine(light: &Light, i: usize) {
@@ -18,9 +18,9 @@ fn shine(light: &Light, i: usize) {
 }
 
 fn main() -> i32 {
-    let light = Light { sums: gpu::Atomic { id: 1, len: 5 }, hits: gpu::Atomic { id: 2, len: 1 } };
+    let light = Light { sums: shader::Atomic { id: 1, len: 5 }, hits: shader::Atomic { id: 2, len: 1 } };
     let add = (i: usize) => shine(&light, i);
-    let source = gpu::compute(&add);
+    let source = shader::compute(&add);
     for wanted in ["array<atomic<u32>>", "atomicCompareExchangeWeak(&", "bitcast<f32>", "atomicAdd(&"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

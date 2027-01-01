@@ -176,9 +176,9 @@ impl Translator<'_> {
         matches!(self.mir.types.get(ty), Ty::Struct(def, _) if self.mir.lang_structs.get(def) == Some(&lang))
     }
 
-    /// The texel format of `gpu::Written<T, S>` `ty`, as WGSL names it: from how `S` keeps it
+    /// The texel format of `shader::Written<T, S>` `ty`, as WGSL names it: from how `S` keeps it
     /// (`Byte`, `Half`, `Float`) and how many channels `T` is kept in, as wgpu makes the texture.
-    /// What a `Texture` is read as: `f32`, or `i32` and `u32` where it keeps whole numbers (`gpu::Sint` and `gpu::Uint`), which a shader loads and doesn't sample.
+    /// What a `Texture` is read as: `f32`, or `i32` and `u32` where it keeps whole numbers (`shader::Sint` and `shader::Uint`), which a shader loads and doesn't sample.
     pub(crate) fn texture_scalar(&self, ty: TypeId) -> &'static str {
         let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
             return "f32";
@@ -219,7 +219,7 @@ impl Translator<'_> {
             (Some("Float"), 4) => "rgba32float",
             _ => {
                 return Err(NoGpu::new(
-                    msg!["a ", code("gpu::Written"), " texture of ", code(kept.unwrap_or_default())],
+                    msg!["a ", code("shader::Written"), " texture of ", code(kept.unwrap_or_default())],
                     reason(msg!["a kernel writes four channels of bytes or halves, or floats"]),
                 ));
             }
@@ -267,9 +267,9 @@ impl Translator<'_> {
         {
             return Err(NoGpu::new(
                 msg![
-                    code("gpu::Buffer"),
+                    code("shader::Buffer"),
                     "s and ",
-                    code("gpu::Image"),
+                    code("shader::Image"),
                     "s passed around"
                 ],
                 advice(msg![

@@ -295,7 +295,7 @@ pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed, base: Option<&Mir>
 enum Side {
     Cpu,
     Gpu,
-    /// For a GPU with ray queries, for `gpu::fragment_with_ray_queries`.
+    /// For a GPU with ray queries, for `shader::fragment_with_ray_queries`.
     GpuRayQueries,
 }
 

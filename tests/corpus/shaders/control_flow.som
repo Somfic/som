@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// Loops, enums, `match` and `&mut` all compile for the GPU.
 enum Shape { Circle(f32), Square { half: f32 } }
@@ -33,7 +33,7 @@ fn shapes(frag: Fragment, u: &Uniforms) -> Vector<4, f32> {
 }
 
 fn main() -> i32 {
-    let source = gpu::fragment(shapes);
+    let source = shader::fragment(shapes);
     if source.len < 100 { return 1; }
     0
 }

@@ -1,13 +1,13 @@
 // expect: error Shader
 
 /// WGSL can't keep a texture in a variable: a texture is used where it's named.
-use som::gpu;
+use som::shader;
 
-struct Uniforms { pub image: gpu::Texture }
+struct Uniforms { pub image: shader::Texture }
 
 fn kept(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     let image = u.image;
     image.sample(frag.uv)
 }
 
-fn main() { let s = gpu::fragment(kept); }
+fn main() { let s = shader::fragment(kept); }

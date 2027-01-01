@@ -2,13 +2,13 @@
 
 /// What a vertex shader passes on is blended between corners: numbers and vectors of them,
 /// not a `bool`.
-use som::gpu;
+use som::shader;
 
 struct Corner { pub pos: Vec3 }
 struct Surface { pub lit: bool }
 
-fn place(c: Corner) -> gpu::Vertex<Surface> {
-    gpu::Vertex { position: vec4(c.pos, 1.0), passed: Surface { lit: true } }
+fn place(c: Corner) -> shader::Vertex<Surface> {
+    shader::Vertex { position: vec4(c.pos, 1.0), passed: Surface { lit: true } }
 }
 
-fn main() { let s = gpu::vertex(place); }
+fn main() { let s = shader::vertex(place); }

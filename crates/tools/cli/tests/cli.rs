@@ -1255,7 +1255,7 @@ fn c_code_a_package_is_built_with_is_used_by_its_name_with_the_header_it_says() 
 #[test]
 fn a_profiled_shader_counts_the_ways_of_an_if_by_a_uniform_with_much_in_it() {
     let dir = tempfile::tempdir().unwrap();
-    let program = r#"use som::gpu
+    let program = r#"use som::shader
 
 @Copy
 struct Asked { rough: bool, tiny: bool, split: bool }
@@ -1277,7 +1277,7 @@ fn of(i: usize, asked: &Asked) -> f32 {
 
 fn main() {
     let asked = Asked { rough: false, tiny: false, split: false }
-    let _wgsl = gpu::compute((i: usize) => of(i, &asked))
+    let _wgsl = shader::compute((i: usize) => of(i, &asked))
 }
 "#;
     std::fs::write(dir.path().join("main.som"), program).unwrap();

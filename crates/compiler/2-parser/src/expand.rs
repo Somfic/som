@@ -1204,7 +1204,7 @@ fn leaves(ast: &Ast, s: Id<Struct>, prefix: &str, out: &mut Vec<String>, depth: 
 
 /// The struct `ty`, a field's type in struct `within`, names, if it's one of the program's
 /// own: not the standard library's, a C library's, an enum or generic. Looked for as `ty`
-/// is written, `gpu::Texture` in a module ending `gpu`, and a plain name in `within`'s module
+/// is written, `shader::Texture` in a module ending `gpu`, and a plain name in `within`'s module
 /// first, then anywhere it's the only one.
 fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Struct>> {
     let TypeExpr::Named { path, args } = &ast.types[ty] else {
@@ -1249,7 +1249,7 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
     let std = &*m.name == "som" || m.name.starts_with("som::");
     let foreign = m.path.to_string_lossy().starts_with('<');
     let plain = !ast.structs[found].is_enum() && ast.structs[found].generics.is_empty();
-    // The standard library's plain data, `gpu::Area`, goes in too; not what the language
+    // The standard library's plain data, `shader::Area`, goes in too; not what the language
     // knows itself (`Texture`, `Vector`), nor what keeps its fields to itself.
     let open_std = std
         && som_lang::LangStruct::from_name(name).is_none()

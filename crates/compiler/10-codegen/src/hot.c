@@ -1,6 +1,6 @@
 // What a program built with `som run --hot` swaps its shaders' sources with. Each function giving a
 // shader's source gives the one it was built with, and notes it under the shader's name the first time
-// (`som_hot_wgsl`). A host asks `som_hot_current` (`gpu::current`) for what to load each time it draws,
+// (`som_hot_wgsl`). A host asks `som_hot_current` (`shader::current`) for what to load each time it draws,
 // given the source it has, the first or one swapped in since: the newest swapped in for that shader,
 // if `som run` has written one into the folder `$SOM_HOT` names, and null otherwise. `som run` writes
 // `<name>.wgsl`, then the count of swaps so far into `generation`; a shader's source is read again once

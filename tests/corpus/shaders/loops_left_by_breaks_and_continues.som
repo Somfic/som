@@ -3,12 +3,12 @@
 /// Loops left by several `break`s, each from blocks of its own (`let v = f() else break`), and
 /// gone round again by `continue`s inside `if`s, are plain WGSL loops, not a jump table: the
 /// shapes a tree walk has. So is one that starts with a branch both sides of which stay in it.
-use som::gpu;
+use som::shader;
 
-fn get(b: &gpu::Buffer<u32>, i: u32) -> u32? = if (i as usize) < b.len { b.get(i as usize) } else { none }
+fn get(b: &shader::Buffer<u32>, i: u32) -> u32? = if (i as usize) < b.len { b.get(i as usize) } else { none }
 
 /// Two `break`s from blocks of their own.
-fn breaks(b: &gpu::Buffer<u32>) -> u32 {
+fn breaks(b: &shader::Buffer<u32>) -> u32 {
     let mut at: u32 = 0
     let mut sum: u32 = 0
     loop {
@@ -22,7 +22,7 @@ fn breaks(b: &gpu::Buffer<u32>) -> u32 {
 }
 
 /// `continue`s inside an `if`'s other side, and a loop inside the first, meeting after it.
-fn walk(b: &gpu::Buffer<u32>) -> u32 {
+fn walk(b: &shader::Buffer<u32>) -> u32 {
     let mut sum: u32 = 0
     let mut waiting: u32 = 3
     let mut at: u32 = 0
@@ -60,7 +60,7 @@ fn walk(b: &gpu::Buffer<u32>) -> u32 {
 /// A loop that starts by branching, both sides staying in it, one going round again early and
 /// the other on to what's after the branch; left by `break`s that all reach one `return`, and
 /// by a `return` from inside, as a tree walk that stops at the first hit goes.
-fn finds(b: &gpu::Buffer<u32>) -> bool {
+fn finds(b: &shader::Buffer<u32>) -> bool {
     let mut node = get(b, 0) else return false
     let mut at: u32 = 0
     let mut waiting: u32 = 0
@@ -93,17 +93,17 @@ fn finds(b: &gpu::Buffer<u32>) -> bool {
 }
 
 fn main() -> i32 {
-    let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
+    let cells: shader::Buffer<u32> = shader::Buffer { id: 1, len: 4 }
     let first = (i: usize) => breaks(&cells)
     let second = (i: usize) => walk(&cells)
-    let a = gpu::compute(&first)
-    let b = gpu::compute(&second)
+    let a = shader::compute(&first)
+    let b = shader::compute(&second)
     let third = (i: usize) => {
         let mut found: u32 = 0
         if finds(&cells) { found = 1 }
         found
     }
-    let c = gpu::compute(&third)
+    let c = shader::compute(&third)
     if a.contains(&"switch (bb)") || b.contains(&"switch (bb)") || c.contains(&"switch (bb)") { return 1 }
     0
 }

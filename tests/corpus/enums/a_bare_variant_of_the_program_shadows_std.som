@@ -1,8 +1,8 @@
 // expect: exit 2
 
-/// `Half` is a variant of `gpu::Stored` too, but a bare one names the program's own: as a name
+/// `Half` is a variant of `shader::Stored` too, but a bare one names the program's own: as a name
 /// of its own shadows the prelude's, its enums' variants shadow the standard library's.
-use som::gpu
+use som::shader
 
 @Copy
 enum Scale { Half, Full }

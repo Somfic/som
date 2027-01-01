@@ -1,7 +1,7 @@
 // expect: error Shader
 
 /// A target is a number or a vector of them: not a `bool`.
-use som::gpu;
+use som::shader;
 
 struct Gathered { pub depth: f32, pub seen: bool }
 
@@ -9,4 +9,4 @@ fn gather(frag: Fragment) -> Gathered {
     Gathered { depth: frag.uv.x, seen: true }
 }
 
-fn main() { let s = gpu::fragment(gather); }
+fn main() { let s = shader::fragment(gather); }

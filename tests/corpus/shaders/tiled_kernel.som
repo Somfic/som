@@ -1,9 +1,9 @@
 // expect: exit 0
 
-/// `gpu::tiled`: a kernel going through every item of a buffer a tile of `GROUP` at a time in
+/// `shader::tiled`: a kernel going through every item of a buffer a tile of `GROUP` at a time in
 /// memory its group shares, waiting at barriers, what's shared of each picked; a buffer's
 /// `len` is how many items its storage holds.
-use som::gpu;
+use som::shader;
 
 struct Body { pub pos: Vec2, pub vel: Vec2, pub mass: f32 }
 impl Copy for Body {}
@@ -11,13 +11,13 @@ struct Mass { pub at: Vec2, pub mass: f32 }
 impl Copy for Mass {}
 
 fn main() -> i32 {
-    let bodies: gpu::Buffer<Body> = gpu::Buffer { id: 1, len: 64 };
+    let bodies: shader::Buffer<Body> = shader::Buffer { id: 1, len: 64 };
     let pull = (i: usize) => {
         let me = if i < bodies.len { bodies.get(i) } else { Body { pos: vec2(0.0), vel: vec2(0.0), mass: 0.0 } };
         let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
-        gpu::tiled(&bodies, mass, vec2(0.0), (sum: Vec2, j: usize, other: Mass) => sum + (other.at - me.pos) * other.mass)
+        shader::tiled(&bodies, mass, vec2(0.0), (sum: Vec2, j: usize, other: Mass) => sum + (other.at - me.pos) * other.mass)
     };
-    let source = gpu::compute(&pull);
+    let source = shader::compute(&pull);
     for wanted in ["var<workgroup>", "workgroupBarrier()", "arrayLength(&"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

@@ -4,7 +4,7 @@
 /// best place peels off one at a time, biggest first, is still less deep than a walk's stack,
 /// 32: past a point it's halved instead. And walking it finds the nearest cube. A tree built
 /// to go less deep than that, as a scene's is, holds more in each leaf once it has to.
-use som::gpu::ray
+use som::shader::ray
 
 /// How deep the tree goes under node `at`: 0 for a leaf.
 fn depth(tree: &ray::Tree, at: usize) -> usize {

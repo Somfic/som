@@ -3,7 +3,7 @@
 /// `Tree::near` finds the item nearest to a point within a reach, as testing every item does,
 /// and finds nothing where nothing is that near. After `Tree::refit` with every item moved, it
 /// finds them where they went.
-use som::gpu::ray;
+use som::shader::ray;
 
 /// 400 points in a cube 2 across, each spread out by a step of a few primes.
 fn points(by: Vec3) -> List<Vec3> {

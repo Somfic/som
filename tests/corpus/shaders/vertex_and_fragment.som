@@ -1,9 +1,9 @@
 // expect: exit 0
 
-/// A vertex shader takes a struct of the corner's numbers and gives a `gpu::Vertex<S>`: where
+/// A vertex shader takes a struct of the corner's numbers and gives a `shader::Vertex<S>`: where
 /// the corner lands, and an `S` of the program's own, which the fragment shader drawn with it
 /// takes, blended between the corners. Both are ordinary functions on the CPU too.
-use som::gpu;
+use som::shader;
 
 struct Corner { pub pos: Vec3, pub normal: Vec3, pub uv: Vec2, pub material: u32 }
 impl Copy for Corner {}
@@ -13,10 +13,10 @@ impl Copy for Surface {}
 
 struct Scene { pub model: Mat4, pub view_projection: Mat4, pub light: Vec3, pub tint: Vec4 }
 
-fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
+fn place(c: Corner, s: &Scene) -> shader::Vertex<Surface> {
     let world = s.model * vec4(c.pos, 1.0);
     let turned = s.model * vec4(c.normal, 0.0);
-    gpu::Vertex {
+    shader::Vertex {
         position: s.view_projection * world,
         passed: Surface { normal: turned.xyz, uv: c.uv, material: c.material },
     }
@@ -39,6 +39,6 @@ fn main() -> i32 {
     if v.position.y != 2.0 { return 1; }
     let colour = shade(v.passed, &scene);
     if colour.x < 1.0 { return 2; }
-    if gpu::vertex(place).len == 0 || gpu::fragment(shade).len == 0 { return 3; }
+    if shader::vertex(place).len == 0 || shader::fragment(shade).len == 0 { return 3; }
     0
 }

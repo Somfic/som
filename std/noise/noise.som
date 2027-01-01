@@ -4,7 +4,7 @@
 //! `Random` is for numbers that are only to be unlike each other; these are for when how they are spread matters, because there are few of them: one
 //! sample a pixel a frame that the frames are averaged over, or the steps of a screen's 256 greys. `Random::halton` is the other low-discrepancy sequence.
 
-use som::gpu
+use som::shader
 
 /// Where a number of a sequence is moved on to by each step of the golden ratio (`per_frame`): the step that spreads the numbers of a sequence the most evenly.
 pub @const GOLDEN: f32 = 0.618034

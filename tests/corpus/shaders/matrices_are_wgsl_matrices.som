@@ -3,7 +3,7 @@
 /// A `Matrix`'s operations in a shader are WGSL's own on `matCxR<f32>`: times a vector, times a
 /// matrix, times a number, added, subtracted and transposed, with no loop round the columns,
 /// for a matrix the shader makes and for one it captures.
-use som::gpu
+use som::shader
 
 fn main() -> i32 {
     let turn = Mat4::rotation_z(0.5)
@@ -17,7 +17,7 @@ fn main() -> i32 {
         let r = wide * q
         vec4(p.x, p.y, q.y, r.x)
     }
-    let shader = gpu::Compiled::closure(&shade)
+    let shader = shader::Compiled::closure(&shade)
     let wgsl = &shader.wgsl
     if !wgsl.contains(&"mat4x4<f32>(") || !wgsl.contains(&"mat2x3<f32>(") { return 1 }
     if !wgsl.contains(&"transpose(") { return 2 }

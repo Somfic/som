@@ -456,7 +456,7 @@ impl Body<'_> {
         })
     }
 
-    /// Each `gpu::shared()` a local is made from: a `var<workgroup>` of its own, which the
+    /// Each `shader::shared()` a local is made from: a `var<workgroup>` of its own, which the
     /// local stands for wherever it's used, and is bound to in the functions it's given to,
     /// as a buffer among the uniforms is.
     fn shared_memory(&mut self, t: &mut Translator) -> Result<(), Problem> {
@@ -1564,7 +1564,7 @@ fn is_swizzle(name: &str) -> bool {
 }
 
 /// WGSL's built-in function `name`, from `som::wgsl`'s `extern "wgsl"`, called with `args`. The texture
-/// functions take what `som::gpu` gives them, without the sampler.
+/// functions take what `som::shader` gives them, without the sampler.
 fn wgsl_builtin(name: &str, args: &[String]) -> String {
     let all = args.join(", ");
     match (name, args) {
@@ -1669,7 +1669,7 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
     }
 }
 
-/// The host's list of textures, one binding for all of them, where a `gpu::Texture` held as a value is by its `id`.
+/// The host's list of textures, one binding for all of them, where a `shader::Texture` held as a value is by its `id`.
 pub(crate) const TEXTURES: &str = "som_textures";
 
 /// The sampler a texture is sampled with, by `sample`: the nearest pixel, the edge's past it.

@@ -1,9 +1,9 @@
 // expect: exit 0
 
 /// A compute kernel written as a closure: it gives the item at index `i` of the buffer it
-/// fills, reading another buffer and a struct it captures. `gpu::compute` compiles it to WGSL;
+/// fills, reading another buffer and a struct it captures. `shader::compute` compiles it to WGSL;
 /// on the CPU it's the closure it is.
-use som::gpu;
+use som::shader;
 
 struct Particle { pub pos: Vec2, pub vel: Vec2, pub age: f32 }
 
@@ -20,9 +20,9 @@ fn moved(p: Particle, world: &World) -> Particle {
 
 fn main() -> i32 {
     let world = World { gravity: vec2(0.0, -9.8), dt: 0.5 };
-    let particles: gpu::Buffer<Particle> = gpu::Buffer { id: 1, len: 64 };
+    let particles: shader::Buffer<Particle> = shader::Buffer { id: 1, len: 64 };
     let step = (i: usize) => if i < particles.len { moved(particles.get(i), &world) } else { Particle { pos: vec2(0.0), vel: vec2(0.0), age: 0.0 } };
-    let source = gpu::compute(&step);
+    let source = shader::compute(&step);
     if source.len == 0 { return 1; }
 
     // The same, on the CPU.
@@ -31,8 +31,8 @@ fn main() -> i32 {
 
     // Numbers, worked out from the index alone, and a function.
     let squares = (i: usize) => (i * i) as u32;
-    if gpu::compute(&squares).len == 0 { return 3; }
-    if gpu::compute(doubled).len == 0 { return 4; }
+    if shader::compute(&squares).len == 0 { return 3; }
+    if shader::compute(doubled).len == 0 { return 4; }
     0
 }
 

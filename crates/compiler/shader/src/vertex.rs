@@ -2,7 +2,7 @@
 //!
 //! A vertex shader takes a struct of the corner's numbers (each field a vertex attribute,
 //! `@location(i)` in field order, read from the mesh's buffer as the CPU lays the struct out)
-//! and may take a `&` to a struct of uniforms. It gives a `gpu::Vertex<S>`: the clip position,
+//! and may take a `&` to a struct of uniforms. It gives a `shader::Vertex<S>`: the clip position,
 //! and an `S` of the program's own, or a number or vector of them, passed on whole as
 //! `@location(0)`. Each of a struct `S`'s fields is `@location(i)` of `SomVaryings`,
 //! blended between the corners for each pixel (an integer is taken from the first, `flat`).
@@ -23,7 +23,7 @@ use crate::types::Scalar;
 pub(crate) const VARYINGS: &str = "SomVaryings";
 
 /// Which instance of an instanced draw a vertex shader is running for, from 0: set where `vs_main`
-/// starts, for `gpu::instance()` anywhere below it.
+/// starts, for `shader::instance()` anywhere below it.
 pub(crate) const INSTANCE: &str = "som_instance";
 
 /// At most this many fields in what's passed on, or attributes read: WebGPU's least limit.
@@ -56,7 +56,7 @@ impl Translator<'_> {
                 "a vertex shader takes a struct of the corner's numbers, may take a ",
                 code("&"),
                 " to a struct of uniforms, and returns a ",
-                code("gpu::Vertex<S>"),
+                code("shader::Vertex<S>"),
                 ": where the corner lands, and an ",
                 code("S"),
                 " for the fragment shader"
@@ -67,7 +67,7 @@ impl Translator<'_> {
             return Err(Problem {
                 message: msg![
                     "a vertex shader returns a ",
-                    code("gpu::Vertex<S>"),
+                    code("shader::Vertex<S>"),
                     ", not a ",
                     self.ty_part(ret)
                 ],
@@ -171,7 +171,7 @@ impl Translator<'_> {
         })
     }
 
-    /// `S`, of `gpu::Vertex<S>`: what a vertex shader giving `ty` passes on.
+    /// `S`, of `shader::Vertex<S>`: what a vertex shader giving `ty` passes on.
     fn vertex_out(&self, ty: TypeId) -> Option<TypeId> {
         if !self.is_lang(ty, LangStruct::Vertex) {
             return None;

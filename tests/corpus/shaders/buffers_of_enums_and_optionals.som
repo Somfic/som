@@ -3,7 +3,7 @@
 /// A buffer's items can hold enums, optionals and `bool`s, each read and written where C lays
 /// it out: an enum's tag, then its variant's own fields, which share their place with the
 /// other variants'; an optional's `bool`, then its value; a `bool` as a byte of a word.
-use som::gpu;
+use som::shader;
 
 enum Pull {
     Star,
@@ -32,7 +32,7 @@ fn main() -> i32 {
         let glow: f32? = match item.glow { none => none, g => g + 1.0 };
         Item { alive: !item.alive, pull, glow, ..item }
     };
-    let source = gpu::compute(&step);
+    let source = shader::compute(&step);
     for wanted in ["extractBits(", "insertBits(", "== 1u)", "== 2u)"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

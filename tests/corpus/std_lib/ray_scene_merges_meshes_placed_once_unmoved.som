@@ -1,10 +1,10 @@
 // expect: exit 0
 
-/// A `gpu::ray::Scene` merges the longest run of meshes, added one after another, that are each
+/// A `shader::ray::Scene` merges the longest run of meshes, added one after another, that are each
 /// placed once by the identity, into one tree, and still gives each hit's own placed mesh, tag
 /// and triangle: the same as testing every triangle of every placed mesh, on the CPU and laid
 /// out for the GPU, also when only the scene's own part is copied as the placing changes.
-use som::gpu::ray;
+use som::shader::ray;
 
 /// Random triangles, small, scattered through a box from -1 to 1.
 fn soup(random: &mut Random, count: u32) -> ray::Mesh {

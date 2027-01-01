@@ -4,13 +4,13 @@
 /// `kernel` knows its `i` is below `items.len`. Another buffer known to be as long reads at `i`
 /// unchecked; so does an `Atomic` the kernel adds to. `update` and `each` say the same of their
 /// index.
-use som::gpu;
+use som::shader;
 
 @contract kernel(i) => i < items.len, "a position in it"
-fn fill<F is fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+fn fill<F is fn(usize) -> f32>(items: &mut shader::Buffer<f32>, kernel: F) {}
 
 @contract kernel(i, item) => i < items.len, "a position in it"
-fn update<F is fn(usize, f32) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+fn update<F is fn(usize, f32) -> f32>(items: &mut shader::Buffer<f32>, kernel: F) {}
 
 @contract kernel(i) => i < count, "one of the runs"
 fn each<F is fn(usize)>(count: usize, kernel: F) {}
@@ -26,10 +26,10 @@ fn sum<F is fn(usize) -> i32>(n: usize, f: F) -> i32 {
 }
 
 fn main() -> i32 {
-    let input: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
-    let mut doubled: gpu::Buffer<f32> = gpu::Buffer { id: 2, len: 64 };
-    let mut summed: gpu::Buffer<f32> = gpu::Buffer { id: 3, len: 64 };
-    let hits: gpu::Atomic<u32> = gpu::Atomic { id: 4, len: 64 };
+    let input: shader::Buffer<f32> = shader::Buffer { id: 1, len: 64 };
+    let mut doubled: shader::Buffer<f32> = shader::Buffer { id: 2, len: 64 };
+    let mut summed: shader::Buffer<f32> = shader::Buffer { id: 3, len: 64 };
+    let hits: shader::Atomic<u32> = shader::Atomic { id: 4, len: 64 };
     fill(&mut doubled, (i) => input.get(i) * 2.0);
     update(&mut summed, (i, item) => item + input.get(i));
     each(hits.len, (i) => { hits.add(i, 1); });

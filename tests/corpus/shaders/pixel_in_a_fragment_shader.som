@@ -1,19 +1,19 @@
 // expect: exit 0
 
-/// A fragment shader can read which pixel it's drawing, `gpu::pixel()`: WGSL's `position`, kept
+/// A fragment shader can read which pixel it's drawing, `shader::pixel()`: WGSL's `position`, kept
 /// where the shader's functions below it can read it too, in one taking what's passed on and in
 /// one over a rectangle.
-use som::gpu
+use som::shader
 
-fn shade_of() -> Vec4 = vec4(gpu::pixel().x, gpu::pixel().y, 0.0, 1.0)
+fn shade_of() -> Vec4 = vec4(shader::pixel().x, shader::pixel().y, 0.0, 1.0)
 
 fn shade(v: Vec3) -> Vec4 = shade_of() + vec4(v, 0.0)
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(shade)
+    let wgsl = shader::fragment(shade)
     if !wgsl.contains(&"var<private> som_pixel: vec2<f32>;") { return 1 }
     if !wgsl.contains(&"som_pixel = v.position.xy;") { return 2 }
-    let over = gpu::fragment((f: gpu::Fragment) => vec4(gpu::pixel().x, 0.0, 0.0, 1.0))
+    let over = shader::fragment((f: shader::Fragment) => vec4(shader::pixel().x, 0.0, 0.0, 1.0))
     if !over.contains(&"som_pixel = v.position.xy;") { return 3 }
     0
 }

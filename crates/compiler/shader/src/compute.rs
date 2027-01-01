@@ -1,4 +1,4 @@
-//! Compute kernels, and storage buffers (`gpu::Buffer<T>`), in WGSL.
+//! Compute kernels, and storage buffers (`shader::Buffer<T>`), in WGSL.
 //!
 //! A kernel runs once for each item of the buffer it fills: given the item's index (and its
 //! uniforms), it gives the item. One that updates the buffer is also given the item as it
@@ -35,8 +35,8 @@ pub(crate) const WIDTH: &str = "som_width";
 /// The uniform holding how many times a kernel that gives nothing runs.
 pub(crate) const COUNT: &str = "som_count";
 
-/// Each thread's place in its group, and its group's place: what `gpu::lane()` and
-/// `gpu::group()` read.
+/// Each thread's place in its group, and its group's place: what `shader::lane()` and
+/// `shader::group()` read.
 pub(crate) const LANE: &str = "som_lane";
 pub(crate) const GROUP: &str = "som_group";
 
@@ -520,7 +520,7 @@ impl Translator<'_> {
         Ok(name)
     }
 
-    /// `buffer.set(i, value)` in WGSL, of a `gpu::Scattered`: `value`, a `ty`, made its item
+    /// `buffer.set(i, value)` in WGSL, of a `shader::Scattered`: `value`, a `ty`, made its item
     /// `index`.
     pub(crate) fn buffer_set(
         &mut self,

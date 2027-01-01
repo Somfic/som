@@ -1,7 +1,7 @@
 //! Building a tree of boxes over items (`Tree`, made of `Node`s): where to split each box, by the surface area
 //! heuristic, and items whose boxes are split between both sides where that pays.
 
-use som::gpu
+use som::shader
 
 /// The most items a leaf of a tree holds, unless they can't be told apart.
 @const LEAF = 4

@@ -13,7 +13,7 @@
 //! traces it with `traced.trace(ray)`. The walk is the CPU's, read through `Nodes` and `Layout`
 //! from lists there and buffers here, so `Packed::trace` on the CPU checks what the GPU does.
 
-use som::gpu
+use som::shader
 
 /// Further than anything a ray meets: where a `Ray::new` ends.
 pub @const FAR: f32 = 1.0e30

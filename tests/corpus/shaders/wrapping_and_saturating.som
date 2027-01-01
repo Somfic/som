@@ -2,7 +2,7 @@
 
 /// A shader's `+%` wraps, as its plain `+` does: the GPU can't stop the program. Its `+|`
 /// stays at the end, worked out with `select`, for `u32`s and `i32`s alike.
-use som::gpu;
+use som::shader;
 
 fn spread(x: u32) -> u32 = x *% 747796405 +% 2891336453;
 
@@ -22,7 +22,7 @@ fn main() -> i32 {
         let v = level(frag.position.x as u32, frag.position.y as i32);
         rgba(v, v, v, 1.0)
     };
-    let wgsl = gpu::fragment(&draw);
+    let wgsl = shader::fragment(&draw);
     if !wgsl.contains(&"select") { return 2; }
     0
 }

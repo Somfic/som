@@ -270,7 +270,7 @@ impl<'a> Lowerer<'a> {
             while let Some(Ty::Ref { to, .. }) = given.map(|t| self.mir.types.get(t).clone()) {
                 given = Some(to);
             }
-            // One of a `gpu::Shaders`: the closure for this stage, its uniforms both's captures.
+            // One of a `shader::Shaders`: the closure for this stage, its uniforms both's captures.
             let mut paired = None;
             if let Some(Ty::Struct(def, args)) = given.map(|t| self.mir.types.get(t).clone())
                 && self.names.lang_struct(som_lang::LangStruct::Shaders) == Some(def)

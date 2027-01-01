@@ -109,4 +109,4 @@ pub fn attribute_of_value(name: &str) -> Option<&str> {
 }
 /// What asking for a shader that isn't known while compiling fails with.
 pub const SHADER_BY_NAME: &str =
-    "a shader is asked for by its name, `gpu::fragment(wobble)`, or written as a closure";
+    "a shader is asked for by its name, `shader::fragment(wobble)`, or written as a closure";

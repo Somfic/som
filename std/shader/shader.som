@@ -134,11 +134,11 @@ impl Compiled {
     pub fn closure(entry: &U) -> Self = Compiled { wgsl: fragment(entry) }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.
-    pub fn each<F is fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = gpu::each_uniform(uniforms, set)
+    pub fn each<F is fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = shader::each_uniform(uniforms, set)
 }
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.
-@contract result < gpu::GROUP
+@contract result < shader::GROUP
 pub fn lane() -> usize = @builtin
 
 /// Which group this thread is in: its first thread's index over `GROUP`.
@@ -178,11 +178,11 @@ pub fn changes(x: f32) -> Vec2 {
 
 /// Which pixel a fragment shader is drawing, in pixels from the top left of what it's drawn to,
 /// at the pixel's middle (`(0.5, 0.5)` for the first): to read what a kernel made for the same
-/// pixel, `surfaces.get(vec2i(gpu::pixel().x as i32, gpu::pixel().y as i32))`. Only in a
+/// pixel, `surfaces.get(vec2i(shader::pixel().x as i32, shader::pixel().y as i32))`. Only in a
 /// fragment shader.
 pub fn pixel() -> Vec2 = @builtin
 
 /// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
 /// for what differs between them, a place or a colour, read from a `Buffer` it captures,
-/// `models.get(gpu::instance() as usize)`. Only in a vertex shader.
+/// `models.get(shader::instance() as usize)`. Only in a vertex shader.
 pub fn instance() -> u32 = @builtin

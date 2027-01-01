@@ -1,23 +1,23 @@
 // expect: exit 0
 
-/// A vertex shader can read which instance of an instanced draw it's for, `gpu::instance()`: WGSL's
+/// A vertex shader can read which instance of an instanced draw it's for, `shader::instance()`: WGSL's
 /// `instance_index`, kept where the shader's functions below it can read it too.
-use som::gpu
+use som::shader
 
 struct Corner { pub pos: Vec3 }
 impl Copy for Corner {}
 
-struct Offsets { pub places: gpu::Buffer<Vec3> }
+struct Offsets { pub places: shader::Buffer<Vec3> }
 
-fn place_of(offsets: &Offsets) -> Vec3 = offsets.places.clamped(gpu::instance() as usize)
+fn place_of(offsets: &Offsets) -> Vec3 = offsets.places.clamped(shader::instance() as usize)
 
-fn place(c: Corner, o: &Offsets) -> gpu::Vertex<Vec3> {
+fn place(c: Corner, o: &Offsets) -> shader::Vertex<Vec3> {
     let at = c.pos + place_of(o)
-    gpu::Vertex { position: vec4(at, 1.0), passed: at }
+    shader::Vertex { position: vec4(at, 1.0), passed: at }
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::vertex(place)
+    let wgsl = shader::vertex(place)
     if !wgsl.contains(&"@builtin(instance_index)") { return 1 }
     if !wgsl.contains(&"som_instance = instance;") { return 2 }
     0

@@ -2,7 +2,7 @@
 //! reads a picture back to the surface it shows (a ray through a pixel, the pixel a point is in), so it's here beside
 //! `Ray` and the matrices.
 
-use som::gpu::ray
+use som::shader::ray
 
 /// A camera, for a picture of `Camera::ray`s, which a rasteriser draws through the same way.
 @Copy
@@ -89,7 +89,7 @@ impl Camera {
         .ray(vec2(across, up)).dir
     }
 
-    /// Where `position` lands in clip space, for a vertex shader to give (`gpu::Vertex::position`):
+    /// Where `position` lands in clip space, for a vertex shader to give (`shader::Vertex::position`):
     /// in a picture `aspect` times as wide as it's high, moved by `jitter` (in clip space's units,
     /// a pixel being `2 / width` across) as a frame of temporal antialiasing is, and its depth 0
     /// at `near` and 1 at `far`.

@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// `0 as u32`: a literal that fits the type it's converted to is of that type, not read as an
 /// `i128` first, which a shader has no such thing as.
@@ -17,7 +17,7 @@ fn walk(u: &Uniforms) -> f32 {
 fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(walk(u), 0.0, 0.0, 1.0)
 
 fn main() -> i32 {
-    let source = gpu::fragment(shade)
+    let source = shader::fragment(shade)
     if source.len < 100 { return 1 }
     0
 }

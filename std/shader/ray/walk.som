@@ -1,7 +1,7 @@
 //! Walking a tree, on the CPU or the GPU alike (`Nodes`): the nearest item a ray meets (`walk`), whether it meets
 //! any (`any`), and the item nearest a point (`nearest`).
 
-use som::gpu
+use som::shader
 
 /// A tree's nodes, and the items its leaves hold in order, read by their place: lists on the
 /// CPU, buffers on the GPU, so a tree is walked by the same code on both. `none` past the end,

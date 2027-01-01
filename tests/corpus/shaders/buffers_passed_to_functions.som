@@ -2,22 +2,22 @@
 
 /// A function can take a buffer, an image or an `Atomic` the kernel captures: WGSL can't pass
 /// one, so the function has a copy of its own for each that reads it where it's bound.
-use som::gpu;
+use som::shader;
 
-fn first(cells: &gpu::Buffer<i32>) -> i32 = if 0 < cells.len { cells.get(0) } else { 0 };
+fn first(cells: &shader::Buffer<i32>) -> i32 = if 0 < cells.len { cells.get(0) } else { 0 };
 
-fn count_into(bins: &gpu::Atomic<u32>, value: i32) {
+fn count_into(bins: &shader::Atomic<u32>, value: i32) {
     let bin = (value % 4) as usize;
     if bin < bins.len { bins.add(bin, 1); }
 }
 
 fn main() -> i32 {
-    let cells: gpu::Buffer<i32> = gpu::Buffer { id: 1, len: 4 };
-    let bins: gpu::Atomic<u32> = gpu::Atomic { id: 2, len: 4 };
+    let cells: shader::Buffer<i32> = shader::Buffer { id: 1, len: 4 };
+    let bins: shader::Atomic<u32> = shader::Atomic { id: 2, len: 4 };
     let step = (i: usize) => first(&cells) + i as i32;
-    let source = gpu::compute(&step);
+    let source = shader::compute(&step);
     let tally = (i: usize) => { if i < cells.len { count_into(&bins, cells.get(i)); } };
-    let counting = gpu::compute(&tally);
+    let counting = shader::compute(&tally);
     if !source.contains(&"buf_cells") || !counting.contains(&"atomicAdd(&") {
         return 1;
     }

@@ -1,6 +1,6 @@
 //! Meshes placed in the world (`Scene`), with a tree over what's placed, and those placed once merged into one.
 
-use som::gpu
+use som::shader
 
 /// Meshes placed in the world, each moved, turned and scaled, any number of times. Meshes are
 /// added once; what's placed is cleared and placed again as it moves, then `build` makes the

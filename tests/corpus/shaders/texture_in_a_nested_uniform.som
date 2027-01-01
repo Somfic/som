@@ -3,9 +3,9 @@
 /// A texture in a struct among the uniforms: the uniform is declared holding it, as
 /// `sampler2D`, and the struct the shader passes around without it. Reading it, here or in
 /// a helper given the struct, reads the uniform: `material.image`.
-use som::gpu;
+use som::shader;
 
-struct Material { pub image: gpu::Texture, pub tint: Color<Translucent> }
+struct Material { pub image: shader::Texture, pub tint: Color<Translucent> }
 
 struct Uniforms { pub material: Material, pub time: f32 }
 
@@ -18,19 +18,19 @@ fn painted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Compiled::fragment(painted);
+    let shader = shader::Compiled::fragment(painted);
     let names = ["material.image", "material.tint", "time"];
     let u = Uniforms {
-        material: Material { image: gpu::Texture { id: 3, width: 1, height: 1 }, tint: rgba(1.0, 1.0, 1.0, 1.0) },
+        material: Material { image: shader::Texture { id: 3, width: 1, height: 1 }, tint: rgba(1.0, 1.0, 1.0, 1.0) },
         time: 1.0,
     };
     shader.each(&u, (i, name, value) => {
         let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         let fits = match value {
-            gpu::Uniform::Texture(t) => i == 0 && t.id == 3,
-            gpu::Uniform::Vec4(_) => i == 1,
-            gpu::Uniform::Float(_) => i == 2,
+            shader::Uniform::Texture(t) => i == 0 && t.id == 3,
+            shader::Uniform::Vec4(_) => i == 1,
+            shader::Uniform::Float(_) => i == 2,
             _ => false,
         };
         assert(fits);

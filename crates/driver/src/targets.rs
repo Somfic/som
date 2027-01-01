@@ -60,7 +60,7 @@ pub fn target_source(target: &Target) -> Source {
     ));
     text.push_str(&format!(
         "\n/// Whether this code is compiled for a GPU that traces rays itself, with WGSL's ray \
-         queries: only ever in a shader's copy for one (`gpu::fragment_with_ray_queries`). Ask it \
+         queries: only ever in a shader's copy for one (`shader::fragment_with_ray_queries`). Ask it \
          with `@if {rays} {{ … }}`, whose branches are both checked; the other branch is every \
          other copy's, the CPU's too.\npub @const {rays}: bool = false;\n",
         rays = som_lang::GPU_SUPPORTS_RAY_QUERIES_CONST,
@@ -1042,7 +1042,7 @@ impl Walk<'_, '_> {
     }
 }
 
-/// The functions named where a shader is asked for, `gpu::fragment(stripes)`: they run on the
+/// The functions named where a shader is asked for, `shader::fragment(stripes)`: they run on the
 /// GPU. One passed on to be asked for, like `Material::new(vertex, fragment)` does, isn't seen
 /// here, as the request is in generic code; the shader compiler says what it can't compile.
 fn asked_for_as_shaders(ast: &Ast, names: &Names) -> HashSet<Id<Func>> {

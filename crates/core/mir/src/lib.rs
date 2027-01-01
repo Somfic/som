@@ -48,10 +48,10 @@ pub struct Mir {
     /// What `som test` starts at instead of `main`: each `@test`, then a summary. Nothing
     /// else calls it, so it's shaken out of the program otherwise.
     pub tests: Option<FuncId>,
-    /// The shaders `gpu::vertex(f)`, `gpu::fragment(f)` and `gpu::compute(f)` ask for, each
+    /// The shaders `shader::vertex(f)`, `shader::fragment(f)` and `shader::compute(f)` ask for, each
     /// with what the request says it is. They're ordinary functions otherwise.
     pub stages: HashMap<FuncId, som_lang::Stage>,
-    /// A shader asked for as one of a `gpu::Shaders`, and that `Shaders`: its uniforms are both
+    /// A shader asked for as one of a `shader::Shaders`, and that `Shaders`: its uniforms are both
     /// closures' captures, the vertex shader's first.
     pub paired: HashMap<FuncId, TypeId>,
     /// Each instance of the standard library's `vertex`, `fragment` and `compute`, which only
@@ -72,8 +72,8 @@ pub struct Mir {
     /// be proven.
     pub unchecked_on_gpu: Vec<(Span, String)>,
     /// Of `gpu`, the copies for a GPU with ray queries: their `@if GPU_SUPPORTS_RAY_QUERIES`s
-    /// take the first branch. Made only for what `gpu::fragment_with_ray_queries` and
-    /// `gpu::compute_with_ray_queries` ask for.
+    /// take the first branch. Made only for what `shader::fragment_with_ray_queries` and
+    /// `shader::compute_with_ray_queries` ask for.
     pub ray_queries: HashSet<FuncId>,
     /// The implementations of `Iterator::next`: called each time round a loop, so a C file
     /// that calls one gets a copy of it to inline, however long it is.

@@ -1,16 +1,16 @@
 // expect: error Shader
 
 /// A struct's texture is bound on its own where the struct is among the uniforms, and is only its number in a buffer: one struct isn't both in one shader.
-use som::gpu
+use som::shader
 
 @Copy
-struct Sprite { pub image: gpu::Texture, pub scale: f32 }
+struct Sprite { pub image: shader::Texture, pub scale: f32 }
 
-struct Drawn { pub one: Sprite, pub all: gpu::Buffer<Sprite> }
+struct Drawn { pub one: Sprite, pub all: shader::Buffer<Sprite> }
 
 fn both(frag: Fragment, d: &Drawn) -> Color<Translucent> {
     let other = d.all.clamped(0)
     d.one.image.sample(frag.uv * other.scale)
 }
 
-fn main() { let s = gpu::fragment(both) }
+fn main() { let s = shader::fragment(both) }

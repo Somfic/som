@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// A `return` from inside a loop, after work, or from a `match` arm where every way returns,
 /// is laid out where it is, and the loop as `if`s and a loop: the loop's way out is still the
@@ -39,7 +39,7 @@ fn returns_early(u: &Uniforms) -> f32 {
 fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(returns_from_an_arm(u), returns_early(u), 0.0, 1.0);
 
 fn main() -> i32 {
-    if gpu::fragment(shade).len < 100 { return 1; }
+    if shader::fragment(shade).len < 100 { return 1; }
     if returns_from_an_arm(&Uniforms { kind: 7 }) != 1.0 || returns_early(&Uniforms { kind: 2 }) != 2.0 { return 2; }
     0
 }

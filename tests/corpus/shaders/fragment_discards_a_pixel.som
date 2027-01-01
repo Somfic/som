@@ -1,16 +1,16 @@
 // expect: exit 0
 
-/// A fragment shader can throw its pixel away with `gpu::discard()`, written `discard;` in
+/// A fragment shader can throw its pixel away with `shader::discard()`, written `discard;` in
 /// WGSL: for where a picture says a surface isn't there.
-use som::gpu
+use som::shader
 
 fn cutout(frag: Fragment) -> Vec4 {
-    if frag.uv.x < 0.5 { gpu::discard() }
+    if frag.uv.x < 0.5 { shader::discard() }
     vec4(frag.uv.x, frag.uv.y, 0.0, 1.0)
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(cutout)
+    let wgsl = shader::fragment(cutout)
     if !wgsl.contains(&"discard;") { return 1 }
     0
 }

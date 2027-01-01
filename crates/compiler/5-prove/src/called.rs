@@ -2,7 +2,7 @@
 //! A closure written for it at a call relies on it. Where the function calls the parameter
 //! itself, it's checked; what it's given on to, the GPU say, is trusted to keep it.
 //!
-//! And what a call gives, wherever it's used: `tile.set(gpu::lane(), v)` of `@contract result
+//! And what a call gives, wherever it's used: `tile.set(shader::lane(), v)` of `@contract result
 //! < GROUP` on `lane`.
 
 use std::cell::Cell;
@@ -151,7 +151,7 @@ impl Prover<'_> {
         }
     }
 
-    /// Whether `closure` may wait at a `gpu::barrier()`, itself or in what it calls: as a
+    /// Whether `closure` may wait at a `shader::barrier()`, itself or in what it calls: as a
     /// kernel, it's then run past the items it's given, and what its `@contract kernel(i) =>
     /// …` says of its index doesn't hold.
     fn may_wait(&self, closure: Id<Expr>) -> bool {
@@ -257,7 +257,7 @@ impl Prover<'_> {
     }
 
     /// What call `expr` gives, as a place of its own, with what its function's `@contract`s
-    /// say of it known: `gpu::lane()` is below `GROUP` wherever it's used.
+    /// say of it known: `shader::lane()` is below `GROUP` wherever it's used.
     pub(crate) fn call_result(&mut self, expr: Id<Expr>, subst: Subst) -> Option<Value<Place>> {
         let (func, given) = match &self.ast.exprs[expr] {
             Expr::Call { args, .. } => (self.callee(expr)?, (None, args.clone())),

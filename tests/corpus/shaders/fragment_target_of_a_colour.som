@@ -2,7 +2,7 @@
 
 /// A target can be a `Color`, in either space, as well as a number or vector: a colour of
 /// three channels is written as four, as a `Vec3` is.
-use som::gpu
+use som::shader
 
 struct Surface { pub albedo: Color<Linear>, pub shown: Color, pub part: u32 }
 
@@ -11,7 +11,7 @@ fn paint(frag: Fragment) -> Surface {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(paint)
+    let wgsl = shader::fragment(paint)
     let targets = ["@location(0) t0: vec4<f32>", "@location(1) t1: vec4<f32>", "@location(2) t2: u32"]
     for t in targets {
         if !wgsl.contains(&t) { return 1 }

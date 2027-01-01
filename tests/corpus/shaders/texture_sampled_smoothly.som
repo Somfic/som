@@ -4,9 +4,9 @@
 /// the texture (binding 2, so each texture comes a binding later); `sample_lod` does at a level
 /// of its own, anywhere. A shader that sampled smoothly says WGSL needn't check every pixel of a
 /// triangle reaches it, which is on the caller's honour; `sample` is still the nearest pixel.
-use som::gpu;
+use som::shader;
 
-struct Uniforms { pub image: gpu::Texture }
+struct Uniforms { pub image: shader::Texture }
 
 fn far(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     let near = u.image.sample(frag.uv);
@@ -16,7 +16,7 @@ fn far(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(far);
+    let wgsl = shader::fragment(far);
     let wanted = [
         "diagnostic(off, derivative_uniformity);",
         "@group(0) @binding(1) var som_sampler: sampler;",

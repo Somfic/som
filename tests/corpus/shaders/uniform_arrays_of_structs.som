@@ -3,7 +3,7 @@
 /// An array of structs among the uniforms, `[Sphere; 2]`: WGSL's own array of them, each
 /// struct aligned to 16 bytes and as long as a multiple of 16, as a uniform buffer lays one
 /// out; the host gives each one's fields in order, padded between them.
-use som::gpu;
+use som::shader;
 
 struct Sphere { pub centre: Vec3, pub radius: f32, pub colour: Color, pub mirror: f32 }
 impl Copy for Sphere {}
@@ -17,7 +17,7 @@ fn main() -> i32 {
     ];
     let smalls = [Small { v: 1.0 }, Small { v: 2.0 }, Small { v: 3.0 }];
     let read = (i: usize) => spheres[i % 2].radius + smalls[i % 3].v;
-    let source = gpu::compute(&read);
+    let source = shader::compute(&read);
     for wanted in ["array<Sphere, 2>", "array<Small, 3>", "@align(16)", "@size(16) v: f32"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

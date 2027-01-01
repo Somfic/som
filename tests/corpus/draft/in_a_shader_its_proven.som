@@ -1,7 +1,7 @@
 // expect: error UncheckedOnGpu
 
 /// The GPU can't stop, so what a shader runs is proven in a `@draft` too.
-use som::gpu
+use som::shader
 
 struct Out { pub depth: f32 }
 
@@ -13,4 +13,4 @@ fn weight(i: u32) -> f32 {
 
 fn shade(frag: Fragment) -> Out = Out { depth: weight(frag.uv.x as u32) }
 
-fn main() { let s = gpu::fragment(shade) }
+fn main() { let s = shader::fragment(shade) }

@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// A `break` inside an `if` inside another, or inside a `match` arm, is laid out as `if`s and
 /// a loop: the branches around it still meet inside the loop, not after it.
@@ -62,7 +62,7 @@ fn work_then_break(u: &Uniforms) -> f32 {
 fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(nested(u), in_match(u), work_then_break(u), 1.0);
 
 fn main() -> i32 {
-    let source = gpu::fragment(shade);
+    let source = shader::fragment(shade);
     if source.len < 100 { return 1; }
     0
 }

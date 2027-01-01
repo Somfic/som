@@ -2,7 +2,7 @@
 
 /// `@variant` before an `if` or a `match`: each uniform it goes by is a constant given when the shader's pipeline is made, and the WGSL says which words of the uniform buffer they are.
 /// Made with none, it reads the uniforms.
-use som::gpu
+use som::shader
 
 struct Lit { pub sun: Vec3, pub shadows: bool, pub lamps: bool, pub kind: u32 }
 
@@ -20,7 +20,7 @@ fn shade(frag: Fragment, u: &Lit) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(shade)
+    let wgsl = shader::fragment(shade)
     // `sun` is words 0 to 2, and the rest one each after it.
     if !wgsl.contains(&"// variants: ") { return 1 }
     if !wgsl.contains(&"@id(0) override som_general: u32 = 1u;") { return 2 }

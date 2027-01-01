@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// A `@const` of any type the GPU has can be used in a shader: a vector, or an array of
 /// structs and enums. Its value is worked out while compiling, as the shader is.
@@ -31,7 +31,7 @@ fn size(i: usize) -> f32 {
 fn shade(frag: Fragment) -> Vector<4, f32> = vec4(WHITE * size(frag.uv.x as usize), 1.0);
 
 fn main() -> i32 {
-    let source = gpu::fragment(shade);
+    let source = shader::fragment(shade);
     if source.len < 100 { return 1; }
     // 0.5 + 0.25 * 2, and the second ball's x.
     if size(1) != 2.0 { return 2; }

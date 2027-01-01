@@ -2,7 +2,7 @@
 
 /// A uniform can be a `u32`, or an array of them: WGSL has them, and the host sets them as it
 /// sets `i32`s, a word each.
-use som::gpu;
+use som::shader;
 
 fn main() -> i32 {
     let salt: u32 = 2654435761;
@@ -12,12 +12,12 @@ fn main() -> i32 {
         let lit = (bits & masks[3]) != 0;
         if lit { vec4(1.0, 1.0, 1.0, 1.0) } else { vec4(0.0, 0.0, 0.0, 1.0) }
     };
-    let shader = gpu::Compiled::closure(&shade);
+    let shader = shader::Compiled::closure(&shade);
     if shader.wgsl.len == 0 { return 1; }
     shader.each(&shade, (i, name, value) => {
         match value {
-            gpu::Uniform::Uint(n) => assert(i == 0 && n == 2654435761),
-            gpu::Uniform::Numbers(n) => assert(i == 1 && n.ints && n.count == 6),
+            shader::Uniform::Uint(n) => assert(i == 0 && n == 2654435761),
+            shader::Uniform::Numbers(n) => assert(i == 1 && n.ints && n.count == 6),
             _ => @impossible,
         }
     });

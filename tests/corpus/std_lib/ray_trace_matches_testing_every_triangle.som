@@ -1,10 +1,10 @@
 // expect: exit 0
 
-/// `gpu::ray::Mesh` and `gpu::ray::Scene` find the same nearest triangle as testing every one, for
+/// `shader::ray::Mesh` and `shader::ray::Scene` find the same nearest triangle as testing every one, for
 /// random triangles and random rays, including rays that start inside the mesh and rays
 /// along an axis, where a box's side is edge on; and so does the scene laid out for the GPU,
 /// `Packed`, traced by the code the GPU runs.
-use som::gpu::ray;
+use som::shader::ray;
 
 /// Random triangles, small, scattered through a box from -1 to 1.
 fn soup(random: &mut Random, count: u32) -> ray::Mesh {

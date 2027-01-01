@@ -1,6 +1,6 @@
 //! `@variant if u.shadows { … }` and `@variant match u.kind { … }`: a version of a shader for each
 //! way it goes. Read as the `if` or `match` it is, with each uniform it goes by given to
-//! `som::gpu::variant`, which gives it back: the shader compiler knows it by that.
+//! `som::shader::variant`, which gives it back: the shader compiler knows it by that.
 
 use som_ast::{BinOp, Expr, Id};
 use som_base::message::code;
@@ -29,7 +29,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `condition` with each part of it that `!`, `&&` and `||` join given to `gpu::variant`.
+    /// `condition` with each part of it that `!`, `&&` and `||` join given to `shader::variant`.
     pub(crate) fn picks_variant(&mut self, condition: Id<Expr>) -> Id<Expr> {
         let span = self.ast.exprs.span(condition).clone();
         let picked = match self.ast.exprs[condition].clone() {
@@ -39,7 +39,7 @@ impl Parser<'_> {
                 Expr::Binary { op, lhs, rhs }
             }
             Expr::Not(of) => Expr::Not(self.picks_variant(of)),
-            _ => self.std_call("gpu", "variant", vec![condition], &span),
+            _ => self.std_call("shader", "variant", vec![condition], &span),
         };
         self.ast.exprs.alloc(picked, span)
     }

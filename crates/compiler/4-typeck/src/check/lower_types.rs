@@ -372,7 +372,7 @@ impl Checker<'_> {
             .map(|g| g.default)
             .collect();
         // `List` in a `let` annotation: what they are is worked out from the value. One whose
-        // every parameter has a default, `gpu::Texture`, is that type, as it is anywhere.
+        // every parameter has a default, `shader::Texture`, is that type, as it is anywhere.
         if args.is_empty()
             && !params.is_empty()
             && self.hints.omitted_args_ok

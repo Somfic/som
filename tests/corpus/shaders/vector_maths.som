@@ -1,6 +1,6 @@
 // expect: exit 0
 
-use som::gpu;
+use som::shader;
 
 /// The vectors shaders use: `Vec4`, `vec4(rgb, a)`, swizzles, `dot`, `normalized`, `mix`,
 /// `clamp`, on the CPU as on the GPU, where each is WGSL's own.
@@ -13,7 +13,7 @@ fn lit(frag: Fragment, u: &Uniforms) -> Vec4 {
 }
 
 fn main() -> i32 {
-    if gpu::fragment(lit).len == 0 { return 9; }
+    if shader::fragment(lit).len == 0 { return 9; }
     let v = vec3(1.0, 2.0, 2.0);
     if v.length != 3.0 { return 1; }
     if v.dot(v) != 9.0 { return 2; }

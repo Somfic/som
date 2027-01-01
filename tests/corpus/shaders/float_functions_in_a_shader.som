@@ -2,7 +2,7 @@
 
 /// The inverse trigonometric and hyperbolic functions and the rest that `f32` has are WGSL's own where WGSL has
 /// them, and written out where it doesn't (`hypot`, `cbrt`, `log10`, `rem`, `modulo`).
-use som::gpu
+use som::shader
 
 fn shade(frag: Fragment) -> Vec4 {
     let x = frag.uv.x
@@ -14,7 +14,7 @@ fn shade(frag: Fragment) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::fragment(shade)
+    let wgsl = shader::fragment(shade)
     if !wgsl.contains(&"asin(") || !wgsl.contains(&"acos(") || !wgsl.contains(&"atan(") { return 1 }
     if !wgsl.contains(&"asinh(") || !wgsl.contains(&"acosh(") || !wgsl.contains(&"atanh(") { return 2 }
     if !wgsl.contains(&"inverseSqrt(") || !wgsl.contains(&"exp2(") { return 3 }

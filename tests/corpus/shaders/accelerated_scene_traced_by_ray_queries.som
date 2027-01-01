@@ -3,10 +3,10 @@
 /// A shader capturing an `Accelerated` scene, compiled for a GPU with ray queries, binds it as
 /// an `acceleration_structure` and asks it with WGSL's ray queries: the nearest triangle, and
 /// whether any is in the way. Its copy without them leaves the scene out.
-use som::gpu
+use som::shader
 
 struct Lit {
-    scene: gpu::Accelerated,
+    scene: shader::Accelerated,
 }
 
 fn shade(lit: &Lit, frag: Fragment) -> Vec4 {
@@ -23,13 +23,13 @@ fn shade(lit: &Lit, frag: Fragment) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let lit = Lit { scene: gpu::Accelerated { id: 1 } }
+    let lit = Lit { scene: shader::Accelerated { id: 1 } }
     let draw = (frag: Fragment) => shade(&lit, frag)
-    let rays = gpu::fragment_with_ray_queries(&draw)
+    let rays = shader::fragment_with_ray_queries(&draw)
     if !rays.contains(&"enable wgpu_ray_query;") { return 1 }
     if !rays.contains(&": acceleration_structure;") { return 2 }
     if !rays.contains(&"rayQueryInitialize(") || !rays.contains(&"RAY_FLAG_TERMINATE_ON_FIRST_HIT") { return 3 }
-    let plain = gpu::fragment(&draw)
+    let plain = shader::fragment(&draw)
     // Without them the scene isn't bound, nor ray queries enabled: it loads on any GPU.
     if plain.contains(&"rayQuery") || plain.contains(&"acceleration_structure") || plain.contains(&"enable") { return 4 }
     0
