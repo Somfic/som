@@ -375,7 +375,7 @@ impl Parser<'_> {
         Some(self.ast.stmts.alloc(Stmt::While { condition, body }, span))
     }
 
-    fn parse_for(&mut self) -> Option<Id<Stmt>> {
+    pub(crate) fn parse_for(&mut self) -> Option<Id<Stmt>> {
         let start = self.current_span();
         self.expect(TokenKind::For, "a for loop")?;
         // `for (a, b) in pairs`, `for (a, b), i in pairs`: each value a tuple, taken apart.
@@ -814,7 +814,7 @@ impl Parser<'_> {
     }
 
     /// An `if` as a statement: values its branches end in are statements too.
-    fn if_stmt(&mut self, parts: IfParts) -> Id<Stmt> {
+    pub(crate) fn if_stmt(&mut self, parts: IfParts) -> Id<Stmt> {
         let then = self.block_stmts(parts.then);
         let otherwise = parts.otherwise.map(|o| match o {
             Else::Block(block) => self.block_stmts(block),
@@ -1080,7 +1080,7 @@ enum Else {
 
 impl IfParts {
     /// Whether every branch ends in a value, and there's an `else`.
-    fn gives_value(&self) -> bool {
+    pub(crate) fn gives_value(&self) -> bool {
         self.then.value.is_some()
             && match &self.otherwise {
                 Some(Else::Block(block)) => block.value.is_some(),

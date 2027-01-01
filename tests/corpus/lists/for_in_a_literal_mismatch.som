@@ -1,0 +1,6 @@
+// expect: error Mismatch
+
+/// What a literal's `for` gives is checked against what the list holds.
+fn main() {
+    let names: List<string> = ["a", for i in 0..3 { i }]
+}

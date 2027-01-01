@@ -1,4 +1,4 @@
-use som_ast::{Expr, Id, TypeExpr};
+use som_ast::{Expr, Id, Stmt, TypeExpr};
 use som_resolve::visibility;
 use som_resolve::{DefId, DefKind};
 
@@ -71,6 +71,44 @@ impl Checker<'_> {
         }
         let len = self.u.intern(Ty::Value(Value::Int(items.len() as u128)));
         self.u.fresh(VarKind::Collection { element, len })
+    }
+
+    /// `[for x in xs { x }]`, whose `stmts` make a list and add to it: where a list is expected, it
+    /// holds what that one does from the start, so each value is made an `any` if it's of those.
+    pub(super) fn expect_collected(&mut self, stmts: &[Id<Stmt>]) {
+        let Some(Stmt::Let { name, value, .. }) = stmts.first().map(|&s| &self.ast.stmts[s]) else {
+            return;
+        };
+        let Some(expected) = (self.hints.expected_here).filter(|_| &*name.name == som_ast::COLLECTED) else {
+            return;
+        };
+        let mut wanted = self.outcome_inner(expected).unwrap_or(expected);
+        if let Ty::Optional(inner) = *self.u.shallow_ty(wanted) {
+            wanted = inner;
+        }
+        let list = self.infer(*value);
+        if let (Ty::Struct(made, holds), Ty::Struct(def, wanted)) =
+            (self.u.shallow_ty(list).clone(), self.u.shallow_ty(wanted).clone())
+            && made == def
+        {
+            let _ = self.u.unify(holds[0], wanted[0]);
+        }
+        self.looked_at.insert(*value, list);
+        self.hints.expected_here = Some(expected);
+    }
+
+    /// Whether `value`, which `push` is to add to `list`, gives nothing: then it's only done.
+    pub(super) fn gives_nothing(&mut self, push: Id<Expr>, list: Id<Expr>, value: Id<Expr>) -> bool {
+        let list = self.infer(list);
+        self.hints.expected = self.element_of(list);
+        let ty = self.infer(value);
+        self.hints.expected_here = None;
+        if matches!(self.u.shallow_ty(ty), Ty::Unit) {
+            self.records.chosen_matches.insert(push, value);
+            return true;
+        }
+        self.looked_at.insert(value, ty);
+        false
     }
 
     /// The type of `expr`, inferred as `ty`, one of the ways through an `if` or a `match` that's to

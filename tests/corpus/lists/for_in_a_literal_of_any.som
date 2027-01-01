@@ -1,0 +1,40 @@
+// expect: exit 0
+
+/// Each value of a `for` or an `if` in a literal is made an `any` where a list of those is expected.
+
+trait Node {
+    pub fn show(&self) -> string
+}
+
+struct Text { value: string }
+
+impl Node for Text {
+    fn show(&self) -> string = .value
+}
+
+struct Column {
+    gap: i32
+    children: List<any Node>
+}
+
+impl Node for Column {
+    fn show(&self) -> string {
+        let shown: List<string> = [for child in &self.children { child.show() }]
+        "({shown.join("|")})"
+    }
+}
+
+fn todo_list(todos: &[string]) -> Column = Column {
+    gap: 8
+    children: [
+        Text { value: "Todos" }
+        for t in todos { Text { value: *t } }
+        if todos.len == 0 { Text { value: "All done!" } }
+        Column { gap: 0, children: [] }
+    ]
+}
+
+fn main() {
+    assert(todo_list(&[]).show() == "(Todos|All done!|())")
+    assert(todo_list(&["a", "b"]).show() == "(Todos|a|b|())")
+}

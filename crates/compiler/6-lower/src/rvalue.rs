@@ -114,7 +114,9 @@ impl FnBuilder<'_, '_> {
             }
             Expr::Out(name) => self.out_arg(expr, name),
             // `T { @for f in T { … } }`: this instance's copy.
-            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => {
+            Expr::Construct { .. } | Expr::MethodCall { .. }
+                if let Some(copy) = self.typed.chosen_match(expr) =>
+            {
                 self.rvalue_unwrapped(copy)
             }
             Expr::Construct { fields, base, .. } => self.construct(expr, fields, *base),

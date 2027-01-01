@@ -740,7 +740,7 @@ impl<'a> Lowerer<'a> {
         self.pass_caller_locations();
         let threaded = (self.mir.funcs.iter())
             .filter_map(|f| f.link_name.as_deref())
-            .any(|name| name == som_mir::RUN_LOOP || name == som_mir::START_TASK);
+            .any(|name| name.starts_with(som_mir::THREADS));
         // How it counts owners, which its base's functions do too.
         self.stale |= threaded && !self.mir.threaded && self.mir.funcs.unit() > 0;
         self.mir.threaded |= threaded;

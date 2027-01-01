@@ -394,7 +394,8 @@ impl FnBuilder<'_, '_> {
             }
             Expr::Propagate(value) => self.propagate(*value, ty, span),
             // Over a generic enum's variants: the copy for this instance's `T`.
-            Expr::Match { .. } | Expr::Construct { .. }
+            // An array's item that gives nothing: only it, with nothing added.
+            Expr::Match { .. } | Expr::Construct { .. } | Expr::MethodCall { .. }
                 if let Some(copy) = self.typed.chosen_match(expr) =>
             {
                 self.operand(copy)

@@ -1939,3 +1939,12 @@ False errors (safe, but rejected):
 - [ ] A C function's `const T*` that may be null comes in as `&T`, so there's no way to give it null: `vertex_lock` and `result_error` of `meshopt_simplifyWithAttributes`, whose comments say they can be. Workaround: a list of zeroes, and a variable nobody reads.
 - [ ] Two private constants of one name, in two files of one module, are "defined twice", though neither is seen in the other file; and every use of the older one then says to write `castle::` before it, which is the wrong advice. Expected a private constant to be its file's own, as a
   private `fn` is said to be, or only the first error.
+
+### Found giving arrays a `for` and an `if` (2027-01-01)
+
+- [ ] `[if c { @for f in P { p.f } }]`: the values of an `@for` over a struct's fields in a literal's `for` or `if` aren't added to the list, and each is said to be "never used"; and an `@for` or `@if` can't be an item itself. Expected them to add their values as a `for` and an `if` do. Its copies are written out after parsing (`expand_reflected`), past where the parser adds the `push`es (`collected.rs`). Workaround: make the list with `push`.
+- [ ] `if c { io::println("x")⏎ 1 } else { 2 }` in an array makes it a `List`, though it gives one value either way: the parser can't tell that the first line gives nothing. Workaround: put what's done before the array.
+
+### Wanted (2027-01-01)
+
+- [ ] Support `fail "negative" if m < 0`, as `return 0 if n < 3` and `continue if done` can be written: today it's "missing `;` or `}`" at the `if`. Workaround: `if m < 0 { fail "negative" }`.

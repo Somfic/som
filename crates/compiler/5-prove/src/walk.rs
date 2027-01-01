@@ -1224,6 +1224,8 @@ impl Prover<'_> {
                     self.check_called_with(id, def, args);
                 }
             }
+            // An array's item that gives nothing: it's only done.
+            Expr::MethodCall { .. } if let Some(value) = self.typed.chosen_match(id) => self.expr(value),
             Expr::MethodCall { receiver, args, .. } => {
                 if let Some(func) = self.method(id) {
                     self.note_closure_facts(id, func, 1, Some(*receiver), args);

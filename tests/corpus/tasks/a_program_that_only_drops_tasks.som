@@ -1,0 +1,11 @@
+// expect: exit 0
+
+/// It starts no task, but what drops one still needs what tasks run on.
+use som::io
+use som::mem
+use som::task
+
+fn main() {
+    // Never so, but only known as it runs: what drops the task stays in.
+    if io::args().len > 1000 { let _job: Task<i32> = mem::zeroed() }
+}

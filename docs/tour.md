@@ -231,6 +231,10 @@ let faces: List<List<i32>> = [[0, 1, 2, 3], [1, 4, 2]]
 let first_face = faces.get(0) else panic("there are two")
 io::println("{first_face.join(", ")}")
 
+// With a `for` or an `if` among its items, `[…]` makes a `List`: a body adds each value it gives.
+let squares = [-1, for i in 0..4 if i != 2 { i * i }, if list.is_empty { 100 }]
+io::println("{squares.join(", ")}")     // -1, 0, 1, 9
+
 // A map finds a value by its key.
 let mut ages: Map<string, i32> = Map::empty()
 ages.insert("Ada", 36)
@@ -245,6 +249,31 @@ for x in list.with_index() { io::println("{x.index}: {x.value}") }
 
 io::println("{alan} {first} {third} {sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
 ```
+
+An array with a `for` or an `if` among its items is how a tree of things is written out, each on a line of its own:
+
+```som
+struct Text { value: string }
+
+struct Column {
+    gap: i32
+    children: List<Text>
+}
+
+fn show(todos: &[string]) -> Column = Column {
+    gap: 8
+    children: [
+        Text { value: "Todos" }
+        for t in todos { Text { value: *t } }
+        if todos.len == 0 { Text { value: "All done!" } }
+    ]
+}
+
+let shown = show(&["Water the plants", "Sleep"])
+assert(shown.children.len == 3)
+```
+
+In such a body each line that gives a value adds it, a call that gives nothing is only done, and `let`, `continue` and `?` are as anywhere. An `if … else …` that gives one value either way is one item, so an array of only those keeps its fixed length, `[i32; 2]`. With any other `for` or `if` it's a `List`: pass its `.slice` where a slice is wanted.
 
 ## 7. Structs and methods
 

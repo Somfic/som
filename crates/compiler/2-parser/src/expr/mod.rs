@@ -46,7 +46,17 @@ impl Parser<'_> {
     /// An expression whose operators all bind at least `min_bp` tightly.
     pub(crate) fn parse_expr_bp(&mut self, min_bp: u8) -> Option<Id<Expr>> {
         let start = self.current_span();
-        let mut lhs = self.parse_prefix_or_atom()?;
+        let lhs = self.parse_prefix_or_atom()?;
+        self.parse_operators_after(lhs, &start, min_bp)
+    }
+
+    /// The expression that starts with `lhs`, read already, which started at `start`.
+    pub(crate) fn parse_operators_after(
+        &mut self,
+        mut lhs: Id<Expr>,
+        start: &Span,
+        min_bp: u8,
+    ) -> Option<Id<Expr>> {
         loop {
             // `x++`, ending a statement: reported, and read past.
             if self.eat_foreign_step(lhs) {
@@ -55,7 +65,7 @@ impl Parser<'_> {
             // `a and b`, `a === b`: read as som's operators.
             self.rewrite_ellipsis_range();
             self.rewrite_foreign_binary_op();
-            match self.parse_operator(lhs, &start, min_bp)? {
+            match self.parse_operator(lhs, start, min_bp)? {
                 Step::Next(expr) => lhs = expr,
                 Step::Stop => break,
             }

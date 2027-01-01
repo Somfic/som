@@ -27,6 +27,10 @@ use std::sync::Arc;
 /// See [`Ast::system`].
 pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + Sync>;
 
+/// The variable the list of an array with a `for` or an `if` in it is made in, which no code
+/// can name.
+pub const COLLECTED: &str = " list";
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 pub struct Ast {
     /// The unit being compiled: the nodes added now are its, numbered within it. The earlier
@@ -138,6 +142,9 @@ pub struct Ast {
     /// `0usize`, `1.5f32`: a number with its type right after it, a `Cast` of the number that
     /// is of that type rather than converted to it, so `300u8` doesn't fit.
     pub typed_numbers: std::collections::HashSet<Id<Expr>>,
+    /// The `push` of each value of an array with a `for` or an `if` in it, `[for x in xs { x }]`. One
+    /// that turns out to give nothing, `io::println(…)`, is only done, not added.
+    pub collected: std::collections::HashSet<Id<Expr>>,
     /// `(w: 640, h: 480)`: a tuple made with names for its values, those names.
     pub tuple_names: std::collections::HashMap<Id<Expr>, Vec<Ident>>,
     /// `s.make<i32>()`: a method call's type arguments, written out.

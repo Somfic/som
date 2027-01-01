@@ -281,6 +281,7 @@ pub(crate) fn can_start_item(kind: TokenKind) -> bool {
             | TokenKind::Pkg
             // Values that start with a keyword, a built-in or a `.`: `if c { 1 } else { 2 }`, `@name(f)`,
             // `'a'`, `.len`, `..end`, `out x`.
+            | TokenKind::For
             | TokenKind::If
             | TokenKind::Match
             | TokenKind::Loop

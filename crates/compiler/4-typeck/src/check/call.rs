@@ -1043,7 +1043,9 @@ impl Checker<'_> {
                 self.infer(arg);
                 continue;
             }
-            let from = declared.ty.map(|t| self.ast.types.span(t).clone());
+            // The `push` of a value in an array's `for` or `if` isn't written: there's no showing it.
+            let from = (declared.ty.filter(|_| !self.ast.collected.contains(&call)))
+                .map(|t| self.ast.types.span(t).clone());
             if self.ast.funcs[func].body.is_none() && !self.ast.funcs[func].in_trait {
                 self.for_c.insert(arg);
             }

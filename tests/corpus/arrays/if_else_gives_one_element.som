@@ -1,0 +1,8 @@
+// expect: exit 0
+
+/// An `if … else` giving one value either way is one element: the array's length is known.
+fn main() {
+    let wide = true
+    let sizes: [i32; 2] = [if wide { 3 } else { 1 }, 4]
+    assert(sizes[0] == 3)
+}

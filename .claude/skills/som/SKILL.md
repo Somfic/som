@@ -66,6 +66,7 @@ Each point has its section in `docs/tour.md`.
   plain functions called with `@`.
 - `struct Row { @for c in @columns("a.csv") { @ident(c.name): @ident(c.kind), } }`: an `@for` among items, fields,
   variants or members goes through a list written out, or one worked out while compiling.
+- `[a, for x in xs { f(x) }, if c { b }]` is a `List`, not an array: each line of a body that gives a value adds it, one that gives nothing is only done. `if c { a } else { b }` is one item, and alone leaves it an array.
 - `[value; 4]` copies `value`. `array_of(i => make(i))` makes an array of values that move, as long as where it
   goes says: `let names: [string; 4] = array_of(i => "n{i}")`.
 - `@Copy @Eq @Hash` above a struct, not `#[derive]`. A struct moves and doesn't compare until

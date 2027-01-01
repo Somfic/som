@@ -201,7 +201,7 @@ impl Names {
                     unique(&format!("{}{suffix}", identifier(&f.name)), "f", &mut taken, |n| {
                         externs.contains(n)
                             || n.starts_with(crate::profile::PREFIX)
-                            || n.starts_with(crate::threads::PREFIX)
+                            || n.starts_with(som_mir::THREADS)
                     }),
                 ),
             })

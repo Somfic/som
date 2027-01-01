@@ -4,6 +4,7 @@ use som_base::{Fix, advice, msg, reason};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
+use crate::collected::Item;
 use crate::Parser;
 use crate::ty::primitive;
 
@@ -218,25 +219,28 @@ impl Parser<'_> {
         count
     }
 
-    /// `[a, b, c]` or `[value; count]`.
+    /// `[a, b, c]` or `[value; count]`; `[a, for t in ts { b }, if c { d }]`, a list.
     fn parse_array_literal(&mut self) -> Option<Expr> {
+        let open = self.current_span();
         self.advance();
         if self.eat(TokenKind::CloseBracket) {
             return Some(Expr::Array(Vec::new()));
         }
-        let first = self.bracketed(|p| p.list_item(|p| p.parse_expr()))?;
-        if self.at(TokenKind::Semicolon) {
+        let first = self.bracketed(|p| p.list_item(|p| p.parse_array_item()))?;
+        if let Item::One(first) = first
+            && self.at(TokenKind::Semicolon)
+        {
             return self.parse_array_repeat(first);
         }
         let mut items = vec![first];
         while self.list_continues(TokenKind::CloseBracket) && !self.at(TokenKind::CloseBracket) {
-            items.push(self.bracketed(|p| p.list_item(|p| p.parse_expr()))?);
+            items.push(self.bracketed(|p| p.list_item(|p| p.parse_array_item()))?);
         }
         self.expect(
             TokenKind::CloseBracket,
             "a closing bracket after the elements",
         )?;
-        Some(Expr::Array(items))
+        Some(self.array_of(items, &open))
     }
 
     /// `[value; count]`, at the `;`.

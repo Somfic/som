@@ -2,9 +2,6 @@
 
 use som_mir::Mir;
 
-/// What every name in it starts with.
-pub(crate) const PREFIX: &str = "som_threads_";
-
 const RUNTIME: &str = include_str!("threads.c");
 
 /// The runtime, if `mir` calls it.

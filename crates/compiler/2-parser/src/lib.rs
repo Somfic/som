@@ -1,6 +1,7 @@
 //! Tokens to syntax tree: recursive descent, a Pratt parser for expressions, and error
 //! recovery at expression, statement and declaration level.
 
+mod collected;
 mod context;
 mod coroutine;
 mod cursor;

@@ -326,7 +326,10 @@ impl Checker<'_> {
                 receiver,
                 method,
                 args,
-            } => self.infer_method_call(id, *receiver, method, args),
+            } => match self.ast.collected.contains(&id) && self.gives_nothing(id, *receiver, args[0]) {
+                true => self.u.table.unit,
+                false => self.infer_method_call(id, *receiver, method, args),
+            },
 
             Expr::Field { object, field } => self.infer_field(id, *object, field),
 
@@ -364,7 +367,10 @@ impl Checker<'_> {
                 self.check_match(id, *scrutinee, arms, discarded)
             }
 
-            Expr::Block { stmts, value } => self.infer_block(stmts, *value),
+            Expr::Block { stmts, value } => {
+                self.expect_collected(stmts);
+                self.infer_block(stmts, *value)
+            }
         }
     }
 

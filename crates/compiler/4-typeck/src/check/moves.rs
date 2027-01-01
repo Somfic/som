@@ -139,6 +139,10 @@ impl Checker<'_> {
                     self.moves_in(arg, true);
                 }
             }
+            // An array's item that gives nothing: it's only done.
+            Expr::MethodCall { .. } if let Some(&value) = self.records.chosen_matches.get(&id) => {
+                self.moves_in(value, by_value);
+            }
             // The receiver is taken only by a method whose `self` isn't a reference.
             Expr::MethodCall { receiver, args, .. } => {
                 let takes_self = (self.records.methods.get(&id).copied())

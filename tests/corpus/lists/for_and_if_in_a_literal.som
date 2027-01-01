@@ -1,0 +1,63 @@
+// expect: exit 0
+
+/// An array with a `for` or an `if` among its items gives a list, of however many they come to.
+
+fn evens(numbers: &[i32]) -> List<i32> = [for n in numbers if n % 2 == 0 { n }]
+
+fn lines(todos: &[string]) -> List<string> = [
+    "Todos"
+    for t in todos { *t }
+    if todos.len == 0 { "All done!" }
+]
+
+fn total(numbers: List<i32>) -> i32 {
+    let mut sum = 0
+    for n in numbers { sum += n }
+    sum
+}
+
+fn main() {
+    assert(lines(&[]).join(",") == "Todos,All done!")
+    assert(lines(&["a", "b"]).join(",") == "Todos,a,b")
+    assert(evens(&[1, 2, 3, 4]).join(",") == "2,4")
+
+    // On one line, with a place, and inside each other.
+    let places = [0, for x, i in [10, 20] { x + i as i32 }, 99]
+    assert(places.join(",") == "0,10,21,99")
+    let grid: List<List<i32>> = [for y in 0..2 { [for x in 0..3 { x * y }] }]
+    assert((grid.get(1) else panic("two rows")).join(",") == "0,1,2")
+    let pairs = [for (a, b) in [(1, 2), (3, 4)] { a * b }]
+    assert(pairs.join(",") == "2,12")
+
+    // A body gives each of its values, its statements done on the way.
+    let mut seen = 0
+    let several = [
+        for i in 0..4 {
+            continue if i == 1
+            let double = i * 2
+            seen += 1
+            i
+            if double > 4 { double }
+        }
+    ]
+    assert(several.join(",") == "0,2,3,6")
+    assert(seen == 3)
+
+    // Each way through an `if` can give any number of them.
+    for wide in [true, false] {
+        let shown = [
+            if wide {
+                1
+                2
+            } else if places.len == 1 {
+                3
+            } else {
+                4
+            }
+            5
+        ]
+        assert(shown.join(",") == (if wide "1,2,5" else "4,5"))
+    }
+
+    assert(total([for i in 0..4 { i }, 10]) == 16)
+}

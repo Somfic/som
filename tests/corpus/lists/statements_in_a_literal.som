@@ -1,0 +1,25 @@
+// expect: exit 0
+
+/// In the body of a literal's `for`, what gives nothing is only done, and `?` leaves the function.
+
+fn count(rows: &[i32]) -> i32! {
+    let all = [
+        for r in rows {
+            let mut row: List<i32> = List::empty()
+            row.push(*check(&r)?)
+            row.push(0)
+            row
+        }
+    ]
+    all.len as i32
+}
+
+fn check(n: &i32) -> &i32! {
+    if *n < 0 { fail "negative" }
+    n
+}
+
+fn main() {
+    assert((count(&[1, 2]) else -1) == 2)
+    assert((count(&[1, -2]) else -1) == -1)
+}
