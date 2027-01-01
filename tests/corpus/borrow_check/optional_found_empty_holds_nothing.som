@@ -1,0 +1,25 @@
+// expect: exit 2
+
+/// Where the loop ends, the last `next` gave `none`: it borrows nothing, though it's dropped after what it
+/// was given is gone.
+struct Window { frames: i32, shown: &mut i32 }
+struct Frame { window: &mut Window }
+impl Iterator for Window {
+    type Item = Frame
+    fn next(&mut self) -> Frame? {
+        if self.frames >= 2 { return none }
+        self.frames = self.frames + 1
+        Frame { window: self }
+    }
+}
+impl Drop for Frame {
+    fn drop(&mut self) { *self.window.shown = *self.window.shown + 1 }
+}
+fn main() -> i32 {
+    let mut shown = 0
+    let window = Window { frames: 0, shown: &mut shown }
+    for frame in window {
+        let _ = &frame
+    }
+    shown
+}

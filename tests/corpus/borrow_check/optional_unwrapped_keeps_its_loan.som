@@ -1,0 +1,15 @@
+// expect: error ConflictingBorrow
+
+/// What `else` takes out of a call's optional still borrows what the call was given.
+struct Window { frames: i32 }
+struct Frame { window: &mut Window }
+impl Window {
+    fn frame(&mut self) -> Frame? { Frame { window: self } }
+}
+fn f() {
+    let mut window = Window { frames: 0 }
+    let a = window.frame() else return
+    let b = window.frame() else return
+    a.window.frames = 1
+    b.window.frames = 2
+}

@@ -1,0 +1,18 @@
+// expect: exit 3
+
+/// Each is done with before the next is taken, in a loop and in the `else` too.
+struct Window { frames: i32 }
+struct Frame { window: &mut Window }
+impl Window {
+    fn frame(&mut self) -> Frame? {
+        if self.frames >= 3 { return none }
+        Frame { window: self }
+    }
+}
+fn main() -> i32 {
+    let mut window = Window { frames: 0 }
+    loop {
+        let frame = window.frame() else return window.frames
+        frame.window.frames = frame.window.frames + 1
+    }
+}

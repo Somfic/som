@@ -1,0 +1,10 @@
+// expect: error ConflictingBorrow
+
+/// Pushing can move the list's items, so one taken with `else` can't be held over it.
+fn f() {
+    let mut list: List<i32> = List::empty()
+    list.push(1)
+    let first = list.get_mut(0) else return
+    list.push(2)
+    *first = 3
+}

@@ -1,0 +1,13 @@
+// expect: error MoveWhileBorrowed
+
+struct Window { frames: i32 }
+impl Window {
+    fn count(&mut self) -> &mut i32? { &mut self.frames }
+}
+fn eat(window: Window) {}
+fn f() {
+    let mut window = Window { frames: 0 }
+    let count = window.count() else return
+    eat(window)
+    *count = 1
+}

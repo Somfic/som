@@ -3,7 +3,8 @@
 //! last read, or where its storage dies: `let r = &x` lends `x` up to the last use of `r`.
 //! Borrowing `r` itself, `&r`, hands on its loans too, as what it's lent to reads through it.
 //! A `&mut` of something holding references, which a write through it can change, keeps both
-//! sides' loans while it's held. Temporaries hand their loans on when read. States merge by union,
+//! sides' loans while it's held. Temporaries hand their loans on when read whole. What a branch finds
+//! to be `none`, or a variant with no reference in it, holds none from there. States merge by union,
 //! so "may have been moved" and "may still be borrowed" hold along every path.
 //!
 //! A call's `&mut` of its receiver, or a `&mut x` argument, is a two-phase borrow: until the
@@ -16,6 +17,7 @@ mod liveness;
 mod outs;
 mod place_name;
 mod recursion;
+mod variants;
 
 pub use coroutines::split as split_coroutines;
 pub use error::BorrowError;
@@ -222,6 +224,8 @@ struct FnChecker<'a> {
     /// By loan: whether it's a `&mut` of something holding references, `&mut r` of `r: &T`,
     /// through which new loans can be put in `r` out of sight.
     rewires: Vec<bool>,
+    /// By block: the optional or enum found to hold no reference on the way there.
+    without_refs: Vec<Option<Local>>,
     /// The statement being checked, by block and index: the terminator's is past the last.
     at: (usize, usize),
 }
@@ -284,6 +288,7 @@ impl<'a> FnChecker<'a> {
             live_in: liveness.live_in,
             live_after,
             rewires: Vec::new(),
+            without_refs: Vec::new(),
             at: (0, 0),
         }
         .with_rewires()
@@ -293,6 +298,7 @@ impl<'a> FnChecker<'a> {
         self.rewires = (self.loans.iter())
             .map(|l| l.mutable && self.has_ref(self.place_ty(&l.place)))
             .collect();
+        self.without_refs = variants::without_refs(self.mir, self.body, |ty| self.has_ref(ty));
         self
     }
 
@@ -311,6 +317,9 @@ impl<'a> FnChecker<'a> {
 
     fn block(&mut self, b: usize, state: &mut State) {
         let block = &self.body.blocks[Id::new(b)];
+        if let Some(local) = self.without_refs[b] {
+            state.holds[local.index()].clear();
+        }
         // Come from a block where something is read later on another path, `s` in
         // `if s { *s = 1 } else { m.insert(k, 1) }`: what this one won't read is done with.
         self.release_dead(state, &self.live_in[b]);
@@ -474,7 +483,9 @@ impl<'a> FnChecker<'a> {
             self.move_out(state, place, span);
         }
         let holds = &mut state.holds[place.local.index()];
-        if self.is_temp(place.local) {
+        // A temporary is used once, so its loans move on with it. Not when only a part is read, as whether an
+        // optional is there, `f(&mut x) else return`: the rest, still to be read, holds them too.
+        if self.is_temp(place.local) && place.projection.is_empty() {
             std::mem::take(holds)
         } else {
             holds.clone()

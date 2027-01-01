@@ -1,0 +1,28 @@
+//! What a library that makes windows (the `sdl` package) is to one that draws to them (the `wgpu` package), so that
+//! neither needs the other: a `System` that is a `gpu::Window` too is what `wgpu::open` opens, and goes through the
+//! frames of.
+
+/// A window as a windowing library has it, with its input.
+pub trait System {
+    /// What it calls a key.
+    type Key
+
+    /// Opens a window of `width` by `height` points.
+    pub fn open(title: cstr, width: u32, height: u32) -> Self
+    /// Takes the input since the frame before: `false` once the window is closed.
+    pub fn advance(&mut self) -> bool
+    /// Seconds since it opened.
+    pub fn time(&self) -> f32
+    /// Seconds since the frame before started.
+    pub fn delta(&self) -> f32
+    /// Whether `key` went down this frame.
+    pub fn pressed(&self, key: Key) -> bool
+    /// Whether `key` is down.
+    pub fn held(&self, key: Key) -> bool
+    /// Where the mouse is.
+    pub fn mouse(&self) -> Vec2
+    /// How far the mouse wheel turned this frame.
+    pub fn wheel(&self) -> f32
+    pub fn left_held(&self) -> bool
+    pub fn right_held(&self) -> bool
+}
