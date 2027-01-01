@@ -1,5 +1,5 @@
-use som::gpu
-use wgpu
+use som::shader
+use gpu
 
 /// How many pixels the display has.
 @const PIXELS = DISPLAY_DIMENSIONS.width as usize * DISPLAY_DIMENSIONS.height as usize
@@ -35,21 +35,21 @@ mod struct Screen {
     /// How lit each pixel looks, from 0 to 1: a pixel takes a few frames to turn on or off,
     /// as a CRT's phosphor does, and what's in between shows. Sent only while something's
     /// still fading.
-    glow: gpu::Synced<f32, PIXELS>
+    glow: shader::Synced<f32, PIXELS>
     /// `glow` blurred wide, for halation: light scattered inside the glass. Worked out here
     /// rather than in the shader, which would need dozens of reads of `glow` for each of the
     /// screen's pixels; the shader reads it smoothly between pixels.
-    haze: gpu::Synced<f32, PIXELS>
+    haze: shader::Synced<f32, PIXELS>
     /// `glow` blurred across only, on the way to `haze`.
     across: [f32; PIXELS]
     /// How burned in each pixel is, from 0 to 1: how much of the time it's been lit, lately.
-    burn: gpu::Synced<f32, PIXELS>
+    burn: shader::Synced<f32, PIXELS>
     /// Frames drawn, for when to work out `burn` again.
     frames: u32
 }
 
 impl Screen {
-    mod fn new(gpu: &mut wgpu::Gpu) -> Self {
+    mod fn new(gpu: &mut gpu::Gpu) -> Self {
         // On the web, black is the page showing through.
         gpu.see_through()
         Self {
@@ -62,7 +62,7 @@ impl Screen {
     }
 
     /// Draws `display`, 1 for a pixel that's on and 0 for one that's off, over the whole window.
-    mod fn draw(&mut self, gpu: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>, hires: bool, time: f32) {
+    mod fn draw(&mut self, gpu: &mut gpu::Gpu, display: &shader::Synced<i32, PIXELS>, hires: bool, time: f32) {
         // Each pixel eased toward what it is now; left alone once it's there, so nothing's sent.
         let mut changed = false
         for i in 0..self.glow.len {
@@ -139,7 +139,7 @@ impl Screen {
     /// perfect: the beam jitters and wobbles and overshoots where it turns on, the signal trails
     /// off to the right with a faint echo, the glass scatters a wide haze around what's bright
     /// (halation), the phosphor's a little uneven, and what's been lit a long time is burned in.
-    fn crt(&self, gpu: &mut wgpu::Gpu, hires: bool, time: f32) {
+    fn crt(&self, gpu: &mut gpu::Gpu, hires: bool, time: f32) {
         let width = columns(hires)
         let height = rows(hires)
         let glow = &.glow

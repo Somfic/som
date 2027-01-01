@@ -1004,7 +1004,7 @@ Who sees a name is said in front of it, four ways:
 
 `pkg` is for what a package's modules share and keep to themselves: a package that reads several file formats, each in a module of its own, can keep their readers `pkg` and give programs only the one model its root makes of them.
 
-`as` calls any module by another name where it's used, whatever it is: `use wgpu as gpu3d` makes it `gpu3d::Gpu`, `use som::io as out` makes it `out::println`, and `use extern "stb" as image2d` a C library's `image2d::stbi_load`. Renamed, it isn't called by its own name too. `pub use … as …` passes the name on.
+`as` calls any module by another name where it's used, whatever it is: `use gpu as gpu3d` makes it `gpu3d::Gpu`, `use som::io as out` makes it `out::println`, and `use extern "stb" as image2d` a C library's `image2d::stbi_load`. Renamed, it isn't called by its own name too. `pub use … as …` passes the name on.
 
 A function or constant of another module is always written with it: `io::println` after `use som::io`, `c::puts` after `use som::c`. So is one of another file of the same module, which needs no `use`: `shapes::area()` in a second file of `shapes`. Alone, a name is this file's. The files beside `main.som` are the exception, as their module has no name. Its structs, enums and traits can be named alone, `File` for `io::File`, if nothing nearer has that name. `use som::io::*` gives those alone too: `println`, and `io::println` as well. What's there without a `use`, like `assert` and `vec3`, is named alone too.
 
@@ -1228,12 +1228,12 @@ raylib::close_window()
 
 ## 24. Shaders
 
-Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
+Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `gpu` package. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
 ```som live
 use som::shader
 use sdl
-use wgpu
+use gpu
 
 /// Uniforms: what the program hands a shader each frame.
 struct Waves { pub time: f32 }
@@ -1245,19 +1245,16 @@ fn stripes(frag: shader::Fragment, u: &Waves) -> Color {
     rgb(k, k * 0.5, 1.0 - k)
 }
 
-let mut window = sdl::Window::open("shaders", 800, 450)
-let mut gpu = Gpu::open(&window)
+let window = gpu::open<sdl::Window>("shaders", 800, 450)
 let mut striped: Shader<Waves> = Shader::fragment(stripes)
 let mut overlay = Shader::empty()
 
-while window.frame() {
-    gpu.frame(&window)
-    let time = window.time()
-    striped.fullscreen(&mut gpu, Waves { time })
+for mut frame in window {
+    let time = frame.time()
+    striped.fullscreen(frame.gpu(), Waves { time })
 
     // A closure is a shader too: what it captures, `time`, becomes its uniforms.
-    overlay.draw(&mut gpu, 100.0, 100.0, 200.0, 200.0, (frag) => rgba(1.0, 1.0, 1.0, 0.5 * frag.uv.y * time.sin().abs()))
-    gpu.present()
+    overlay.draw(frame.gpu(), 100.0, 100.0, 200.0, 200.0, (frag) => rgba(1.0, 1.0, 1.0, 0.5 * frag.uv.y * time.sin().abs()))
 }
 ```
 

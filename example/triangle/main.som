@@ -1,6 +1,6 @@
-use som::gpu
+use som::shader
 use sdl
-use wgpu
+use gpu
 
 // The "hello world" of the GPU: one triangle, a colour at each corner, and every pixel
 // between them a blend of the three.
@@ -12,23 +12,22 @@ struct Point {
 }
 
 fn main() {
-    let mut window = sdl::Window::open("triangle", 800, 600)
-    let mut gpu = wgpu::Gpu::open(&window)
+    let mut window = gpu::open<sdl::Window>("triangle", 800, 600)
+    let gpu = window.gpu()
     let corners = [
         Point { pos: vec2(0.0, 0.6), colour: Color::RED }
         Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN }
         Point { pos: vec2(0.6, -0.6), colour: Color::BLUE }
     ]
     let triangle = gpu.mesh(&corners, &[0, 1, 2])
-    let mut material = wgpu::Material::plain(vertex, fragment)
-    while window.frame() {
-        gpu.frame(&window)
-        material.draw(&mut gpu, wgpu::SCREEN, &triangle, ())
-        gpu.present()
+    let mut material = gpu::Material::plain(vertex, fragment)
+    for mut frame in window {
+        let gpu = frame.gpu()
+        material.draw(gpu, gpu::SCREEN, &triangle, ())
     }
 }
 
 /// Each corner where it is, its colour passed on to be blended between them.
-fn vertex(c: Point) -> gpu::Vertex<Color> = gpu::Vertex { position: vec4(c.pos, 0.0, 1.0), passed: c.colour }
+fn vertex(c: Point) -> shader::Vertex<Color> = shader::Vertex { position: vec4(c.pos, 0.0, 1.0), passed: c.colour }
 
 fn fragment(colour: Color) -> Color<Translucent> = colour.with_alpha(1.0)

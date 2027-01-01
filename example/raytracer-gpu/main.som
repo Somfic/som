@@ -1,6 +1,6 @@
-use som::gpu
+use som::shader
 use sdl
-use wgpu
+use gpu
 
 // A raytracer in a fragment shader: one ray for each pixel, bounced off mirrors in a loop.
 
@@ -96,14 +96,14 @@ fn trace(frag: Fragment, s: &Scene) -> Color<Translucent> {
 }
 
 fn main() {
-    let mut window = sdl::Window::open("raytracer", 960, 540)
-    let mut gpu = wgpu::Gpu::open(&window)
-    let mut shader: wgpu::Shader<Scene> = wgpu::Shader::fragment(trace)
-    while window.frame() {
-        gpu.frame(&window)
-        let time = window.time()
+    let mut window = gpu::open<sdl::Window>("raytracer", 960, 540)
+    let gpu = window.gpu()
+    let mut shader: gpu::Shader<Scene> = gpu::Shader::fragment(trace)
+    for mut frame in window {
+        let time = frame.time()
+        let gpu = frame.gpu()
         shader.fullscreen(
-            &mut gpu
+            gpu
             Scene {
                 eye: vec3(0.0)
                 light: vec3(-5.0, 5.0, 0.0)
@@ -125,6 +125,5 @@ fn main() {
                 ]
             }
         )
-        gpu.present()
     }
 }

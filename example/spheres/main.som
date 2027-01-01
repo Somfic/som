@@ -1,6 +1,6 @@
-use som::gpu
+use som::shader
 use sdl
-use wgpu
+use gpu
 
 // Physically based shading of a mesh: a vertex shader places each corner of a sphere, and
 // a fragment shader lights each pixel by Cook-Torrance (GGX, Smith, Schlick), given what
@@ -42,10 +42,10 @@ struct Scene {
     pub lights: [Light; LIGHTS]
 }
 
-fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
+fn place(c: Corner, s: &Scene) -> shader::Vertex<Surface> {
     let world = s.model * vec4(c.pos, 1.0)
     let normal = s.model * vec4(c.normal, 0.0)
-    gpu::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: normal.xyz } }
+    shader::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: normal.xyz } }
 }
 
 /// How many of the surface's tiny facets face halfway between the light and the eye (GGX).
@@ -102,7 +102,7 @@ fn shade(surface: Surface, s: &Scene) -> Color<Translucent> {
 }
 
 /// A sphere of radius 1: `rings` around, `segments` across each.
-fn sphere(gpu: &mut wgpu::Gpu) -> wgpu::Mesh<Corner> {
+fn sphere(gpu: &mut gpu::Gpu) -> gpu::Mesh<Corner> {
     let rings: u32 = 32
     let segments: u32 = 64
     let mut corners: List<Corner> = List::empty()
@@ -131,15 +131,15 @@ fn sphere(gpu: &mut wgpu::Gpu) -> wgpu::Mesh<Corner> {
 }
 
 fn main() {
-    let mut window = sdl::Window::open("spheres", 1100, 600)
-    let mut gpu = wgpu::Gpu::open(&window)
-    let ball = sphere(&mut gpu)
-    let mut material = wgpu::Material::new(place, shade)
-    let mut labels = wgpu::Painter::new(&mut gpu)
+    let mut window = gpu::open<sdl::Window>("spheres", 1100, 600)
+    let gpu = window.gpu()
+    let ball = sphere(gpu)
+    let mut material = gpu::Material::new(place, shade)
+    let mut labels = gpu::Painter::new(gpu)
 
-    while window.frame() {
-        gpu.frame(&window)
-        let time = window.time()
+    for mut frame in window {
+        let time = frame.time()
+        let gpu = frame.gpu()
         gpu.fullscreen((frag) => rgba(0.02, 0.025, 0.04 + 0.05 * (1.0 - frag.uv.y), 1.0))
 
         let aspect = gpu.width as f32 / gpu.height as f32
@@ -163,8 +163,8 @@ fn main() {
             for column in 0..5 {
                 let at = vec3((column as f32 - 2.0) * 2.4, (0.5 - row as f32) * 2.4, 0.0)
                 material.draw(
-                    &mut gpu
-                    wgpu::SCREEN
+                    gpu
+                    gpu::SCREEN
                     &ball
                     Scene {
                         model: Mat4::translation(at) * Mat4::rotation_y(time * 0.3)
@@ -180,8 +180,7 @@ fn main() {
         }
 
         let white = rgba(0.9, 0.9, 0.9, 1.0)
-        labels.text(&mut gpu, 20.0, 20.0, 16.0, "metal", white)
-        labels.text(&mut gpu, 20.0, 570.0, 16.0, "smooth  ->  rough", white)
-        gpu.present()
+        labels.text(gpu, 20.0, 20.0, 16.0, "metal", white)
+        labels.text(gpu, 20.0, 570.0, 16.0, "smooth  ->  rough", white)
     }
 }

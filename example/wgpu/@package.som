@@ -1,1 +1,4 @@
-Package { name: "wgpu", uses: [package("sdl", "0.5"), package("wgpu", "0.6")] }
+Package {
+    name: "wgpu"
+    uses: [git("github.com/som-language/sdl", "main"), git("github.com/som-language/wgpu", "main")]
+}

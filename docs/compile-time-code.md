@@ -778,7 +778,7 @@ for T where T: @fields Count { … } }`, then `@Count` above a type
   each copy bound to its struct itself (`Ast::constructs_of`), not by its name, which where
   it's written may not see, and each instance picks its own, as a `match`'s copies are. With
   `Trait::make(…)`'s `Self` taken from what's expected, a struct of what's made is made:
-  `wgpu::Room`, `let cells: Cells = gpu.room(count)` (`const_eval/constructor_fields_by_reflection.som`).
+  `gpu::Room`, `let cells: Cells = gpu.room(count)` (`const_eval/constructor_fields_by_reflection.som`).
 
 A field of a type parameter has what the parameter's bounds give it (`Impls::param_bounds`),
 so in a function where `T is Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their

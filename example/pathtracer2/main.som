@@ -1,11 +1,11 @@
-use som::gpu
-use som::gpu::ray
+use som::shader
+use som::shader::ray
 use sdl
-use wgpu
+use gpu
 
 // `example/pathtracer` again, its scene made of triangles: each wall, the light and the balls
 // are meshes in a `ray::Scene`, one ball mesh placed three times, and every ray is traced
-// through it (`gpu::ray`), by the GPU's own ray tracing where it has it. Each frame a kernel
+// through it (`shader::ray`), by the GPU's own ray tracing where it has it. Each frame a kernel
 // follows a path through every pixel, bouncing at random off what it meets, and adds the light
 // it brings to the pixel's running sum; a shader shows the sums' averages. The light reaching
 // each bounce straight from the panel is asked for with a shadow ray that stops at the first
@@ -253,35 +253,34 @@ fn radiance(scene: &ray::Traced, start: Ray, rng: &mut Random) -> Color<Linear> 
 }
 
 fn main() {
-    let mut window = sdl::Window::open("pathtracer2", 1280, 720)
-    let mut gpu = wgpu::Gpu::open(&window)
+    let mut window = gpu::open<sdl::Window>("pathtracer2", 1280, 720)
+    let gpu = window.gpu()
     let traced = gpu.upload(&cornell_box())
     // Each pixel's light summed over its paths, and how many: one for each point of the window.
-    let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
+    let mut sums: shader::Image<Vec4> = gpu.image(1, 1)
     let eye = vec3(0.0, 1.0, 1.8)
-    let mut frame: u32 = 0
-    while window.frame() {
-        gpu.frame(&window)
+    let mut taken: u32 = 0
+    for mut frame in window {
+        let gpu = frame.gpu()
         // A new size starts again, as many pixels as there are points now.
         if gpu.fit_points(&mut sums) {
-            frame = 0
+            taken = 0
         }
         let w = sums.width as f32
         let h = sums.height as f32
         gpu.update(&mut sums, (p, sum) => {
-            let mut rng = Random::new(p.x as u32, p.y as u32, frame)
+            let mut rng = Random::new(p.x as u32, p.y as u32, taken)
             // Through somewhere in the pixel, so the edges come out smooth.
             let x = ((p.x as f32 + rng.next()) / w * 2.0 - 1.0) * (w / h) * 0.5
             let y = (1.0 - (p.y as f32 + rng.next()) / h * 2.0) * 0.5
             let light = radiance(&traced, Ray { origin: eye, dir: vec3(x, y, -1.0).normalized }, &mut rng)
-            let before = if frame == 0 { vec4(0.0) } else { sum }
+            let before = if taken == 0 { vec4(0.0) } else { sum }
             before + vec4(light as Vec3, 1.0)
         })
-        frame += 1
+        taken += 1
         gpu.fullscreen((frag) => {
             let sum = sums.sample(frag.uv)
             rgba(((sum.xyz / sum.w.max(1.0)) as Color<Linear>).aces().to_screen(), 1.0)
         })
-        gpu.present()
     }
 }

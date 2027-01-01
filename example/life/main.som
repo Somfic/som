@@ -1,7 +1,7 @@
-use som::gpu
+use som::shader
 use som::mem
 use sdl
-use wgpu
+use gpu
 
 // Conway's Game of Life, worked out and drawn on the GPU: kernels step the board, seed it
 // and paint on it, and a shader draws it, all reading buffers that never leave the GPU. Only
@@ -21,13 +21,13 @@ use wgpu
 // generations ago it died (-1 down to -TRAIL), or 0: long dead, or never alive.
 
 fn main() {
-    let mut window = sdl::Window::open("life", 1280, 720)
-    let mut gpu = wgpu::Gpu::open(&window)
+    let mut window = gpu::open<sdl::Window>("life", 1280, 720)
+    let gpu = window.gpu()
     gpu.say("life: left button paints, right wipes, Space pauses, Up/Down speed, R seeds, C clears")
 
-    let mut now: gpu::Image<i32> = gpu.image(W, H)
-    let mut next: gpu::Image<i32> = gpu.image(W, H)
-    let mut hud = wgpu::Painter::new(&mut gpu)
+    let mut now: shader::Image<i32> = gpu.image(W, H)
+    let mut next: shader::Image<i32> = gpu.image(W, H)
+    let mut hud = gpu::Painter::new(gpu)
     let mut generation = 0
 
     // How many cells are alive, counted from a copy of the board read back without waiting
@@ -44,23 +44,27 @@ fn main() {
     let mut seeds: i32 = 1
     let mut reseed = true
     let mut clear = false
-    while window.frame() {
-        gpu.frame(&window)
-        if window.pressed(Space) {
+    for mut frame in window {
+        if frame.pressed(Space) {
             paused = !paused
         }
-        if window.pressed(Up) && speed < 8 {
+        if frame.pressed(Up) && speed < 8 {
             speed = speed + 1
         }
-        if window.pressed(Down) && speed > 1 {
+        if frame.pressed(Down) && speed > 1 {
             speed = speed - 1
         }
-        if window.pressed(R) {
+        if frame.pressed(R) {
             reseed = true
         }
-        if window.pressed(C) {
+        if frame.pressed(C) {
             clear = true
         }
+        let brush = frame.mouse() * vec2(W, H)
+        let alive = frame.left_held()
+        let painting = alive || frame.right_held()
+        let (time, fps) = (frame.time(), frame.fps())
+        let gpu = frame.gpu()
 
         // A new board: each cell alive one time in four, at random.
         if reseed || clear {
@@ -75,9 +79,7 @@ fn main() {
         }
 
         // Painting: the cells under the brush come alive, or are wiped.
-        let brush = window.mouse() * vec2(W, H)
-        let alive = window.left_held()
-        if alive || window.right_held() {
+        if painting {
             // Each cell only changes by itself: in place.
             gpu.update(&mut now, (p, cell) => {
                 if (p as Vec2 + vec2(0.5) - brush).length > BRUSH {
@@ -126,7 +128,6 @@ fn main() {
 
         // Drawing: the newborn white, cooling to amber, then teal as they age; the dead
         // leave a fading violet trail. The brush shows where the mouse is.
-        let time = window.time()
         gpu.fullscreen((frag) => {
             let f = frag.uv * vec2(W, H)
             let at = now.pixel(frag.uv)
@@ -173,10 +174,9 @@ fn main() {
 
         // What's going on, in a corner.
         let shown_speed = if paused { "paused" } else { "{speed}x" }
-        let status = "generation {generation}  {population} alive  {shown_speed}  {window.fps()} fps"
+        let status = "generation {generation}  {population} alive  {shown_speed}  {fps} fps"
         let width = hud.text_width(status, 16.0)
-        hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, rgba(0.0, 0.0, 0.0, 0.7))
-        hud.text(&mut gpu, 20.0, 17.0, 16.0, status, rgba(1.0, 0.95, 0.85, 1.0))
-        gpu.present()
+        hud.rect(gpu, 10.0, 10.0, width + 20.0, 30.0, rgba(0.0, 0.0, 0.0, 0.7))
+        hud.text(gpu, 20.0, 17.0, 16.0, status, rgba(1.0, 0.95, 0.85, 1.0))
     }
 }

@@ -21,6 +21,8 @@ pub trait System {
     pub fn held(&self, key: Key) -> bool
     /// Where the mouse is.
     pub fn mouse(&self) -> Vec2
+    /// How far the mouse moved this frame, grabbed or not.
+    pub fn mouse_moved(&self) -> Vec2
     /// How far the mouse wheel turned this frame.
     pub fn wheel(&self) -> f32
     pub fn left_held(&self) -> bool

@@ -1,4 +1,4 @@
-use som::gpu
+use som::shader
 
 /// Where the player looks from: the game's own, and part of what the shader captures.
 @Copy
@@ -36,7 +36,7 @@ mod struct Hit {
 
 /// Steps cell by cell from `pos` along `ray` to the first wall (a DDA). The same on both
 /// sides: the game passes its `Grid`, the shader the `Texture` it's loaded into.
-mod fn raycast<M is gpu::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit {
+mod fn raycast<M is shader::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit {
     let mut cx = pos.x.floor()
     let mut cy = pos.y.floor()
     let dx = if ray.x == 0.0 { 100000.0 } else { (1.0 / ray.x).abs() }
@@ -190,7 +190,7 @@ mod struct Monster {
 mod struct Scene {
     pub camera: Camera
     /// The level, `Game::level` on the GPU.
-    pub map: gpu::Texture
+    pub map: shader::Texture
     pub monsters: [Monster; 8]
     pub time: f32
     /// From 1 just after the player is hit, down to 0.

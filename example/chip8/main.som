@@ -1,7 +1,7 @@
 use som::io
-use som::gpu
+use som::shader
 use sdl
-use wgpu
+use gpu
 
 @if WEB {
     extern "cartridge.js" {
@@ -117,14 +117,13 @@ for i in 0..BIG_FONT.len {
     memory[BIG_FONT_AT + i] = BIG_FONT[i]
 }
 
-let mut window = sdl::Window::open("chip8", DISPLAY_DIMENSIONS.width * 5, DISPLAY_DIMENSIONS.height * 5)
-let mut gpu = wgpu::Gpu::open(&window)
+let mut window = gpu::open<sdl::Window>("chip8", DISPLAY_DIMENSIONS.width * 5, DISPLAY_DIMENSIONS.height * 5)
+let gpu = window.gpu()
 let mut display = gpu.synced([0 as i32; DISPLAY_DIMENSIONS.width * DISPLAY_DIMENSIONS.height])
-let mut screen = Screen::new(&mut gpu)
+let mut screen = Screen::new(gpu)
 let mut hires = false
 
-while window.frame() {
-    gpu.frame(&window)
+for mut frame in window {
     if delay_timer > 0 {
         delay_timer -= 1
     }
@@ -261,13 +260,13 @@ while window.frame() {
             }
             SkipIfKey(registry, pressed) => {
                 let key = KEYPAD[variable_registry[registry] % 16]
-                if window.held(key) == pressed {
+                if frame.held(key) == pressed {
                     counter +%= 2
                 }
             }
             WaitForKey(registry) => {
                 let mut found = false
-                for key in 0..KEYPAD.len if !found && window.pressed(KEYPAD[key]) {
+                for key in 0..KEYPAD.len if !found && frame.pressed(KEYPAD[key]) {
                     variable_registry[registry] = key
                     found = true
                 }
@@ -360,6 +359,6 @@ while window.frame() {
         }
     }
 
-    screen.draw(&mut gpu, &display, hires, window.time())
-    gpu.present()
+    let time = frame.time()
+    screen.draw(frame.gpu(), &display, hires, time)
 }

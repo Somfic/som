@@ -36,3 +36,6 @@ coverage-html/
 
 # `example/meadow/download.sh` puts Poly Haven's CC0 models and textures here, not in the repo
 /example/meadow/assets/
+
+# A computer's own folders in place of git packages
+@package.local

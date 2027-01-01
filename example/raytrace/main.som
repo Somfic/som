@@ -1,10 +1,10 @@
 use som::io
-use som::gpu
-use som::gpu::ray
+use som::shader
+use som::shader::ray
 use sdl
-use wgpu
+use gpu
 
-// Rays traced on the GPU through a scene of meshes, by the tree the CPU builds (`gpu::ray`):
+// Rays traced on the GPU through a scene of meshes, by the tree the CPU builds (`shader::ray`):
 // a floor and a ring of spheres and rings turning over it, each pixel's ray finding the
 // nearest triangle among tens of thousands, then a second ray towards the light for its
 // shadow. First the GPU traces one picture and the CPU the same, to check they agree.
@@ -140,36 +140,35 @@ fn check(seen: &List<Vec4>, scene: &ray::Scene) {
             if same { agree += 1 }
         }
     }
-    println("GPU and CPU agree on {agree} of {WIDTH * HEIGHT} pixels ({hits} hit something)")
+    io::println("GPU and CPU agree on {agree} of {WIDTH * HEIGHT} pixels ({hits} hit something)")
 }
 
 fn main() {
-    let mut window = sdl::Window::open("raytrace", 1280, 720)
-    let mut gpu = wgpu::Gpu::open(&window)
+    let mut window = gpu::open<sdl::Window>("raytrace", 1280, 720)
+    let gpu = window.gpu()
     let mut scene = ray::Scene::empty()
     let meshes = [scene.add(floor()), scene.add(sphere(24, 48)), scene.add(ring(0.35, 64, 32))]
     let mut triangles = 0
     for mesh in &scene.meshes { triangles += mesh.triangles }
-    println("{triangles} triangles in {scene.meshes.len} meshes, {COUNT + 1} placed")
+    io::println("{triangles} triangles in {scene.meshes.len} meshes, {COUNT + 1} placed")
 
     place(&mut scene, 0.0, meshes)
     let mut traced = gpu.upload(&scene)
     // One picture traced on the GPU, checked against the CPU.
-    let mut picture: gpu::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
+    let mut picture: shader::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
     gpu.fill(&mut picture, (p) => summary(traced.trace(pixel(p.x as f32, p.y as f32))))
     let mut seen: List<Vec4> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(vec4(0.0)) }
     gpu.read(&picture, seen.as_slice_mut())
     check(&seen, &scene)
 
-    while window.frame() {
-        gpu.frame(&window)
-        place(&mut scene, window.time(), meshes)
+    for mut frame in window {
+        place(&mut scene, frame.time(), meshes)
+        let gpu = frame.gpu()
         gpu.write(&mut traced, &scene)
         gpu.fullscreen((frag) => {
             let r = camera(frag.centered)
             rgba(shade(&traced, r).aces().to_screen(), 1.0)
         })
-        gpu.present()
     }
 }

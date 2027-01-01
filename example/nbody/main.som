@@ -1,6 +1,6 @@
-use som::gpu
+use som::shader
 use sdl
-use wgpu
+use gpu
 use som::mem
 
 // A disk of dust round a star, simulated on the GPU: every grain pulled by the star and by
@@ -328,10 +328,10 @@ fn advanced(
 /// seen there in one word, for the atomic max to keep the two together.
 @Room @Clear
 struct Cells {
-    pub light: gpu::Atomic<f32>
-    pub tinted: gpu::Atomic<f32>
-    pub shadow: gpu::Atomic<f32>
-    pub lens: gpu::Atomic<u32>
+    pub light: shader::Atomic<f32>
+    pub tinted: shader::Atomic<f32>
+    pub shadow: shader::Atomic<f32>
+    pub lens: shader::Atomic<u32>
 }
 
 /// The most cells the grid has: a bigger window has cells of more than a pixel.
@@ -394,7 +394,7 @@ struct Cells {
 /// across and down; how many to a pixel; and the disk's outer radius, in pixels.
 pub struct Grid {
     pub origin: Vec2
-    pub area: gpu::Area
+    pub area: shader::Area
     pub cells_per_px: f32
     pub reach_px: f32
 }
@@ -412,7 +412,7 @@ fn grid_of(window: Vec2) -> Grid {
     }
     Grid {
         origin: window * -0.5
-        area: gpu::Area {
+        area: shader::Area {
             width: (window.x * cells_per_px).ceil() as u32
             height: (window.y * cells_per_px).ceil() as u32
         }
@@ -627,12 +627,12 @@ fn pulled_by(pull: Pull, index: usize, me: Body, j: usize, other: Mass) -> Pull 
 
 /// Body `index` of `bodies` a step on: pulled by the star and every other body, merged with
 /// its nearest of the step before if they hold together. The others are gone through a tile
-/// at a time in memory the group shares (`gpu::tiled`), only their `Mass`.
-fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
+/// at a time in memory the group shares (`shader::tiled`), only their `Mass`.
+fn advance(index: usize, bodies: &shader::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
     let me = bodies.clamped(index)
     let start = Pull { force: star_pull(me), nearest: Near::Nothing, apart: 1.0e12 }
     let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
-    let pull = gpu::tiled(
+    let pull = shader::tiled(
         bodies
         mass
         start
@@ -797,26 +797,28 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
 }
 
 fn main() {
-    let mut window = sdl::Window::open("dust", 1280, 800)
-    let mut gpu = wgpu::Gpu::open(&window)
+    let mut window = gpu::open<sdl::Window>("dust", 1280, 800)
+    let gpu = window.gpu()
     // The bodies as they are, and as the next step makes them: swapped after each.
-    let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES)
-    let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES)
+    let mut now: shader::Buffer<Body> = gpu.buffer(BODIES)
+    let mut next: shader::Buffer<Body> = gpu.buffer(BODIES)
     let mut cells: Cells = gpu.room(MAX_CELLS)
     let mut generation: u32 = 0
     let mut frames_run: i32 = 0
     // When the disk was last laid down, by the wall's clock.
-    let mut laid_s = window.time()
-    while window.frame() {
-        gpu.frame(&window)
-        if frames_run == 0 || window.pressed(sdl::Key::R) {
+    let mut laid_s = window.system().time()
+    for mut frame in window {
+        let t = frame.time()
+        let frame_s = frame.delta().min(LONGEST_FRAME_S)
+        let again = frame.pressed(R)
+        let gpu = frame.gpu()
+        if frames_run == 0 || again {
             generation = generation + 1
             gpu.fill(&mut now, (i) => laid_down(i, generation))
             frames_run = 0
-            laid_s = window.time()
+            laid_s = t
         }
         // This frame's time on the disk, and the run-ahead's while it lasts, in steps.
-        let frame_s = window.frame_time().min(LONGEST_FRAME_S)
         let ahead = if frames_run < RUN_AHEAD_FRAMES { RUN_AHEAD_STEPS * LONGEST_STEP_S } else { 0.0 }
         let disk_s = frame_s * DISK_SECONDS_PER_SECOND + ahead
         let count = ((disk_s / LONGEST_STEP_S).ceil() as i32).clamp(1, MOST_STEPS)
@@ -830,7 +832,6 @@ fn main() {
         // Every body counted into the cells.
         let size = vec2(gpu.width as f32, gpu.height as f32)
         let grid = grid_of(size)
-        let t = window.time()
         let seen_s = t - laid_s
         gpu.clear(&mut cells)
         gpu.each(now.len, (i) => {
@@ -865,6 +866,5 @@ fn main() {
             let light = keep_hue(dust) + star(p / k, lit) + starfield(view, t, grid.reach_px, lit)
             light.min(1.0) as Color
         })
-        gpu.present()
     }
 }

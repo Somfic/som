@@ -1,15 +1,15 @@
 # Shaders
 
 *Status (2026-11-23): vertex and fragment shaders, closures written as shaders, and
-compute kernels compile to WGSL and run through WebGPU, with the `wgpu` library (wgpu-native
-and SDL3): `example/wgpu`, `example/life`, `example/shooter`, `example/spheres`. WGSL is the
+compute kernels compile to WGSL and run through WebGPU, with the `gpu` package (wgpu-native,
+and SDL3 for the window): `example/wgpu`, `example/life`, `example/shooter`, `example/spheres`. WGSL is the
 only shader language.*
 
 A shader is ordinary som code that runs on the GPU: for each corner of a mesh (a vertex
 shader), each pixel (a fragment shader) or each item of a buffer (a compute kernel). It's a
 closure written where it's used, or an ordinary function. Which it is, the place that asks
 for it says: `shader::vertex(f)`, `shader::fragment(f)` or `shader::compute(f)` give its WGSL, and
-`wgpu`'s `Shader`, `Material` and `gpu.fill` ask for it so. It's compiled for the GPU while
+`gpu`'s `Shader`, `Material` and `gpu.fill` ask for it so. It's compiled for the GPU while
 compiling, everything it calls with it, and it still runs (and can be tested) on the CPU.
 
 ## What's where
@@ -24,8 +24,8 @@ compiling, everything it calls with it, and it still runs (and can be tested) on
   and a `U`'s uniforms, given to a host as `shader::Uniform`s.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
-- **`wgpu`** (a package, not std): a host. A window and its input (SDL3) and the GPU
-  (wgpu-native), both imported from their headers; `Gpu` and `Shader` load the WGSL and
+- **`gpu`** (a package, not std): a host. The GPU (wgpu-native, imported from its header) and the
+  frames of a window, which another package makes (`sdl`); `Gpu` and `Shader` load the WGSL and
   pack the uniforms; `Painter` draws flat shapes and text. It's a package of its
   own, named in a program's `@package.som` (see below), and opinionated: std has no native libraries to
   need. Any other host could be written against `som::shader` the same way.
@@ -34,16 +34,11 @@ compiling, everything it calls with it, and it still runs (and can be tested) on
 
 ```som
 use sdl
-use wgpu
+use gpu
 
-let mut window = sdl::Window::open("demo", 800, 450)
-let mut gpu = wgpu::Gpu::open(&window)
-let mut background = wgpu::Shader::empty()
-while window.frame() {
-    gpu.frame(&window)
-    let time = window.time()
-    background.fullscreen(&mut gpu, (frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0))
-    gpu.present()
+for mut frame in gpu::open<sdl::Window>("demo", 800, 450) {
+    let time = frame.time()
+    frame.fullscreen((frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0))
 }
 ```
 
@@ -55,9 +50,10 @@ the variable itself doesn't copy, so `g.camera` and `g.level.texture` inside it 
 those two, not all of `g`. A part that doesn't copy is still lent, and an error says what to
 capture instead, except a `Buffer` or `Texture`, which is bound the same either way.
 
-Each closure written out is its own shader (its own type), compiled once. `wgpu::Shader`
-loads it the first time it's drawn, which is why `Shader::empty()` is written before the loop
-and the closure inside it. `(frag) =>` needs no type: `empty()` is in an impl bounded by
+Each closure written out is its own shader (its own type), compiled once, and
+loaded the first time it's drawn. One can be kept from frame to frame: `let mut background = gpu::Shader::empty()`
+before the loop, and `background.fullscreen(frame.gpu(), (frag) => …)` in it.
+`(frag) =>` needs no type: `empty()` is in an impl bounded by
 `U is fn(Fragment) -> P`, `P` a `shader::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
 part of the window instead (in pixels; `gpu.scale` is pixels to a point).
 
@@ -71,7 +67,7 @@ fn stripes(frag: Fragment, u: &Stripes) -> Color {
     u.image.sample(frag.uv).rgb * u.tint * k
 }
 
-let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes)
+let mut striped: gpu::Shader<Stripes> = gpu::Shader::fragment(stripes)
 striped.fullscreen(&mut gpu, Stripes { time, tint, image })
 ```
 
@@ -138,9 +134,9 @@ fn place(c: Corner, s: &Scene) -> shader::Vertex<Surface> {
 
 fn shade(surface: Surface, s: &Scene) -> Color<Linear> { … }
 
-let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
-let mut material = wgpu::Material::new(place, shade)
-material.draw(&mut gpu, wgpu::SCREEN, &ball, Scene { … })
+let ball: gpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
+let mut material = gpu::Material::new(place, shade)
+material.draw(&mut gpu, gpu::SCREEN, &ball, Scene { … })
 ```
 
 `Material::new` is bounded so that the `S` the vertex shader gives is the one the fragment
@@ -149,14 +145,14 @@ shader takes: a mismatch is a type error. Both take the same uniforms.
 - **The corner** is a struct of numbers and vectors of them (`f32`, `i32`, `u32`, `Vec2`…
   `Vec4`): each field is a vertex attribute, `@location(i)` in field order, read from the
   mesh's buffer as the CPU lays the struct out. The host finds each field's format by going
-  through the struct with `@for f in T` and a trait, `wgpu::Attribute`.
+  through the struct with `@for f in T` and a trait, `gpu::Attribute`.
 - **What's passed on** is the same: numbers and vectors. Each field is `@location(i)` of
   `SomVaryings`, declared alike in both modules, since both are made from `S`. Integers are
   taken from the first corner (`@interpolate(flat)`) rather than blended.
 - **The two modules** are compiled apart, `shader::vertex(place)` and `shader::fragment(shade)`: a
   vertex module with `vs_main`, and a fragment module with `fs_main` taking `SomVaryings`. A
   fragment shader taking a `Fragment` instead keeps its own vertex shader, over a rectangle.
-- **Depth**: `wgpu` keeps a depth buffer the size of the window, cleared by the first
+- **Depth**: `gpu` keeps a depth buffer the size of the window, cleared by the first
   `Material` drawn each frame, so nearer pixels hide those behind.
 
 ### Both written as closures: `shader::Shaders`
@@ -168,11 +164,11 @@ of the vertex shader's captures and then the fragment shader's, and `each_unifor
 gives them in that order, so the two modules read one buffer:
 
 ```som
-let mut lit = wgpu::Material::closures()
-while window.frame() {
+let mut lit = gpu::Material::closures()
+for mut frame in window {
     let camera = view_projection(time)
     let tint = vec3(1.0, 0.6, 0.3)
-    lit.draw(&mut gpu, wgpu::SCREEN, &ball, shader::Shaders {
+    lit.draw(frame.gpu(), gpu::SCREEN, &ball, shader::Shaders {
         vertex: (c: Corner) => shader::Vertex { position: camera * vec4(c.pos, 1.0), passed: c.normal }
         fragment: (normal: Vec3) => {
             let lit = normal.dot(sun).max(0.0)
@@ -192,28 +188,28 @@ takes. Each pair written out is its own; drawn again, it's given this draw's cap
 A material has a kind, its third type argument: for one made by `Material::new`, `plain` or
 `closures`, what its fragment shader gives, a colour (`Color`, `Color<Translucent>`,
 `Color<Linear>`…) or a struct `T` of numbers for each pixel; for `depth`, depths alone
-(`wgpu::DepthOnly`). One `draw`, and
-`draw_instanced` for many of the same mesh, takes where it goes, a `wgpu::Destination` of
+(`gpu::DepthOnly`). One `draw`, and
+`draw_instanced` for many of the same mesh, takes where it goes, a `gpu::Destination` of
 that kind:
 
 | kind | destinations |
 |---|---|
-| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
-| light, `Color<A, Linear>` | a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
+| a screen colour, `Color<A>` | `gpu::SCREEN`; a `gpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `gpu::Layer` of a texture array; a `gpu::Face` of a cube |
+| light, `Color<A, Linear>` | a `gpu::Layer` or a `gpu::Face`, to be tone mapped before it's shown: not the screen |
 | any `T` a texture reads | a `&mut shader::Texture<T, S>` of the same `T` (`gpu.blank`), kept as numbers; an opaque colour to one of the translucent colour too, its alpha then 1 where it's drawn |
 | a struct `T` | a `&mut shader::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
-| `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
+| `DepthOnly` | a `gpu::DepthLayer` of a depth map; `gpu::ImageDepths` of an image, a prepass |
 
 So a material drawn where it can't draw, light to the screen, or to an image of other items,
 is a type error. A field holding a material names its kind by the fragment shader's,
-`wgpu::Material<Corner, Forward, shade::return>`. How
+`gpu::Material<Corner, Forward, shade::return>`. How
 it draws is given where it's made, by value, so there's no later time to change it:
-`.blend(wgpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of a colour,
-`.depth_test(wgpu::DepthTest::Off)` or `DepthTest::Equal` (after a prepass), and for depths
+`.blend(gpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of a colour,
+`.depth_test(gpu::DepthTest::Off)` or `DepthTest::Equal` (after a prepass), and for depths
 `.bias(constant, slope)`; a prepass into an image's `ImageDepths` takes its layout from the image:
 
 ```som
-let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(wgpu::DepthTest::Off)
+let mut sprites = gpu::Material::new(place_sprite, shade_sprite).blend(gpu::Blend::Added).depth_test(gpu::DepthTest::Off)
 sprites.draw_instanced(&mut gpu, &mut target, &square, uniforms, count)
 ```
 
@@ -240,7 +236,7 @@ by `shader::instance()`, so a dead slot costs nothing:
 sprites.draw_counted(&mut gpu, &mut target, &square, Sprites { alive: pool.alive.plain(), … }, &pool.alive_count)
 ```
 
-`wgpu` keeps a slot of five numbers for each such draw, as WebGPU's indirect draws read them:
+`gpu` keeps a slot of five numbers for each such draw, as WebGPU's indirect draws read them:
 its range of indices is written with the uniforms, and the GPU copies the count in, before the
 draw's pass.
 
@@ -251,14 +247,14 @@ them is drawn by one call. `push` gives the number of the mesh's first instance,
 of its own, in a buffer with an item for each:
 
 ```som
-let mut draws: wgpu::Draws<Corner> = gpu.draws()
+let mut draws: gpu::Draws<Corner> = gpu.draws()
 for thing in &things {
     let _at = draws.push(&thing.mesh, 1)
     placed.push(thing.place)
 }
 let places = gpu.upload(placed.as_slice())
 gpu.choose(&mut draws, (i) => if seen(camera, places.clamped(i)) { 1 } else { 0 })   // if some are out of sight
-lit.draw_all(&mut gpu, wgpu::SCREEN, &mut draws, Scene { camera, places })
+lit.draw_all(&mut gpu, gpu::SCREEN, &mut draws, Scene { camera, places })
 ```
 
 Drawing 10000 meshes so takes the CPU 0.3 ms, and one by one 5 ms. `choose` runs a kernel that says how often each is
@@ -357,8 +353,8 @@ gpu.read(&counts.plain(), &mut histogram)
 gpu.clear(&mut counts)
 ```
 
-`gpu.clear` takes a `Buffer`, an `Atomic`, or a struct of them (`wgpu::Clear`, by `@fields`),
-and `gpu.room(len)` makes any of those, each part `len` long (`wgpu::Room`): so a struct of
+`gpu.clear` takes a `Buffer`, an `Atomic`, or a struct of them (`gpu::Clear`, by `@fields`),
+and `gpu.room(len)` makes any of those, each part `len` long (`gpu::Room`): so a struct of
 named atomics is made and cleared in one go, `let mut cells: Cells = gpu.room(MAX_CELLS)`,
 `gpu.clear(&mut cells)`.
 
@@ -441,7 +437,7 @@ let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
 let pull = shader::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other))
 ```
 
-A kernel is timed by running it through a `wgpu::Span`, kept from frame to frame:
+A kernel is timed by running it through a `gpu::Span`, kept from frame to frame:
 `span.fill(&mut gpu, &mut output, (i) => …)` (or `update`, or `each`) runs it in a pass of
 its own, and `span.ms(&mut gpu)` is how long it last took on the GPU, in milliseconds, from
 the GPU's own timestamps: the latest it's said, without waiting for it, so a frame or so
@@ -485,30 +481,37 @@ where it's declared.
 `mem::size_of<T>()`, which the host needs to make a buffer, is the size the compile-time pass
 lays `T` out at: as C does.
 
-## The `wgpu` package
+## The `gpu` package
 
 It's in a [repository of its own](https://github.com/som-language/wgpu), and a program names it in its
-`@package.som`, `uses: [package("wgpu", "0.3")]`, and then
-`use wgpu` anywhere in the program. A package is a folder of `.som` files, as a program's own
+`@package.som`, `uses: [git("github.com/som-language/wgpu", "main")]`, and then
+`use gpu` anywhere in the program. A package is a folder of `.som` files, as a program's own
 module is.
 
-The window is another package's, [`sdl`](https://github.com/som-language/sdl) (`brew install sdl3`): `sdl::Window::open(title,
-width, height)` opens it, and `wgpu::Gpu::open(&window)` the GPU that draws to it (`brew install
+The window is another package's, [`sdl`](https://github.com/som-language/sdl) (`brew install sdl3`):
+`gpu::open<sdl::Window>(title, width, height)` opens it and the GPU that draws to it (`brew install
 wgpu-native`; for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
-`wgpu-native`, the fork the flake builds too). Neither needs the other: the window is a
-`window::Surface`, a trait in `som::shader` that says what the system calls it and how big it is, and
-`Gpu::headless()` is a GPU with no window at all. Each frame is `window.frame()` (false once it's
-closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present()`. Also:
+`wgpu-native`, the fork the flake builds too). Neither package needs the other: what `gpu` opens is any
+`window::System` that is a `window::Surface`, traits in `som::window` that say how a window is opened and gives
+its input, what the system calls it and how big it is. `gpu::Gpu::headless()` is a GPU with no window at all.
 
-- Input, the window's: `window.pressed(sdl::Key::R)` (since the frame before), `window.held(Key::W)`,
-  `window.mouse()` (as a `uv`), `window.mouse_moved()` (after `window.grab_mouse()`), `left_held`,
-  `right_held`.
-- Time, the window's too: `window.time()`, `window.frame_time()`, `window.fps()`.
+A loop goes through the window's frames, until it's closed or Escape is pressed: `for mut frame in window`.
+Each is shown when it goes out of scope. Only a frame can be drawn on, and the loop takes the window, so there's no
+drawing outside a frame and none to forget to show. `frame.gpu()` is the GPU, for a `Material`, a kernel or a texture,
+and `window.gpu()` is it before the first frame, to load on. Either lends the frame or the window, so what's
+asked of the frame (`frame.time()`) is asked first. Also:
+
+- On a frame: `frame.fullscreen(shader)`, `frame.fitted(width, height, shader)`, `frame.rect`, `frame.circle`,
+  `frame.text`, `frame.text_width`, `frame.size()` and `frame.screenshot(path)`; positions are in points.
+- Input: `frame.pressed(R)` (since the frame before), `frame.held(W)`, `frame.mouse()` (as a `uv`),
+  `frame.mouse_moved()` (after `frame.system().grab_mouse()`), `frame.wheel()`, `left_held`, `right_held`.
+  `frame.system()` is the window as its package has it, for what only that one can do.
+- Time: `frame.time()`, `frame.delta()`, `frame.fps()`.
 - Data: `gpu.load_texture(w, h, pixels)`, `gpu.load_grid(&mut grid)`, `gpu.buffer<T>(len)`,
   `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
   `gpu.read_later(&buffer)` and `gpu.take(reading, &mut into)`.
-- `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
-  `~`) and `text_width`, in points. Its shader is a function in `wgpu` like any other.
+- `gpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
+  `~`) and `text_width`, in points. Its shader is a function in `gpu` like any other.
 
 ## `@variant`: only the code a draw needs
 
@@ -592,7 +595,7 @@ written). `som run` writes each new source into `.build/hot/<name>.wgsl` beside 
 then the count of swaps into `generation`. A host asks `shader::current(source)` each time it
 draws, with the source it has: the newest swapped in for that shader, at the same place until
 the next is, so a host that keeps its pipelines by where their source is makes a new one then.
-Outside `--hot` it's `source` itself. `wgpu`'s `Material`, `Shader` and kernels ask; the
+Outside `--hot` it's `source` itself. `gpu`'s `Material`, `Shader` and kernels ask; the
 runtime is `crates/compiler/10-codegen/src/hot.c`, and the watching `crates/tools/cli/src/hot.rs`.
 
 ## Vectors
@@ -639,7 +642,7 @@ WGSL's own; on the CPU, ordinary code.
   drawn with an alpha of 1; a `Color<Translucent>` or `Color<Linear, Translucent>` is blended
   by its alpha. A `Vec4` isn't one: it says nothing of which space it's in. (The shader
   compiler itself takes any vector of three or four floats as a colour, as `distinct` types
-  are gone by then; `wgpu`'s `Pixel` bound is what keeps to colours.) `frag.color`, the colour of what's drawn, is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
+  are gone by then; `gpu`'s `Pixel` bound is what keeps to colours.) `frag.color`, the colour of what's drawn, is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
   `Color<Translucent>`s.
 - **Made of parts**: `vec4(rgb, 1.0)`, `vec4(xy, zw)`, `vec4(xy, z, w)`, `vec4(x, yzw)`,
   `vec3(x, yz)`, `vec3(v)` for three of one number.

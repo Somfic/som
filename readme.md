@@ -139,16 +139,12 @@ what it captures becomes its uniforms.
 
 ```som live
 use sdl
-use wgpu
+use gpu
 
-let mut window = sdl::Window::open("waves", 800, 450)
-let mut gpu = Gpu::open(&window)
-while window.frame() {
-    gpu.frame(&window)
-    let time = window.time()
+for mut frame in gpu::open<sdl::Window>("waves", 800, 450) {
+    let time = frame.time()
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
-    gpu.fullscreen((frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y))
-    gpu.present()
+    frame.fullscreen((frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y))
 }
 ```
 
